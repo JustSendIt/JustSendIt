@@ -369,7 +369,7 @@ try {
 
   /* ═══════════ 19. the honest claims ═══════════ */
   {
-    const NPH = readFileSync(ROOT + '/public/newpairs.html', 'utf8');
+    const NPH = readFileSync(ROOT + '/public/dex.html', 'utf8');
     check('the radar no longer claims to see every token on the chain', !/Every new token launched on Robinhood Chain/.test(NPH));
     check('  ...and says what it actually reads', /Uniswap-V2 factory/.test(NPH) && /hasn’t been judged/.test(NPH));
     check('a permanent restriction offers a free appeal, not only a purchase', /appealEmail: APPEAL_EMAIL/.test(SRC));

@@ -68,8 +68,8 @@
     first_post: { href: '/wall' },
     post: { href: '/wall' },
     track_wallet: { href: '/tracker' },   // the tracker is its own page now; #add-wallet-form no longer exists here
-    watch_token: { href: '/newpairs' },
-    send_call: { href: '/newpairs' },
+    watch_token: { href: '/dex' },
+    send_call: { href: '/dex' },
     call_x: { href: '/wall' },
     call_hold: { href: '/wall' },
     hop_on: { href: '/wall' },

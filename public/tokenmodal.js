@@ -24,8 +24,8 @@
       '<div class="tm-dialog" role="dialog" aria-modal="true" aria-labelledby="tm-title">' +
         '<div class="tm-head">' +
           '<h2 id="tm-title" class="tm-title">Token dashboard</h2>' +
-          // the same dashboard as its own page: a link somebody can keep or share (/newpairs?scan=…)
-          '<a class="btn btn-sm btn-ghost tm-full" href="/newpairs" data-tip="Opens this dashboard on its own page, with a link you can share" hidden>↗ Full page</a>' +
+          // the same dashboard as its own page: a link somebody can keep or share (/dex?scan=…)
+          '<a class="btn btn-sm btn-ghost tm-full" href="/dex" data-tip="Opens this dashboard on its own page, with a link you can share" hidden>↗ Full page</a>' +
           '<button class="tm-x" type="button" data-tm-close data-tip="Closes this popup and returns you to the page" aria-label="Close token dashboard">✕</button>' +
         '</div>' +
         '<div class="tm-body" id="tm-body"></div>' +
@@ -82,7 +82,7 @@
     // the chain: a Solana address is only ever Solana's; a 0x one is the home chain's unless the caller names Ethereum
     var chain = SCAN_CHAINS.indexOf(meta.chain) >= 0 ? meta.chain : (/^0x/i.test(String(token || '')) ? 'robinhood' : 'solana');
     var addr = /^0x/i.test(String(token || '')) ? String(token).toLowerCase() : String(token || '');   // a Solana address is case-sensitive
-    if (token) { fullLink.href = '/newpairs?scan=' + encodeURIComponent(addr) + (chain !== 'robinhood' ? '&chain=' + encodeURIComponent(chain) : ''); fullLink.hidden = false; } else fullLink.hidden = true;
+    if (token) { fullLink.href = '/dex?scan=' + encodeURIComponent(addr) + (chain !== 'robinhood' ? '&chain=' + encodeURIComponent(chain) : ''); fullLink.hidden = false; } else fullLink.hidden = true;
     var lead = noteHTML(meta.note);
     body.innerHTML = '<p class="tm-loading"><span class="np-live-dot" aria-hidden="true"></span> Reading the chain for the latest on-chain detail…</p>';
     modal.removeAttribute('hidden');

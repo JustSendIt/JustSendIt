@@ -7,8 +7,8 @@
    for it, so every page reading it costs the server a cached answer, not a request upstream. The strip sits right under the sticky
    nav and sticks with it; nav.js counts its height into --nav-h, so a page's own sticky bars (Top tokens' controls, the dashboard
    tabs, the Scanner's view switch) still clear both.
-   A coin opens its on-chain data: on /market the page's own popup or card (market.js listens for movers:open); anywhere else the link
-   goes to /market?coin=<id>, which opens it there. The strip moves only where motion is wanted: it stops for a pointer or the
+   A coin opens its on-chain data: on /dex (Send Dex, which holds Market Data) the page's own popup or card (market.js listens for movers:open); anywhere else the link
+   goes to /dex?coin=<id> (Send Dex, which holds Market Data since 2026-11-29), which opens it there. The strip moves only where motion is wanted: it stops for a pointer or the
    keyboard, and under ⏸ (html.motion-off) and the reduced-motion setting it is a row that scrolls by hand (styles.css); when every coin
    fits it stands still, shown once. Before the coins are read, when they could not be read, or on a day none rose, it keeps its room
    (so the page never jumps) with one honest line in it — never an empty bar, never a made-up rise. */
@@ -17,7 +17,7 @@
   const nav = document.querySelector('body > nav.nav');
   if (!nav || document.getElementById('mv-strip')) return;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const onMarket = () => /^\/market(\.html)?$/.test(location.pathname);
+  const onMarket = () => /^\/(?:market|dex)(\.html)?$/.test(location.pathname);   // Send Dex holds Market Data since 2026-11-29
   /* the words for numbers, as market.js writes them (its @lift:words block): a price to four significant figures, tiny prices with a
      subscript zero count, the move with its arrow and sign (the arrow and the sign carry it, not the colour) */
   const SUBS = '₀₁₂₃₄₅₆₇₈₉';
@@ -49,7 +49,7 @@
   const strip = document.createElement('section');
   strip.className = 'mv-strip'; strip.id = 'mv-strip';   // shown from the start, so the page does not jump down when the coins arrive
   strip.setAttribute('aria-labelledby', 'mv-strip-h');
-  strip.innerHTML = '<a class="mv-strip-h" id="mv-strip-h" href="/market" data-tip="Opens Market Data: the biggest 24 h rises among CoinGecko’s 100 largest coins (stablecoins left out), the whole market and every chain. Not advice, never a tip to buy.">' +
+  strip.innerHTML = '<a class="mv-strip-h" id="mv-strip-h" href="/dex" data-tip="Opens Send Dex: the biggest 24 h rises among CoinGecko’s 100 largest coins (stablecoins left out), the whole market and every chain. Not advice, never a tip to buy.">' +
     '<span class="mv-strip-t">📈 Top gainers</span><span class="mv-strip-sub">24 h · top 100</span></a><div class="mv-strip-win" id="mv-strip-win"><p class="mv-none">Reading the top gainers…</p></div>';
   nav.insertAdjacentElement('afterend', strip);
   const win = strip.querySelector('#mv-strip-win');
@@ -78,8 +78,8 @@
 
   function moverHTML(r, copy) {   // copy: the loop's second list — hidden from readers and out of the tab order, still pressable
     const c = val(r.change24h), p = usd(val(r.price));
-    const href = '/market?coin=' + encodeURIComponent(r.id);
-    return '<li><a class="mv-mover" href="' + esc(href) + '"' + (copy ? ' tabindex="-1"' : '') + ' data-mover="' + esc(r.id) + '" data-tip="Opens ' + esc(nameOf(r)) + '’s on-chain data on Market Data">' +
+    const href = '/dex?coin=' + encodeURIComponent(r.id);
+    return '<li><a class="mv-mover" href="' + esc(href) + '"' + (copy ? ' tabindex="-1"' : '') + ' data-mover="' + esc(r.id) + '" data-tip="Opens ' + esc(nameOf(r)) + '’s on-chain data on Send Dex">' +
       (ownLogo(r.logo) ? '<img class="mv-logo" src="' + esc(r.logo) + '" alt="" loading="lazy" decoding="async" width="22" height="22">' : '') +
       '<b class="mv-s">' + esc(r.symbol || nameOf(r)) + '</b><span class="mv-p">' + esc(p || 'price not given') + '</span><span class="mv-c">' + esc(pct(c)) + '</span></a></li>';
   }

@@ -1496,7 +1496,7 @@
 
   /* ═══ THE TOKEN DASHBOARD ═════════════════════════════════════════════════════════════════════════
      The default view of a token everywhere the site lets someone read more about one: the Scanner's
-     result (/newpairs?scan=…, the page a link can share), the token popup that every $TICKER chip,
+     result (/dex?scan=…, the page a link can share), the token popup that every $TICKER chip,
      runner row, community and squad button opens, a radar row, a Hot Feed slide, a call's "full
      on-chain detail" and a saved watchlist row.
 
@@ -1836,7 +1836,7 @@
       return dashCard(u, 'rwa', hc, '🏛️ Real-world asset?',
         '<p class="tkd-line tkd-warn">⚠️ <b>Not an RWA here — a lookalike.</b> ' + esc(why) + '.</p>' +
         (tw ? '<p class="tkd-line">' + (rwaTwinSure(tw) ? 'The real ' + (tw.symbol ? '$' + esc(tw.symbol) : 'token') + (tw.issuer && tw.issuer.name ? ' (' + esc(tw.issuer.name) + ')' : '') : 'The ' + (tw.symbol ? '$' + esc(tw.symbol) : 'token') + ' this site found, not confirmed on the chain yet') + ': ' + addrLinkHTML(p, String(tw.address).toLowerCase(), rwaTwinSure(tw) ? 'the real token' : 'that token') +
-          ' <code class="tkd-rwa-full">' + esc(String(tw.address).toLowerCase()) + '</code> <a class="np-addr-link" href="/newpairs?scan=' + encodeURIComponent(String(tw.address).toLowerCase()) + '" data-tip="Opens that token in the Scanner">Open it in the Scanner</a></p>' : '') +
+          ' <code class="tkd-rwa-full">' + esc(String(tw.address).toLowerCase()) + '</code> <a class="np-addr-link" href="/dex?scan=' + encodeURIComponent(String(tw.address).toLowerCase()) + '" data-tip="Opens that token in the Scanner">Open it in the Scanner</a></p>' : '') +
         (/Robinhood Assets \(Jersey\)/.test(why) ? '<p class="tkd-note">Robinhood lists its Stock Tokens on ' + rwaOut('https://docs.robinhood.com/chain/contracts/', 'its contracts page', 'Opens Robinhood’s list of its Stock Token contracts in a new tab') + ' — a token with the same ticker at another address is not one.</p>' : '') +
         foot, '', '', 'not an RWA');
     }
@@ -1978,7 +1978,7 @@
 
     // 7. Connected tokens — tokens merely paired with it in a DEX pool: each one "Not an RWA", never counted; a read that failed says so
     const cn = Array.isArray(R.connected) ? R.connected.filter((c) => c && c.address) : [];
-    const cnRow = (c) => '<li><a class="np-addr-link" href="/newpairs?scan=' + encodeURIComponent(c.address) + '" data-tip="Opens this token in the Scanner">$' + esc(c.symbol || shortAddr(c.address)) + '</a> <span class="np-flag np-flag--note">' + esc(c.label || 'Not an RWA') + '</span>' +
+    const cnRow = (c) => '<li><a class="np-addr-link" href="/dex?scan=' + encodeURIComponent(c.address) + '" data-tip="Opens this token on Send Dex">$' + esc(c.symbol || shortAddr(c.address)) + '</a> <span class="np-flag np-flag--note">' + esc(c.label || 'Not an RWA') + '</span>' +
       '<span class="tkd-rwa-lbl">' + (c.dex ? esc(c.dex) + ' ' : '') + 'pool <code>' + esc(shortAddr(c.pool || '')) + '</code> · reserve ' + (rwaHas(c.reserveUsd) ? '<b>' + npFmtUsd(c.reserveUsd.v) + '</b>' : 'not available') + (rwaHas(c.volume24h) ? ' · 24h ' + npFmtUsd(c.volume24h.v) : '') + '</span>' + rwaSrc(c.reserveUsd) + '</li>';
     const cnWhy = R.connectedWhy ? '<p class="tkd-note">⏳ ' + esc(R.connectedWhy) + ' — not a "none".</p>' : '';
     const s7 = cn.length ? fold('connected', '🔗 Connected tokens',
@@ -2006,7 +2006,7 @@
     const mono = (Array.from(String(t.symbol || t.name || '?'))[0] || '?').toUpperCase();
     /* the no-score line when the profile came without the RWA card's facts (a radar row, a saved one): what the server said, and where
        the card is — its Scanner page */
-    const nsLine = ns && !rwaOf(p) ? '<p class="tkd-verdict-rwa tkd-noscore">🏛️ <b>No health score for a tokenized real-world asset:</b> the Scanner’s score is built for memecoin risks, and an issuer keeps powers to pause the token, freeze wallets or mint more by design, so a number would mislead either way. <a class="np-addr-link" href="/newpairs?scan=' + encodeURIComponent(String(t.address || '')) + '" data-tip="Opens this token on the Scanner page, with its real-world-asset card">Its real-world-asset card</a> has the issuer facts.</p>' : '';
+    const nsLine = ns && !rwaOf(p) ? '<p class="tkd-verdict-rwa tkd-noscore">🏛️ <b>No health score for a tokenized real-world asset:</b> the Scanner’s score is built for memecoin risks, and an issuer keeps powers to pause the token, freeze wallets or mint more by design, so a number would mislead either way. <a class="np-addr-link" href="/dex?scan=' + encodeURIComponent(String(t.address || '')) + '" data-tip="Opens this token on the Scanner page, with its real-world-asset card">Its real-world-asset card</a> has the issuer facts.</p>' : '';
 
     // ---- who it is, what it trades at, and what our checks make of it ----
     const logo = '<span class="tkd-logo" aria-hidden="true"><span class="tkd-mono">' + esc(mono) + '</span>' +
@@ -3701,6 +3701,7 @@
   function start() {
     if (radarStarted) { if (radarSuspended) resume(); else if (state.lastFetch && Date.now() - state.lastFetch > 60000) fetchPairs(false); return; }
     radarStarted = true;
+    radarSuspended = false;   // a park before the first start (the page opened on another view) must not hold the first start's polling back
     render();          // list skeleton (hidden in feed mode; harmless)
     wire();
     document.querySelectorAll('.np-runwin [data-win]').forEach(x => { const on = x.dataset.win === state.runWin; x.classList.toggle('is-on', on); x.setAttribute('aria-checked', String(on)); x.tabIndex = on ? 0 : -1; }); // sync window selector to persisted choice

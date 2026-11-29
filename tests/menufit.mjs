@@ -108,7 +108,7 @@ try {
   t.h.click({ target: t.el, clientX: 290 }); t.go(120); t.h.click({ target: t.el, clientX: 10 }); t.h.click({ target: { id: 'a tab' }, clientX: 290 }); t.h.click({ target: t.el, clientX: 150 });
   check('  ...a tap on the › scrolls it right, on the ‹ left; a tap on a tab is the tab\'s, and the middle of the strip does nothing', t.el.scrolls.length === 2 && t.el.scrolls[0] > 0 && t.el.scrolls[1] < 0, JSON.stringify(t.el.scrolls));
   check('every strip that scrolls sideways is marked: the profile tabs, the Scanner\'s quick filters, a community\'s snapshots',
-    /<div class="dtabs" role="tablist" aria-label="Dashboard sections" id="dtabs" data-scroll-cue>/.test(read('profile.html')) && /id="np-presets" role="group" aria-label="Quick filters" data-scroll-cue>/.test(read('newpairs.html'))
+    /<div class="dtabs" role="tablist" aria-label="Dashboard sections" id="dtabs" data-scroll-cue>/.test(read('profile.html')) && /id="np-presets" role="group" aria-label="Quick filters" data-scroll-cue>/.test(read('dex.html'))
     && /id="snap-tabs" role="tablist" aria-label="Snapshots, newest first" data-scroll-cue><\/div>/.test(read('community.html')) && /document\.querySelectorAll\('\[data-scroll-cue\]'\)\.forEach\(window\.scrollCue\)/.test(APP));
   check('  ...the cue takes no room (border-box, the gap and padding cancelled: no jump), is silent to a screen reader, fades into each strip\'s own colour, keeps the system\'s colours in high contrast',
     /position: sticky; z-index: 2; flex: none; align-self: stretch; box-sizing: border-box; width: 2\.6rem;/.test(CSS) && /content: "›"; content: "›" \/ "";/.test(CSS) && /margin-left: calc\(-2\.6rem - var\(--cue-gap, 0\.4rem\)\)/.test(CSS)

@@ -138,7 +138,7 @@
  ],
  "scanner": {
   "supported": true,
-  "href": "/newpairs?scan=0x5fc5360d0400a0fd4f2af552add042d716f1d168&chain=robinhood"
+  "href": "/dex?scan=0x5fc5360d0400a0fd4f2af552add042d716f1d168&chain=robinhood"
  },
  "rwa": null,
  "candles": {

@@ -45,7 +45,7 @@ try {
   }
   check('every old /<page>.html address is a 301 straight to /<page>, its query kept (shared links, bookmarks, old notifications)', !olds.length, olds.join(' | '));
   const forms = [['/About', '/about'], ['/ABOUT.HTML?q=1', '/about?q=1'], ['/about/', '/about'], ['/about.html/', '/about'], ['/index', '/'], ['/index.html?ref=x', '/?ref=x'],
-    ['/Newpairs?scan=0xabc', '/newpairs?scan=0xabc'], ['/community.html?id=5', '/community?id=5'], ['/squad.html?id=3', '/squad?id=3']];
+    ['/Newpairs?scan=0xabc', '/dex?scan=0xabc'], ['/community.html?id=5', '/community?id=5'], ['/squad.html?id=3', '/squad?id=3']];
   const bad = [];
   for (const [from, to] of forms) { const r = await raw('GET', from); if (r.status !== 301 || r.location !== to) bad.push(from + ' → ' + r.status + ' ' + r.location); }
   check('  ...and so is every other spelling: capitals, a trailing slash, /index', !bad.length, bad.join(' | '));
@@ -106,7 +106,7 @@ try {
     && /\/\^\\\/\(guide\|swap\|tokens\|beta\|rocketize\)\$\/\.exec\(a\.getAttribute\('href'\) \|\| ''\)/.test(HJ) && /history\.pushState\(history\.state, '', '\/' \+ m\[1\]\)/.test(HJ)
     && /history\.replaceState\(history\.state, '', '\/' \+ location\.hash\.slice\(1\) \+ location\.search\)/.test(HJ) && /if \(location\.pathname === shownPath\) return;/.test(HJ));
   check('Sendy knows the page by its name (and its sections as the home page), and turns a page name in an answer into a link; the eggs find their page the same way',
-    /'\/newpairs': \{ tips:/.test(SY) && /return \/\^\\\/\(index\|guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(p\) \? '\/' : p;/.test(SY) && /\|whitepaper\|guide\|swap\|tokens\|beta\|rocketize\)\(\?:/.test(SY) && /\(\?<!\[\\w\/\.\]\)\\\/\(\?:about\|arcade\|communities/.test(SY)
+    /'\/dex': \{ tips:/.test(SY) && /return \/\^\\\/\(index\|guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(p\) \? '\/' : p;/.test(SY) && /\|whitepaper\|guide\|swap\|tokens\|beta\|rocketize\)\(\?:/.test(SY) && /\(\?<!\[\\w\/\.\]\)\\\/\(\?:about\|arcade\|communities/.test(SY)
     && /\/\^\\\/\(index\(\\\.html\)\?\|guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(p\)\) return 'index\.html';/.test(EG)
     && /if \(\/\^\\\/\(guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(href\) && document\.getElementById\(href\.slice\(1\)\)\) return sound\('select'\);/.test(read('sfx.js')));
   check('sign-in and two-factor still know when they are on the dashboard (/profile, or an old /profile.html on its way there)', /const onProfile = \/\^\\\/profile\(\\\.html\)\?\\\/\?\$\/\.test\(location\.pathname\);/.test(AU));

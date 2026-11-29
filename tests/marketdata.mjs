@@ -588,7 +588,7 @@ try {
   hits['gt-ohlcv'] = 0;
   const td = (await md.token({ chain: 'robinhood', address: USDG })).body;
   check('a token in full: its pools (deepest first), price, FDV, liquidity across them, every window, its links, and the Scanner\'s address for it', td.symbol === 'USDG' && td.pools.length === groupBy.get(USDG).length && td.pools.every((p, i, a) => i === 0 || a[i - 1].reserveUsd >= p.reserveUsd) && near(td.liquidity.v, tokLiq(USDG))
-    && near(td.windows['24h'].volume.v, tokVol(USDG)) && near(td.windows['5m'].volume.v, tokVol(USDG, 'm5')) && td.windows['1h'].txns.v === null && td.scanner.supported === true && td.scanner.href === '/newpairs?scan=' + USDG + '&chain=robinhood' && /burned tokens/.test(td.supplyBasis), brief(td).slice(0, 300));
+    && near(td.windows['24h'].volume.v, tokVol(USDG)) && near(td.windows['5m'].volume.v, tokVol(USDG, 'm5')) && td.windows['1h'].txns.v === null && td.scanner.supported === true && td.scanner.href === '/dex?scan=' + USDG + '&chain=robinhood' && /burned tokens/.test(td.supplyBasis), brief(td).slice(0, 300));
   check('  ...hourly candles of its deepest pool, oldest first, the hour in progress labelled as such', td.candles.rows && td.candles.rows.length === F.ohlcvH.data.attributes.ohlcv_list.length && td.candles.rows.every((c, i, a) => i === 0 || a[i - 1][0] < c[0]) && td.candles.partialLast === true && td.candles.src === 'geckoterminal' && td.candles.pool === td.pools[0].pool && hits['gt-ohlcv'] === 1, brief(td.candles).slice(0, 200));
   await md.token({ chain: 'robinhood', address: USDG });
   check('  ...and the candles are kept ten minutes (a second read asks GeckoTerminal nothing)', hits['gt-ohlcv'] === 1);

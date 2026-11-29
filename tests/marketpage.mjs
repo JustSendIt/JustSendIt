@@ -309,7 +309,7 @@ function fakeAnswer(u) {
     if (!MD.GT_TRACKED.includes(chain)) return [400, { error: 'chain is one of ' + MD.GT_TRACKED.join(', ') }];
     if (chain === 'solana' ? !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q.get('address') || '') : !/^0x[0-9a-f]{40}$/.test(addr)) return [400, { error: 'enter a token address' }];
     const pw = WINDOWS.parseWindow(qo, TOKEN_WINS); if (pw.error) return [400, { error: pw.error }];
-    const scanner = { supported: MD.SCAN_CHAINS.includes(chain), href: MD.SCAN_CHAINS.includes(chain) ? '/newpairs?scan=' + addr + '&chain=' + chain : null };
+    const scanner = { supported: MD.SCAN_CHAINS.includes(chain), href: MD.SCAN_CHAINS.includes(chain) ? '/dex?scan=' + addr + '&chain=' + chain : null };
     // GeckoTerminal could not be asked (its budget spent, a timeout): the server's 200 that says so
     if (FAKE.unavailable.has(addr)) return [200, Object.assign({ chain, address: addr, unavailable: true, why: 'GeckoTerminal is being asked a lot right now — try again in a minute', scanner, at: Date.now() }, rwaKept(chain, addr))];
     const f = 'token-' + chain + '-' + addr + '.json';
@@ -532,7 +532,7 @@ function findChrome() {
 // how far the bubble map (above the two columns) moves everything under it: offsets measured before it was added are kept by adding it
 /* what sits above the lists and moves them down: the bubble map, and since 2026-11-17 the movers banner (with its source line) and the
    market-at-a-glance tiles — each one's height and its margins */
-const MAPSHIFT = '(() => { let n = 0; for (const id of ["mkt-map", "mkt-movers", "mkt-movers-src", "mkt-glance"]) { const m = document.getElementById(id); if (m && m.getClientRects().length) { const cs = getComputedStyle(m); n += m.getBoundingClientRect().height + parseFloat(cs.marginBottom) + (id === "mkt-map" ? 0 : parseFloat(cs.marginTop)); } } return n; })()';
+const MAPSHIFT = '(() => { let n = 0; for (const id of ["#mkt-map", "#mkt-movers", "#mkt-movers-src", "#mkt-glance", ".dex-hero", ".dex-search", "#dex-tabs"]) { const m = document.querySelector(id); if (m && m.getClientRects().length) { const cs = getComputedStyle(m); n += m.getBoundingClientRect().height + parseFloat(cs.marginBottom) + (id === "#mkt-map" ? 0 : parseFloat(cs.marginTop)); } } return n; })()';
 const LAYOUT = `(() => {
   const wrap = document.querySelector('.mkt-wrap'), wr = wrap.getBoundingClientRect();
   const probe = document.createElement('span'); probe.style.fontSize = 'var(--text-floor)'; document.body.appendChild(probe);
@@ -567,9 +567,21 @@ async function browserWalk() {
   const S = (sel) => JSON.stringify(sel);
   const textOf = (sel) => ev('(document.querySelector(' + S(sel) + ') || {}).textContent || ""');
   const viewReady = () => until('!document.getElementById("mkt-view").hasAttribute("aria-busy") && !!document.getElementById("mkt-vh") && !document.querySelector("#mkt-view > .mkt-loading")');   // the view's own "Reading…" (the Scanner's waits for a scroll)
+  /* Market Data is Send Dex's market views since 2026-11-29 (/market redirects to /dex). Send Dex opens on Trending — Top tokens on
+     Robinhood Chain — where Market Data opened on Top chains and every chain's tokens; this walk is Market Data's, so it asks for
+     those (view=chains, tchain=all: an address that names a tab, a token or a chain filter keeps its own), and reads the address
+     through __q(), which leaves out Send Dex's own keys (view, and tchain=all, its every-chain filter). */
+  function asDex(p) {
+    const u = new URL(p, ORIGIN);
+    if (!/^\/dex$/.test(u.pathname)) return p;
+    const q = u.searchParams;
+    if (!q.has('view') && !q.has('tab')) q.set('view', q.has('token') || (q.get('tchain') && q.get('tchain') !== 'all') ? 'trending' : 'chains');
+    if (!q.has('tchain')) q.set('tchain', 'all');
+    return u.pathname + '?' + q.toString() + u.hash;
+  }
   async function go(p, width, height = 900) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 });
-    await cdp('Page.navigate', { url: ORIGIN + p });
+    await cdp('Page.navigate', { url: ORIGIN + asDex(p) });
     await until('document.readyState === "complete" && !!document.getElementById("mkt-view")');
     return viewReady();
   }
@@ -595,6 +607,7 @@ async function browserWalk() {
     const t = await cdp('Target.createTarget', { url: 'about:blank' }, null);
     session = (await cdp('Target.attachToTarget', { targetId: t.targetId, flatten: true }, null)).sessionId;
     await cdp('Page.enable'); await cdp('Runtime.enable');
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__q = function () { var u = new URLSearchParams(location.search); u.delete("view"); if (u.get("tchain") === "all") u.delete("tchain"); var s = u.toString(); return s ? "?" + s : ""; };' });
     const today = dayOf(Date.now()), yday = addDays(today, -1);
 
     // each part of the walk on its own: one that breaks is a failure of its own, the rest still run, and the fake is put back as it was
@@ -605,9 +618,9 @@ async function browserWalk() {
     await step('every width: the chain view and a token view fit, on the text floor', async () => {
       const fits = [];
       for (const w of [320, 390, 1280, 1920]) {
-        const a = await go('/market', w) && await until('document.querySelectorAll(".mkt-chart[data-series] svg").length >= 3 && document.querySelectorAll("#mkt-list .mkt-row").length > 5');
+        const a = await go('/dex', w) && await until('document.querySelectorAll(".mkt-chart[data-series] svg").length >= 3 && document.querySelectorAll("#mkt-list .mkt-row").length > 5');
         const chainL = await ev(LAYOUT);
-        const b = await go('/market?chain=robinhood&token=' + SEND, w) && await until('!!document.querySelector("[data-candles] svg")');
+        const b = await go('/dex?chain=robinhood&token=' + SEND, w) && await until('!!document.querySelector("[data-candles] svg")');
         const tokL = await ev(LAYOUT);
         fits.push({ w, ok: !!(a && b), a: !!a, b: !!b, chainL, tokL });
       }
@@ -617,7 +630,7 @@ async function browserWalk() {
     });
 
     await step('the chain view (1280)', async () => {
-      await go('/market', 1280);
+      await go('/dex', 1280);
       await until('document.querySelectorAll(".mkt-chart[data-series] svg").length >= 3');
       const caps = await ev('[...document.querySelectorAll(".mkt-chart[data-series] figcaption .mkt-s")].map((e) => ({ k: e.closest("[data-series]").dataset.series, t: e.textContent, gtp: !!e.querySelector("a[href=\\"https://www.growthepie.com\\"]") }))');
       const cap = (k) => caps.find((c) => c.k === k) || { t: '' };
@@ -634,7 +647,7 @@ async function browserWalk() {
 
     await step('the pulse: each reading its own time', async () => {
       FAKE.pulse = (p) => { p.now.at = Date.now() - 20e3; p.now.suppliesAt = Date.now() - 2 * 60e3; p.now.bridgeAt = Date.now() - 3 * 864e5; return p; };
-      await go('/market', 1280);
+      await go('/dex', 1280);
       const tiles = await ev('[...document.querySelectorAll(".mkt-pulse .mkt-stat")].map((s) => ({ dt: s.querySelector("dt").textContent, sub: (s.querySelector(".mkt-s") || {}).textContent || "" }))');
       const tile = (re) => tiles.find((x) => re.test(x.dt)) || { sub: '' };
       const pulseHead = await textOf('.mkt-pulse .mkt-card-h .mkt-s');
@@ -642,10 +655,10 @@ async function browserWalk() {
         /latest block read just now/.test(pulseHead) && !/older/.test(pulseHead) && /read 3\u00a0days ago — ⏳ older than this reading usually is/.test(tile(/canonical bridge/).sub)
         && /read 2\u00a0min ago/.test(tile(/WETH supply/).sub) && !/older/.test(tile(/WETH supply/).sub) && /read 2\u00a0min ago/.test(tile(/PoolManager/).sub), pulseHead + ' | ' + JSON.stringify(tiles).slice(0, 500));
       FAKE.pulse = (p) => ({ now: null, why: 'the chain has not been read yet', poolsCreated: { h24: null, src: 'rpc', why: 'the new-pools reader has not run yet' }, history: { note: p.history.note, gas: [], blockTimeMs: [], bridgeEth: [] }, sources: p.sources });
-      await go('/market', 1280);
+      await go('/dex', 1280);
       const unread = await ev('({ t: (document.querySelector(".mkt-pulse") || {}).textContent || "", tiles: document.querySelectorAll(".mkt-pulse .mkt-stat").length })');
       FAKE.pulse = (p) => { p.poolsCreated = { h24: null, src: 'rpc', why: 'counted from our own reads, which do not reach 24 hours back yet (they start at block 98000000)' }; return p; };
-      await go('/market', 1280);
+      await go('/dex', 1280);
       const notCounted = await ev('[...document.querySelectorAll(".mkt-pulse .mkt-stat")].map((s) => s.textContent).find((x) => /Pools created/.test(x)) || ""');
       FAKE.pulse = null;
       check('  ...a chain not read yet says so (no tiles of bare "Not available"); pools not counted say why',
@@ -653,35 +666,35 @@ async function browserWalk() {
     });
 
     await step('Back and Forward restore the view in the address bar', async () => {
-      await go('/market', 1280);
+      await go('/dex', 1280);
       await until('!!document.querySelector("#mkt-list .mkt-row[data-chain=\\"base\\"]")');
       await ev('document.querySelector("#mkt-list .mkt-row[data-chain=\\"base\\"]").click(), true');
-      await until('location.search === "?chain=base"'); await viewReady();
+      await until('__q() === "?chain=base"'); await viewReady();
       await ev('document.querySelector("#mkt-ctl-chains [data-win=\\"7d\\"]").click(), true');
-      await until('location.search === "?chain=base&window=7d"'); await viewReady();
+      await until('__q() === "?chain=base&window=7d"'); await viewReady();
       await ev('history.back(), true');
-      await until('location.search === "" && /Robinhood/.test((document.getElementById("mkt-vh") || {}).textContent || "")'); await viewReady();
-      const back = await ev('({ url: location.pathname + location.search, sub: document.querySelector(".mkt-vsub").textContent, on: [...document.querySelectorAll("#mkt-ctl-chains [data-win]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.win) })');
+      await until('__q() === "" && /Robinhood/.test((document.getElementById("mkt-vh") || {}).textContent || "")'); await viewReady();
+      const back = await ev('({ url: location.pathname + __q(), sub: document.querySelector(".mkt-vsub").textContent, on: [...document.querySelectorAll("#mkt-ctl-chains [data-win]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.win) })');
       await ev('history.forward(), true');
-      await until('location.search === "?chain=base&window=7d" && /Base/.test((document.getElementById("mkt-vh") || {}).textContent || "")'); await viewReady();
+      await until('__q() === "?chain=base&window=7d" && /Base/.test((document.getElementById("mkt-vh") || {}).textContent || "")'); await viewReady();
       const fwd = await ev('({ sub: document.querySelector(".mkt-vsub").textContent, on: [...document.querySelectorAll("#mkt-ctl-chains [data-win]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.win) })');
       check('Back from Base over 7 days to /market shows Robinhood Chain over the default 24 hours the address names; Forward brings Base over 7 days back',
-        back.url === '/market' && back.on.join() === '24h' && !/last 7 days/.test(back.sub) && fwd.on.join() === '7d' && /last 7 days/.test(fwd.sub), JSON.stringify({ back, fwd }).slice(0, 400));
+        back.url === '/dex' && back.on.join() === '24h' && !/last 7 days/.test(back.sub) && fwd.on.join() === '7d' && /last 7 days/.test(fwd.sub), JSON.stringify({ back, fwd }).slice(0, 400));
     });
 
     await step('a token: trades, pools, candles', async () => {
-      await go('/market?chain=robinhood&token=' + SEND, 390);
+      await go('/dex?chain=robinhood&token=' + SEND, 390);
       const tw = await ev('(() => { const s = document.querySelector("[aria-labelledby=\\"mkt-tw-h\\"]"); const row = (w) => [...s.querySelectorAll("tbody tr")].find((r) => r.querySelector("th").textContent.startsWith(w)); const cell = (w) => (row(w).querySelector("td[data-l=\\"Trades\\"]") || {}).textContent || ""; return { head: [...s.querySelectorAll("thead th")].map((t) => t.textContent), d: cell("24 hours"), m: cell("5 minutes"), note: (s.querySelector(".mkt-note") || {}).textContent || "" }; })()');
       check('the windows table shows the 24 h trade count the server sends (windows[k].txns), and for the other windows says why there is none',
         tw.head.includes('Trades') && !tw.head.some((h) => /Buys/.test(h)) && tw.d === '11' && tw.m === 'Not available' && /GeckoTerminal's trade counts are kept for 24 h only here/.test(tw.note), JSON.stringify(tw));
       FAKE.zeroReserve = true;
-      await go('/market?chain=robinhood&token=' + SEND, 1280);
+      await go('/dex?chain=robinhood&token=' + SEND, 1280);
       const pools = await ev('(() => { const s = document.querySelector("[aria-labelledby=\\"mkt-po-h\\"]"); return { holds: (s.querySelector("td[data-l=\\"Holds\\"]") || {}).textContent || "", t: s.textContent }; })()');
       FAKE.zeroReserve = false;
       check('a pool whose reserve GeckoTerminal sends as 0 (not read) holds "Not available" with that reason — never "$0" — and the pools name their source and read time',
         pools.holds === 'Not available' && /reserve of 0 for a pool it did not read/.test(pools.t) && !/\$0(?![.\d])/.test(pools.t) && /GeckoTerminal · /.test(pools.t), JSON.stringify(pools).slice(0, 300));
       FAKE.candleGaps = true;
-      await go('/market?chain=robinhood&token=' + USDG, 1280);
+      await go('/dex?chain=robinhood&token=' + USDG, 1280);
       await until('!!document.querySelector("[data-candles] svg")');
       const cnd = await ev('(() => { const box = document.querySelector("[data-candles] .mkt-plot"); const labels = [...box.querySelectorAll("text.mkt-ax")].map((t) => t.textContent); const sum = box.parentNode.querySelector(".mkt-readout").textContent; box.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); const first = box.parentNode.querySelector(".mkt-readout").textContent; return { labels, sum, first }; })()');
       FAKE.candleGaps = false;
@@ -691,10 +704,10 @@ async function browserWalk() {
 
     await step('a token over your own days', async () => {
       const from6 = addDays(today, -6);
-      await go('/market?chain=robinhood&token=' + USDG + '&window=custom&from=' + from6 + '&to=' + yday, 390);
+      await go('/dex?chain=robinhood&token=' + USDG + '&window=custom&from=' + from6 + '&to=' + yday, 390);
       const cus = await ev('(() => { const s = document.querySelector("[aria-labelledby=\\"mkt-tw-h\\"]"), r = s.querySelector("tbody tr:last-child"); return { th: r.querySelector("th").textContent, trades: r.querySelector("td[data-l=\\"Trades\\"]").textContent, vol: r.querySelector("td[data-l=\\"Volume\\"]").textContent, t: s.textContent, view: document.getElementById("mkt-view").textContent }; })()');
       FAKE.customNoCandles = true;
-      await go('/market?chain=robinhood&token=' + USDG + '&window=custom&from=' + from6 + '&to=' + yday, 390);
+      await go('/dex?chain=robinhood&token=' + USDG + '&window=custom&from=' + from6 + '&to=' + yday, 390);
       const cus0 = await ev('(() => { const s = document.querySelector("[aria-labelledby=\\"mkt-tw-h\\"]"), r = s.querySelector("tbody tr:last-child"); return { vol: r.querySelector("td[data-l=\\"Volume\\"]").textContent, trades: r.querySelector("td[data-l=\\"Trades\\"]").textContent, t: s.textContent }; })()');
       FAKE.customNoCandles = false;
       check('your own days on a token: the row has its volume, a Trades cell saying why there is none, and a note on where the candles start — never "[object Object]", never coverage under Buys / sells',
@@ -703,7 +716,7 @@ async function browserWalk() {
     });
 
     await step('a custom time frame ends on a day that has ended', async () => {
-      await go('/market?chain=robinhood&token=' + SEND, 1280);
+      await go('/dex?chain=robinhood&token=' + SEND, 1280);
       await until('!document.getElementById("mkt-ctl-tokens").hidden');
       const maxes = await ev('({ t: document.getElementById("mkt-tc-to").max, c: document.getElementById("mkt-cc-to").max })');
       await ev('document.querySelector("#mkt-ctl-tokens [data-win=\\"custom\\"]").click(), true');
@@ -712,11 +725,11 @@ async function browserWalk() {
       const eToday = await apply(addDays(today, -3), today), eLong = await apply('2009-01-03', yday);
       check('a custom time frame can end yesterday at the latest (the date boxes stop there, for tokens as for chains), and Apply says why a day that has not ended or more than ten years is refused — without asking the server',
         maxes.t === yday && maxes.c === yday && /whole UTC day that has ended: \d{4}-\d\d-\d\d or earlier/.test(eToday) && /at most ten years/.test(eLong) && !FAKE.log.slice(mark).some((x) => /window=custom/.test(x)), JSON.stringify({ maxes, eToday, eLong, asked: FAKE.log.slice(mark) }));
-      await go('/market?chain=robinhood&token=' + SEND + '&window=custom&from=' + addDays(today, -3) + '&to=' + today, 1280);
+      await go('/dex?chain=robinhood&token=' + SEND + '&window=custom&from=' + addDays(today, -3) + '&to=' + today, 1280);
       const refused = await ev('({ t: document.getElementById("mkt-view").textContent, retry: !!document.querySelector("#mkt-view [data-retry]"), reset: !!document.querySelector("#mkt-view [data-reset-win=\\"tokens\\"]") })');
       await ev('document.querySelector("#mkt-view [data-reset-win=\\"tokens\\"]").click(), true');
       await until('!!document.getElementById("mkt-tstats")'); await viewReady();
-      const reset = await ev('({ url: location.search, on: [...document.querySelectorAll("#mkt-ctl-tokens [data-win]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.win) })');
+      const reset = await ev('({ url: __q(), on: [...document.querySelectorAll("#mkt-ctl-tokens [data-win]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.win) })');
       check('  ...a link to a time frame that ends today is refused in the server\'s words, as a time frame that can\'t be served — no "try again" — with a way back to the last 24 hours, which works',
         /This time frame can’t be served: to must be a whole UTC day that has ended/.test(refused.t) && !/try again|Try again/.test(refused.t) && !refused.retry && refused.reset && reset.on.join() === '24h' && !/window=/.test(reset.url),
         JSON.stringify({ refused: Object.assign({}, refused, { t: refused.t.slice(0, 300) }), reset }));
@@ -724,15 +737,15 @@ async function browserWalk() {
 
     await step('a token GeckoTerminal could not be asked about', async () => {
       FAKE.unavailable.add(SEND);
-      await go('/market?chain=robinhood&token=' + SEND, 1280);
-      const un = await ev('({ t: document.getElementById("mkt-view").textContent, retry: !!document.querySelector("#mkt-view [data-retry=\\"view\\"]"), scan: (document.querySelector("#mkt-view a[href^=\\"/newpairs?scan=\\"]") || {}).getAttribute ? document.querySelector("#mkt-view a[href^=\\"/newpairs?scan=\\"]").getAttribute("href") : null })');
+      await go('/dex?chain=robinhood&token=' + SEND, 1280);
+      const un = await ev('({ t: document.getElementById("mkt-view").textContent, retry: !!document.querySelector("#mkt-view [data-retry=\\"view\\"]"), scan: (document.querySelector("#mkt-view a[href^=\\"/dex?scan=\\"]") || {}).getAttribute ? document.querySelector("#mkt-view a[href^=\\"/dex?scan=\\"]").getAttribute("href") : null })');
       FAKE.unavailable.delete(SEND);
       await ev('document.querySelector("#mkt-view [data-open-chain=\\"robinhood\\"]").click(), true');
       await until('!document.querySelector("#mkt-view .mkt-fail") && /Robinhood/.test((document.getElementById("mkt-vh") || {}).textContent || "")'); await viewReady();
       await ev('history.back(), true');
       const back2 = await until('!!document.getElementById("mkt-tstats") && !document.getElementById("mkt-view").hasAttribute("aria-busy")');
       check('a token answer marked unavailable is a failed read: its reason, Try again and the Scanner — never a page of "no pools", "no candles", "no website"; and it is not kept, so Back after the source recovers shows the token',
-        /GeckoTerminal is being asked a lot right now — try again in a minute\. Nothing here is a reading of/.test(un.t) && un.retry && un.scan === '/newpairs?scan=' + SEND + '&chain=robinhood'
+        /GeckoTerminal is being asked a lot right now — try again in a minute\. Nothing here is a reading of/.test(un.t) && un.retry && un.scan === '/dex?scan=' + SEND + '&chain=robinhood'
         && !/No pools are listed|No candles|No website or socials|The source gave no figure/.test(un.t) && !!back2, JSON.stringify(un).slice(0, 400));
     });
 
@@ -740,7 +753,7 @@ async function browserWalk() {
       await until('!document.getElementById("mkt-results").hidden && !document.querySelector("#mkt-results .mkt-loading")'); return { asked: FAKE.log.filter((x) => x.startsWith('/api/market/search')).length - m0, t: await textOf('#mkt-results'), retry: await ev('!!document.querySelector("#mkt-results [data-retry=\\"search\\"]")') }; };
     await step('search with Dexscreener down', async () => {
       FAKE.searchWhy = 'Dexscreener could not be read (timed out)';
-      await go('/market', 1280);
+      await go('/dex', 1280);
       const s1 = await search('zzzz'), s2 = await search('zzzz');
       FAKE.searchWhy = null;
       await ev('document.querySelector("#mkt-results [data-retry=\\"search\\"]").click(), true');
@@ -758,7 +771,7 @@ async function browserWalk() {
         { chain: 'sui', address: '0x' + 'ab'.repeat(32) + '::coin::SEND', symbol: 'SENDS', name: 'Send on Sui', priceUsd: 0.2, liquidity: 2000, volume24h: 20, src: 'dexscreener', at: Date.now() },
         { chain: 'base', address: 'So11111111111111111111111111111111111111112', symbol: 'SENDB', name: 'Send on Base, by another name', priceUsd: 0.3, liquidity: 3000, volume24h: 30, src: 'dexscreener', at: Date.now() },
       ];
-      await go('/market', 320);
+      await go('/dex', 320);
       await search('send');
       const hits = await ev('[...document.querySelectorAll("#mkt-results .mkt-row")].map((r) => ({ tag: r.tagName, t: r.textContent }))');
       const url0 = await ev('location.href'), asked0 = FAKE.log.length;
@@ -792,7 +805,7 @@ async function browserWalk() {
     const settle = async () => { let y0 = -1; for (let i = 0; i < 60; i++) { await sleep(80); const y = await ev('scrollY'); if (y === y0) return; y0 = y; } };   // a smooth scroll has ended
     const press = async (expr) => {
       // brought into view, and clear of the sticky header (the nav and the top-gainers strip under it, --nav-h): a point under the header is the header's
-      const r = await ev('(() => { const e = ' + expr + '; e.scrollIntoView({ block: "nearest", behavior: "instant" }); let b = e.getBoundingClientRect(); const head = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-h")) || 0; if (b.top + b.height / 2 < head + 4) { window.scrollBy({ top: b.top + b.height / 2 - head - 24, behavior: "instant" }); b = e.getBoundingClientRect(); } return [b.left + b.width / 2, b.top + b.height / 2]; })()');
+      const r = await ev('(() => { const e = ' + expr + '; e.scrollIntoView({ block: "nearest", behavior: "instant" }); let b = e.getBoundingClientRect(); const head = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-h")) || 0) + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dex-tabs-h")) || 0); if (b.top + b.height / 2 < head + 4) { window.scrollBy({ top: b.top + b.height / 2 - head - 24, behavior: "instant" }); b = e.getBoundingClientRect(); } return [b.left + b.width / 2, b.top + b.height / 2]; })()');
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: r[0], y: r[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
     };
     /* "Show as a list", opened with a real press — once any smooth scroll has ended (a card brought into view scrolls smoothly on
@@ -845,7 +858,7 @@ async function browserWalk() {
     await step('Top tokens\' chain drop-down at every width, closed and open', async () => {
       const fits = [];
       for (const [w, h] of [[320, 900], [390, 900], [1280, 900], [1920, 900], [390, 600], [740, 360]]) {
-        await go('/market', w, h); await openTokens(); await settled();
+        await go('/dex', w, h); await openTokens(); await settled();
         const closed = { l: await ev(LAYOUT), cut: await ev(PICKFIT), trig: await trig(), rows: (await tokRows()).length };
         // the press is the page's first, so the player's nudge comes up over the corner a moment later: the list is judged after that
         const y0 = await pressStill(TRIG); await until('!' + POP + '.hidden'); await sleep(700);
@@ -868,7 +881,7 @@ async function browserWalk() {
     });
 
     await step('Top tokens\' chain drop-down: room for what comes up over it', async () => {
-      await go('/market', 1280); await openTokens(); await settled();
+      await go('/dex', 1280); await openTokens(); await settled();
       // the nudge, up or put away by the step — the player's own timers (it leaves by itself a few seconds after the page opens)
       // are held off, so it is where the step says it is
       const nudge = (on) => ev('(() => { const h = document.getElementById("mp-hint"); if (!h) return false; if (!h.__held) { const d = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "hidden"); Object.defineProperty(h, "hidden", { get() { return d.get.call(this); }, set() { d.set.call(this, !window.__mktNudge); } }); h.__held = true; } window.__mktNudge = ' + on + '; h.hidden = ' + !on + '; return true; })()');
@@ -900,7 +913,7 @@ async function browserWalk() {
     const COUNT_HITS = `(() => { window.__mktHits = 0; for (const k of ['elementFromPoint', 'elementsFromPoint']) { const f = document[k].bind(document); document[k] = (x, y) => { if (/market\\.js/.test(new Error().stack || '')) window.__mktHits++; return f(x, y); }; } return true; })()`;
     await step('Top tokens\' chain drop-down: looked at only when something changes', async () => {
       // where the column sticks, the list is looked at when something pinned changes — never on a timer
-      await go('/market', 1280); await openTokens(); await settled();
+      await go('/dex', 1280); await openTokens(); await settled();
       await ev('window.scrollTo({ top: 900 + ' + MAPSHIFT + ', behavior: "instant" }), true'); await sleep(300);
       // Sendy arriving and greeting is a real change to what is pinned (it is looked at); he is taken off the page so the two
       // seconds are ones where nothing changes (he shows himself again if only hidden)
@@ -914,7 +927,7 @@ async function browserWalk() {
       const poked = await ev('window.__mktHits');
       await ev('document.getElementById("music-player").classList.remove("mkt-poke"), ' + TRIG + '.click(), true');
       // below 1280px it lies over what is pinned, and never looks
-      await go('/market', 390, 844); await openTokens(); await settled();
+      await go('/dex', 390, 844); await openTokens(); await settled();
       await ev(COUNT_HITS);
       await press(TRIG); await until('!' + POP + '.hidden'); await sleep(2000);
       const phone = await ev('window.__mktHits');
@@ -926,7 +939,7 @@ async function browserWalk() {
     await step('Top tokens\' chain drop-down: over what is pinned, under the nav, and left alone', async () => {
       // a phone on its side: the list lies over the player's nudge where the two meet (not cut short above it), and its height
       // is not touched while the nudge and a description come and go over it
-      await go('/market', 568, 320); await openTokens(); await settled();
+      await go('/dex', 568, 320); await openTokens(); await settled();
       await pressStill(TRIG); await until('!' + POP + '.hidden'); await sleep(700);
       await ev('(() => { const h = document.getElementById("mp-hint"); if (h) h.hidden = false; window.__mktStyle = 0; new MutationObserver((m) => { window.__mktStyle += m.length; }).observe(' + POP + ', { attributes: true, attributeFilter: ["style", "class"] }); return true; })()');
       await sleep(400);
@@ -937,7 +950,7 @@ async function browserWalk() {
       // a 560px-tall phone scrolled so the button is near the top: the list hangs down and scrolls inside. Scrolled to its
       // middle, it is left alone while nothing changes; the page scrolled with it open, its top slides under the nav, which
       // stays over it, and it grows into what the scroll freed below
-      await go('/market', 390, 560); await openTokens(); await settled();
+      await go('/dex', 390, 560); await openTokens(); await settled();
       await ev('(() => { const r = ' + TRIG + '.getBoundingClientRect(); window.scrollBy({ top: r.top - 90, behavior: "instant" }); return true; })()'); await sleep(200);
       await press(TRIG); await until('!' + POP + '.hidden'); await sleep(700);
       const s0 = await ev('(() => { const p = ' + POP + '; p.scrollTop = Math.round((p.scrollHeight - p.clientHeight) / 2); window.__mktStyle = 0; new MutationObserver((m) => { window.__mktStyle += m.length; }).observe(p, { attributes: true, attributeFilter: ["style"] }); return { top: p.scrollTop, mh: p.style.maxHeight, scrolls: p.scrollHeight > p.clientHeight + 1, up: p.classList.contains("is-up") }; })()');
@@ -957,13 +970,13 @@ async function browserWalk() {
     await step('Top tokens\' chain drop-down: the page never moves, so a double-click is not a pick', async () => {
       const res = [];
       for (const [w, h] of [[390, 844], [1280, 900], [1920, 1080]]) {
-        await go('/market', w, h); await openTokens(); await settled();
+        await go('/dex', w, h); await openTokens(); await settled();
         await ev(TRIG + '.scrollIntoView({ block: "center", behavior: "instant" }), true'); await sleep(200);
         const y0 = await ev('scrollY'), xy = await ev('(() => { const r = ' + TRIG + '.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()');
         await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xy[0], y: xy[1], button: 'none' });
         for (const n of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: xy[0], y: xy[1], button: 'left', clickCount: n });
         await sleep(600);
-        res.push({ w: w + 'x' + h, url: await ev('location.search'), t: (await trig()).t, open: await isOpen(), on: await pressed(), moved: Math.round((await ev('scrollY')) - y0) });
+        res.push({ w: w + 'x' + h, url: await ev('__q()'), t: (await trig()).t, open: await isOpen(), on: await pressed(), moved: Math.round((await ev('scrollY')) - y0) });
       }
       check('a double-click on the Chain button opens and closes the list and picks nothing: the page does not move under the pointer, so the second press lands on the button again (it used to land on a chain the page had lifted there — Base on a phone, Solana on a 1920px screen)',
         res.every((r) => r.url === '' && r.t === 'All chains' && r.on === 'all' && !r.open && r.moved === 0), JSON.stringify(res));
@@ -976,14 +989,14 @@ async function browserWalk() {
     });
 
     await step('Top tokens: every chain, and the chain drop-down', async () => {
-      await go('/market', 1280);
+      await go('/dex', 1280);
       const m0 = FAKE.log.length;
       await openTokens(); await settled();
       await until('!!' + opt('ethereum') + '.querySelector("img") && ' + opt('ethereum') + '.querySelector("img").complete');
       const t0 = await trig(), ax0 = await axOf(TRIG);
       const btnAttrs = await ev('(() => { const b = ' + TRIG + '; return { tip: b.dataset.tip || "", ctl: b.getAttribute("aria-controls"), pop: b.hasAttribute("aria-haspopup"), tag: b.tagName, type: b.type }; })()');
       check('Top tokens opens on every chain\'s list (/api/market/tokens?chain=all, nothing added to the address); the Chain button says "All chains", with the all-chains mark and closed',
-        tokAsks(m0)[0] === '/api/market/tokens?chain=all' && (await ev('location.search')) === '' && t0.t === 'All chains' && t0.all && t0.exp === 'false' && (await ev(POP + '.hidden')) === true && (await pressed()) === 'all',
+        tokAsks(m0)[0] === '/api/market/tokens?chain=all' && (await ev('__q()')) === '' && t0.t === 'All chains' && t0.all && t0.exp === 'false' && (await ev(POP + '.hidden')) === true && (await pressed()) === 'all',
         JSON.stringify({ asked: tokAsks(m0), t0 }));
       check('  ...the button is a real button that names what it shows ("Chain: All chains" to a screen reader), says what it does in a description that does not repeat that, and controls the list as a disclosure (aria-expanded, aria-controls — no menu popup)',
         ax0.role === 'button' && ax0.name === 'Chain: All chains' && btnAttrs.tag === 'BUTTON' && btnAttrs.type === 'button' && btnAttrs.ctl === 'mkt-tchain-p' && !btnAttrs.pop && btnAttrs.tip.length > 30 && !/^chain:? all chains$/i.test(btnAttrs.tip), JSON.stringify({ ax0, btnAttrs }));
@@ -1025,11 +1038,11 @@ async function browserWalk() {
       // a chain picked narrows it; the main view stays where it was
       m = FAKE.log.length;
       await pickChain('ethereum');
-      await until('location.search === "?chain=robinhood&tchain=ethereum"'); await listReady();
+      await until('__q() === "?chain=robinhood&tchain=ethereum"'); await listReady();
       const eth = { rows: await tokRows(), cap: await textOf('#mkt-cap'), asked: tokAsks(m), on: await pressed(), vh: await textOf('#mkt-vh'), trig: await trig(), focus: await focused(), open: await isOpen(), ax: await axOf(TRIG) };
       m = FAKE.log.length;
       await pickChain('base');
-      await until('location.search === "?chain=robinhood&tchain=base"'); await listReady();
+      await until('__q() === "?chain=robinhood&tchain=base"'); await listReady();
       const base = { list: await textOf('#mkt-list'), cap: await textOf('#mkt-cap'), asked: tokAsks(m), on: await pressed(), trig: await trig() };
       check('  ...picking Ethereum lists its tokens only (its own list, chain=<key>), puts tchain in the address, closes the list with the focus back on the button — which now shows Ethereum\'s logo and "Ethereum" ("Chain: Ethereum") — and the main view stays on Robinhood Chain; a chain not read yet says so',
         eth.asked.join() === '/api/market/tokens?chain=ethereum' && eth.rows.length > 5 && eth.rows.every((r) => r.c === 'ethereum') && /^Tokens on Ethereum · ranked by volume/.test(eth.cap) && eth.on === 'ethereum' && /Robinhood Chain/.test(eth.vh)
@@ -1037,36 +1050,37 @@ async function browserWalk() {
         && base.asked.join() === '/api/market/tokens?chain=base' && /This chain's pools have not been read yet\./.test(base.list) && /^Tokens on Base/.test(base.cap) && base.on === 'base' && base.trig.t === 'Base',
         JSON.stringify({ eth: Object.assign({}, eth, { rows: eth.rows.length }), base }).slice(0, 700));
       await ev('history.back(), true');
-      await until('location.search === "?chain=robinhood&tchain=ethereum"'); await listReady();
+      await until('__q() === "?chain=robinhood&tchain=ethereum"'); await listReady();
       const back1 = { rows: await tokRows(), on: await pressed(), t: (await trig()).t };
       await ev('history.back(), true');
-      await until('location.search === ""'); await listReady();
+      await until('__q() === ""'); await listReady();
       const back2 = { rows: await tokRows(), on: await pressed(), t: (await trig()).t, all: (await trig()).all };
       await ev('history.forward(), true');
-      await until('location.search === "?chain=robinhood&tchain=ethereum"'); await listReady();
+      await until('__q() === "?chain=robinhood&tchain=ethereum"'); await listReady();
       const fwd = { rows: await tokRows(), on: await pressed(), t: (await trig()).t };
       check('  ...Back and Forward restore the filter and the button\'s label: Back to Ethereum\'s list ("Ethereum"), Back to every chain\'s ("All chains"), Forward to Ethereum\'s again',
         back1.on === 'ethereum' && back1.t === 'Ethereum' && back1.rows.length && back1.rows.every((r) => r.c === 'ethereum') && back2.on === 'all' && back2.t === 'All chains' && back2.all && back2.rows.some((r) => r.c === 'robinhood') && back2.rows.some((r) => r.c === 'ethereum')
         && fwd.on === 'ethereum' && fwd.t === 'Ethereum' && fwd.rows.every((r) => r.c === 'ethereum'), JSON.stringify({ back1: [back1.on, back1.t], back2: [back2.on, back2.t], fwd: [fwd.on, fwd.t] }));
       // Back with the list open: it closes first — left open, its tick and the focus would be on a chain no longer chosen
       await press(TRIG); await until('!' + POP + '.hidden');
-      await ev('history.back(), true'); await until('location.search === ""'); await listReady();
+      await ev('history.back(), true'); await until('__q() === ""'); await listReady();
       const bo = { open: await isOpen(), focus: await focused(), t: (await trig()).t, on: await pressed() };
-      await ev('history.forward(), true'); await until('location.search === "?chain=robinhood&tchain=ethereum"'); await listReady();
+      await ev('history.forward(), true'); await until('__q() === "?chain=robinhood&tchain=ethereum"'); await listReady();
       check('  ...Back with the list open closes it, the focus back on the button, which says "All chains" again',
         !bo.open && bo.focus === 'button' && bo.t === 'All chains' && bo.on === 'all', JSON.stringify(bo));
       // Escape and a press outside close it; neither changes the filter
       m = FAKE.log.length;
       await press(TRIG); await until('!' + POP + '.hidden');
       await K.esc(); await until(POP + '.hidden');
-      const esc1 = { open: await isOpen(), focus: await focused(), url: await ev('location.search') };
+      const esc1 = { open: await isOpen(), focus: await focused(), url: await ev('__q()') };
       await press(TRIG); await until('!' + POP + '.hidden');
       await press('document.getElementById("mkt-vh")'); await until(POP + '.hidden');
-      const out1 = { open: await isOpen(), url: await ev('location.search'), on: await pressed(), t: (await trig()).t };
+      const out1 = { open: await isOpen(), url: await ev('__q()'), on: await pressed(), t: (await trig()).t };
       check('  ...Escape closes it with the focus back on the button; a press outside it closes it too; neither changes the filter or reads the list again',
         !esc1.open && esc1.focus === 'button' && esc1.url === '?chain=robinhood&tchain=ethereum' && !out1.open && out1.url === esc1.url && out1.on === 'ethereum' && out1.t === 'Ethereum' && !tokAsks(m).length, JSON.stringify({ esc1, out1, asked: tokAsks(m) }));
-      // the keyboard alone: Tab to the button, Enter opens it on the chosen chain, the arrows move, Enter picks
-      await ev('document.getElementById("mkt-tab-tokens").focus(), true');
+      // the keyboard alone: Tab to the button, Enter opens it on the chosen chain, the arrows move, Enter picks. On Send Dex Market Data's
+      // tab row is out of sight (the view row does its work), so the control before the button is the lists' search button
+      await ev('(document.getElementById("mkt-tab-tokens").offsetParent ? document.getElementById("mkt-tab-tokens") : document.getElementById("mkt-go")).focus(), true');
       await K.tab();
       const kb0 = await focused();
       await K.enter(); await until('!' + POP + '.hidden');
@@ -1074,9 +1088,9 @@ async function browserWalk() {
       await K.down(); const kb2 = await focused();
       await K.up(); await K.up(); const kb3 = await focused();
       await K.enter();
-      await until('location.search === "?chain=robinhood&tchain=robinhood"'); await listReady();
+      await until('__q() === "?chain=robinhood&tchain=robinhood"'); await listReady();
       const kb4 = { open: await isOpen(), focus: await focused(), t: (await trig()).t, rows: await tokRows() };
-      check('  ...by keyboard alone: Tab from the Top tokens tab reaches the button, Enter opens it with the focus on the chosen chain (Ethereum), the arrows move (Solana, then back up to Robinhood Chain), Enter picks — the list closes, the focus is back on the button, which says "Robinhood Chain"',
+      check('  ...by keyboard alone: Tab from the control before it (the Top tokens tab; on Send Dex the lists\' search button) reaches the button, Enter opens it with the focus on the chosen chain (Ethereum), the arrows move (Solana, then back up to Robinhood Chain), Enter picks — the list closes, the focus is back on the button, which says "Robinhood Chain"',
         kb0 === 'button' && kb1.focus === 'ethereum' && kb1.open && kb2 === 'solana' && kb3 === 'robinhood' && !kb4.open && kb4.focus === 'button' && kb4.t === 'Robinhood Chain' && kb4.rows.length && kb4.rows.every((r) => r.c === 'robinhood'),
         JSON.stringify({ kb0, kb1, kb2, kb3, kb4: Object.assign({}, kb4, { rows: kb4.rows.length }) }));
       // Space opens it too; Tab goes through the chains and is never trapped: past the last one it leaves, and the list closes
@@ -1102,17 +1116,17 @@ async function browserWalk() {
       check('  ...after an arrow, its description showing: the first Escape takes the description down (the site\'s rule for every control), the second closes the list and puts the focus back on the button',
         tip1 && e1.open && !e1.tip && !e2.open && e2.focus === 'button', JSON.stringify({ tip1, e1, e2 }));
       // a logo that fails on the button leaves its initials there too: Solana's (two letters), BSC's (three)
-      await pickChain('solana'); await until('location.search === "?chain=robinhood&tchain=solana"'); await listReady();
+      await pickChain('solana'); await until('__q() === "?chain=robinhood&tchain=solana"'); await listReady();
       const so = await trig();
-      await pickChain('bsc'); await until('location.search === "?chain=robinhood&tchain=bsc"'); await listReady();
+      await pickChain('bsc'); await until('__q() === "?chain=robinhood&tchain=bsc"'); await listReady();
       await ev('(() => { const i = ' + TRIG + '.querySelector("img"); if (i) i.dispatchEvent(new Event("error")); return true; })()');
       const bsc = await trig(), bscCut = await ev(PICKFIT);
       check('  ...a logo that is missing or fails on the button leaves the chain\'s initials there as in the list — Solana\'s "SO", and BSC\'s "BSC" whole, nothing cut',
         so.t === 'Solana' && so.img === null && so.ini === 'SO' && so.iniShown && bsc.t === 'BSC' && bsc.img === null && bsc.ini === 'BSC' && bsc.iniShown && !bscCut.length, JSON.stringify({ so, bsc, bscCut }));
       // a row opens its token on ITS chain, and only that row is marked as the one in view
-      await pickChain('all'); await until('location.search === "?chain=robinhood"'); await listReady();
+      await pickChain('all'); await until('__q() === "?chain=robinhood"'); await listReady();
       await ev('document.querySelector("#mkt-list .mkt-row[data-chain=\\"ethereum\\"][data-token=\\"' + USDG + '\\"]").click(), true');
-      await until('location.search === "?chain=ethereum&token=' + USDG + '"'); await viewReady();
+      await until('__q() === "?chain=ethereum&token=' + USDG + '"'); await viewReady();
       const opened = { kick: await textOf('.mkt-kicker'), cur: (await tokRows()).filter((r) => r.cur) };
       check('  ...a row opens that token on its own chain in the main view (USDG on Ethereum, not on Robinhood Chain), and only that row is marked as the one shown',
         /Token · Ethereum/.test(opened.kick) && opened.cur.length === 1 && opened.cur[0].c === 'ethereum' && opened.cur[0].t === USDG, JSON.stringify(opened));
@@ -1120,13 +1134,13 @@ async function browserWalk() {
 
     await step('Top tokens: a link to a filter, and a slow answer', async () => {
       const m = FAKE.log.length;
-      await go('/market?tchain=base', 390); await listReady();
+      await go('/dex?tchain=base', 390); await listReady();
       const link = { tab: await ev('document.getElementById("mkt-tab-tokens").getAttribute("aria-selected")'), on: await pressed(), t: (await trig()).t, asked: tokAsks(m), chains: FAKE.log.slice(m).includes('/api/market/chains'), vh: await textOf('#mkt-vh') };
       check('a link with tchain=base opens Top tokens on Base\'s list with Base chosen and named on the button (the logos read quietly from the chains list), the main view on Robinhood Chain',
         link.tab === 'true' && link.on === 'base' && link.t === 'Base' && link.asked.join() === '/api/market/tokens?chain=base' && link.chains && /Robinhood Chain/.test(link.vh), JSON.stringify(link));
       // every chain's answer is slow to come; Ethereum's, asked after it, comes first — the slower one must not paint over it
       FAKE.tokensDelay = (search) => (/chain=all/.test(search) ? 900 : 0);
-      await go('/market', 1280);
+      await go('/dex', 1280);
       await ev('document.getElementById("mkt-tab-tokens").click(), true');
       await sleep(100);
       await ev(TRIG + '.click(), ' + opt('ethereum') + '.click(), true');
@@ -1160,9 +1174,9 @@ async function browserWalk() {
     await step('the RWAs tab and an RWA\'s facts at every width', async () => {
       const fits = [];
       for (const w of [320, 390, 1280, 1920]) {
-        const a = await go('/market?tab=rwa', w) && await rwaReady(); const listL = await ev(LAYOUT);
-        const b = await go('/market?chain=robinhood&tab=rwa&rview=tokens', w) && await rwaReady(); await rwaAll(); const tokL = await ev(LAYOUT);
-        const c = await go('/market?chain=robinhood&token=' + TSLA + '&tab=rwa', w) && await cardReady(); const cardL = await ev(LAYOUT);
+        const a = await go('/dex?tab=rwa', w) && await rwaReady(); const listL = await ev(LAYOUT);
+        const b = await go('/dex?chain=robinhood&tab=rwa&rview=tokens', w) && await rwaReady(); await rwaAll(); const tokL = await ev(LAYOUT);
+        const c = await go('/dex?chain=robinhood&token=' + TSLA + '&tab=rwa', w) && await cardReady(); const cardL = await ev(LAYOUT);
         fits.push({ w, ok: !!(a && b && c), a: !!a, b: !!b, c: !!c, listL, tokL, cardL });
       }
       const bad = fits.filter((x) => !x.ok || [x.listL, x.tokL, x.cardL].some((l) => l.sw > l.iw || l.out.length || l.small.length));
@@ -1177,11 +1191,11 @@ async function browserWalk() {
       const M = [];
       const firstRow = 'Math.round(document.querySelector("#mkt-list > li > .mkt-row").getBoundingClientRect().top - document.querySelector("#mkt-side [role=tablist]").getBoundingClientRect().bottom)';
       for (const w of [390, 1280]) {
-        await go('/market?chain=robinhood', w); await listReady(); await ev('document.getElementById("mkt-tab-tokens").click(), true'); await listReady(); await sleep(150);
+        await go('/dex?chain=robinhood', w); await listReady(); await ev('document.getElementById("mkt-tab-tokens").click(), true'); await listReady(); await sleep(150);
         const tok = await ev(firstRow);
-        await go('/market?tab=rwa', w); await rwaReady(); const rwa = await ev(firstRow);
+        await go('/dex?tab=rwa', w); await rwaReady(); const rwa = await ev(firstRow);
         const filt = await ev('(() => { const d = document.getElementById("mkt-rf"), s = d && d.querySelector("summary"); return d ? { open: d.open, h: Math.round(s.getBoundingClientRect().height), groups: d.querySelectorAll(".mkt-group").length } : null; })()');
-        await go('/market?chain=robinhood&token=' + TSLA + '&tab=rwa', w); await cardReady(); await sleep(150);
+        await go('/dex?chain=robinhood&token=' + TSLA + '&tab=rwa', w); await cardReady(); await sleep(150);
         const card = await ev('(() => { const h = document.getElementById("mkt-rwa-host"), s = document.getElementById("mkt-tstats"), tw = document.getElementById("mkt-tw-h"); const folds = [...h.querySelectorAll("details.mkt-rwa-fold")];' +
           ' return { host: Math.round(h.getBoundingClientRect().height), gap: tw ? Math.round(tw.getBoundingClientRect().top - s.getBoundingClientRect().bottom) : null, folds: folds.length, shut: folds.every((d) => !d.open),' +
           ' low: folds.map((d) => d.querySelector("summary").getBoundingClientRect().height).filter((x) => x < 43.5).length, open1: !h.querySelector("section[aria-labelledby=mkt-rw1-h] details.mkt-rwa-fold"),' +
@@ -1193,16 +1207,16 @@ async function browserWalk() {
       check('the RWAs tab\'s first row sits about where Top tokens\' does (Show and Rank by in sight; Order, Kind and Issuer one 44px pop-down, shut), and TSLA\'s RWA facts — "Is this the real one?" open, parts 2–7 each a line and a 44px pop-down, shut — leave its trading, chart and pools a few screens below the stats (under a third of the 14,770 px they took), at 390 and 1280 px; its header draws no picture (no Robinhood artwork)',
         M.length === 2 && !bad.length && m1280.card.sight.some((t) => /debt securities/.test(t)) && m1280.card.sight.some((t) => /Not offered to US persons/.test(t)) && m1280.card.sight.some((t) => /KYC/.test(t)), JSON.stringify(M));
       // Connected tokens with a filter that leaves none: the sentence says the filter, never "no pool pairs a token with an RWA"
-      await go('/market?chain=robinhood&tab=rwa&rview=connected&rissuer=ondo', 1280); await rwaReady();
+      await go('/dex?chain=robinhood&tab=rwa&rview=connected&rissuer=ondo', 1280); await rwaReady();
       const empty = await textOf('#mkt-list .mkt-empty');
       check('  ...Connected tokens filtered to an issuer whose tokens no pool pairs: "No pool pairs a token with Ondo Global Markets’ tokens … — choose All to see every one", never "no pool pairs a token with an RWA"',
         /^No pool pairs a token with Ondo Global Markets’ tokens from \$1,000 of reserve — choose All to see every one/.test(empty) && !/with an RWA/.test(empty) && !/Markets’s/.test(empty), empty);
     });
 
     await step('the RWAs tab: what it asks, what each row says, its caption and its foot', async () => {
-      await go('/market', 1280); const m0 = FAKE.log.length;
+      await go('/dex', 1280); const m0 = FAKE.log.length;
       await ev('document.getElementById("mkt-tab-rwa").click(), true'); await rwaReady();
-      const t0 = { asked: rwaAsks(m0), url: await ev('location.search'), sel: await ev('[...document.querySelectorAll("#mkt-side [role=tab]")].map((t) => t.dataset.tab + ":" + t.getAttribute("aria-selected") + ":" + t.tabIndex).join()'),
+      const t0 = { asked: rwaAsks(m0), url: await ev('__q()'), sel: await ev('[...document.querySelectorAll("#mkt-side [role=tab]")].map((t) => t.dataset.tab + ":" + t.getAttribute("aria-selected") + ":" + t.tabIndex).join()'),
         ctl: await ev('["chains","tokens","rwa","watch","calls"].map((k) => k + ":" + document.getElementById("mkt-ctl-" + k).hidden).join()'), lab: await ev('document.getElementById("mkt-panel").getAttribute("aria-labelledby") + "|" + document.getElementById("mkt-list").getAttribute("aria-labelledby")'),
         cap: await textOf('#mkt-cap'), foot: await textOf('#mkt-foot'), lede: await ev('(() => { const p = document.querySelector("#mkt-ctl-rwa .mkt-rwa-lede"); return p && p.getClientRects().length ? p.textContent : ""; })()'), rows: await rwaRows(), pressed: await rwaPressed(),
         issuers: await ev('[...document.querySelectorAll("#mkt-ri-c [data-rissuer]")].map((b) => b.dataset.rissuer + ":" + b.textContent.replace(/^✓\\u00a0/, "") + ":" + ((b.dataset.tip || "").length >= 20)).join("|")'), more: await textOf('#mkt-more') };
@@ -1227,9 +1241,11 @@ async function browserWalk() {
     });
 
     await step('the RWAs tab: every RWA token, its rankings and filters in the address, Back and Forward', async () => {
-      await go('/market', 1280); await listReady();
-      await ev('document.getElementById("mkt-tab-rwa").click(), true'); await until('location.search === "?chain=robinhood&tab=rwa"'); await rwaReady();
-      const at = async (attr, val) => { const m = FAKE.log.length; await rwaClick(attr, val); await rwaReady(); await rwaAll(); return { asked: rwaAsks(m), url: await ev('location.search'), rows: await rwaRows(), cap: await textOf('#mkt-cap'), foot: await textOf('#mkt-foot'), pressed: await rwaPressed(), filt: await textOf('#mkt-rf-now') }; };
+      await go('/dex', 1280); await listReady();
+      // Back walks this step's own entries: by now the tab holds Chrome's 50 at most, and at the cap the oldest go as new ones come
+      await cdp('Page.resetNavigationHistory');
+      await ev('document.getElementById("mkt-tab-rwa").click(), true'); await until('__q() === "?chain=robinhood&tab=rwa"'); await rwaReady();
+      const at = async (attr, val) => { const m = FAKE.log.length; await rwaClick(attr, val); await rwaReady(); await rwaAll(); return { asked: rwaAsks(m), url: await ev('__q()'), rows: await rwaRows(), cap: await textOf('#mkt-cap'), foot: await textOf('#mkt-foot'), pressed: await rwaPressed(), filt: await textOf('#mkt-rf-now') }; };
       const v1 = await at('rview', 'tokens'), v2 = await at('rsort', 'tvl'), v3 = await at('rdir', 'asc'), v4 = await at('rkind', 'stock'), v5 = await at('rissuer', 'ondo');
       const row = (x, sym) => x.rows.find((r) => new RegExp('\\$' + sym + '(?![a-z])').test(r.text)) || {};
       check('All RWA tokens: one row per token, each saying in words how sure the site is — "✓ Registry + on-chain" (Robinhood\'s registry and the chain), "✓ On-chain" (WEEK, gone from the registry\'s list), "✓ Issuer list + on-chain" (Ondo\'s TSLAon), "Not confirmed" (fingerprint not read yet) — with Robinhood\'s own price flag (NAVN, SATS, WEEK) and the pools pairing two RWAs',
@@ -1245,30 +1261,30 @@ async function browserWalk() {
         && v5.pressed === 'view=tokens sort=tvl dir=asc kind=stock issuer=ondo', JSON.stringify({ v2: v2.asked, v3: v3.asked, v5: [v5.url, v5.pressed] }));
       const back = [];
       for (const want of ['?chain=robinhood&tab=rwa&rview=tokens&rsort=tvl&rdir=asc&rkind=stock', '?chain=robinhood&tab=rwa&rview=tokens&rsort=tvl&rdir=asc', '?chain=robinhood&tab=rwa&rview=tokens&rsort=tvl', '?chain=robinhood&tab=rwa&rview=tokens', '?chain=robinhood&tab=rwa']) {
-        await ev('history.back(), true'); await until('location.search === ' + S(want)); await rwaReady(); await sleep(150);
-        back.push({ url: await ev('location.search'), pressed: await rwaPressed(), n: (await rwaRows()).length });
+        await ev('history.back(), true'); await until('__q() === ' + S(want)); await rwaReady(); await sleep(150);
+        back.push({ url: await ev('__q()'), pressed: await rwaPressed(), n: (await rwaRows()).length });
       }
-      await ev('history.back(), true'); await until('location.search === ""'); await listReady();
+      await ev('history.back(), true'); await until('__q() === ""'); await listReady();
       const left = { sel: await ev('document.getElementById("mkt-tab-chains").getAttribute("aria-selected")'), ctl: await ev('document.getElementById("mkt-ctl-rwa").hidden'), rows: await ev('document.querySelectorAll("#mkt-list .mkt-row[data-chain]:not([data-token])").length') };
-      await ev('history.forward(), true'); await until('location.search === "?chain=robinhood&tab=rwa"'); await rwaReady();
+      await ev('history.forward(), true'); await until('__q() === "?chain=robinhood&tab=rwa"'); await rwaReady();
       const fwd = { sel: await ev('document.getElementById("mkt-tab-rwa").getAttribute("aria-selected")'), pressed: await rwaPressed() };
       check('  ...Back walks the choices back one at a time — each restored on its chips and read again — then leaves the tab for Top chains; Forward brings the RWAs tab back',
         back.map((x) => x.pressed).join(' | ') === ['view=tokens sort=tvl dir=asc kind=stock issuer=all', 'view=tokens sort=tvl dir=asc kind=all issuer=all', 'view=tokens sort=tvl dir=desc kind=all issuer=all', 'view=tokens sort=value dir=desc kind=all issuer=all', 'view=assets sort=value dir=desc kind=all issuer=all'].join(' | ')
         && back[4].n === 25 && left.sel === 'true' && left.ctl === true && left.rows > 5 && fwd.sel === 'true' && fwd.pressed === 'view=assets sort=value dir=desc kind=all issuer=all', JSON.stringify({ back, left, fwd }));
       // an issuer the server does not know: it serves every issuer, and the address and the chips say so
       const m = FAKE.log.length;
-      await go('/market?tab=rwa&rissuer=nope', 1280); await rwaReady(); await sleep(150);
-      const nope = { asked: rwaAsks(m), url: await ev('location.search'), pressed: await rwaPressed() };
+      await go('/dex?tab=rwa&rissuer=nope', 1280); await rwaReady(); await sleep(150);
+      const nope = { asked: rwaAsks(m), url: await ev('__q()'), pressed: await rwaPressed() };
       check('  ...a link naming an issuer the server does not know asks for it, is served every issuer, and the address and the chips then say every issuer — never a filter the list did not get',
         nope.asked[0] === '/api/market/rwa?issuer=nope' && nope.url === '?chain=robinhood&tab=rwa' && nope.pressed === 'view=assets sort=value dir=desc kind=all issuer=all', JSON.stringify(nope));
     });
 
     await step('the RWAs tab: connected tokens and stablecoins, listed apart', async () => {
-      await go('/market?tab=rwa', 1280); await rwaReady();
+      await go('/dex?tab=rwa', 1280); await rwaReady();
       const groups = () => ev('["mkt-rs-g","mkt-rsc-g","mkt-rss-g","mkt-rk-g","mkt-ri-g"].map((id) => id.slice(4) + ":" + (document.getElementById(id).hidden ? "off" : "on")).join()');
       let m = FAKE.log.length;
       await rwaClick('rview', 'connected'); await rwaReady();
-      const c1 = { asked: rwaAsks(m), url: await ev('location.search'), rows: await rwaRows(), cap: await textOf('#mkt-cap'), g: await groups(), pressed: await rwaPressed() };
+      const c1 = { asked: rwaAsks(m), url: await ev('__q()'), rows: await rwaRows(), cap: await textOf('#mkt-cap'), g: await groups(), pressed: await rwaPressed() };
       m = FAKE.log.length; await rwaClick('rsort', 'volume'); await rwaReady();
       const c2 = { asked: rwaAsks(m), rows: await rwaRows(), cap: await textOf('#mkt-cap') };
       const topVol = FIX('rwa-connected.json').rows.slice().sort((a, b) => b.volume24h.v - a.volume24h.v)[0];
@@ -1285,14 +1301,14 @@ async function browserWalk() {
         // review two, 18: each amount names its source — the supply read on the chain, DefiLlama's circulating figure — never two "on the chain" figures side by side
         && /supply 673M USDG — totalSupply\(\) read on the chain/.test(usdgRow.text) && !/on the chain\$/.test(usdgRow.fig) && !/USDG on the chain/.test(usdgRow.text)
         && /^Stablecoins on Robinhood Chain, listed apart from the RWAs · ranked by what circulates on the chain/.test(s1.cap) && s1.g === 'rs-g:off,rsc-g:off,rss-g:on,rk-g:off,ri-g:off' && s1.pressed === 'view=stables sort=value dir=desc', JSON.stringify(Object.assign({}, s1, { rows: s1.rows.slice(0, 2) })).slice(0, 600));
-      await ev('document.querySelector("#mkt-list [data-token=\\"' + USDG + '\\"]").click(), true'); await until('location.search.includes("token=' + USDG + '")'); await viewReady(); await sleep(300);
+      await ev('document.querySelector("#mkt-list [data-token=\\"' + USDG + '\\"]").click(), true'); await until('__q().includes("token=' + USDG + '")'); await viewReady(); await sleep(300);
       const u = { host: await ev('!!document.getElementById("mkt-rwa-host")'), asked: rwaAsks(m).filter((x) => /rwa\/token/.test(x)), cur: (await rwaRows()).find((r) => r.t === USDG) };
       check('  ...a stablecoin\'s token view carries no RWA facts and asks for none; its row is the one marked current', !u.host && !u.asked.length && u.cur && u.cur.cur, JSON.stringify(u).slice(0, 300));
     });
 
     await step('an RWA\'s facts on its token view: Robinhood\'s TSLA', async () => {
       const m = FAKE.log.length;
-      await go('/market?chain=robinhood&token=' + TSLA + '&tab=rwa', 1280); await cardReady();
+      await go('/dex?chain=robinhood&token=' + TSLA + '&tab=rwa', 1280); await cardReady();
       const c = await ev(CARD), asked = rwaAsks(m).filter((x) => /rwa\/token/.test(x));
       check('TSLA\'s token view carries its RWA facts right under its stats, read once from /api/market/rwa/token, in seven cards in the order a holder needs them (is this the real one, what you hold, the price check, corporate actions, size, the powers its issuer keeps, the tokens paired with it), each headed with its own id, then the not-affiliated and not-advice foot',
         c && asked.join() === '/api/market/rwa/token?address=' + TSLA && c.ids === 'mkt-rw1-h,mkt-rw2-h,mkt-rw3-h,mkt-rw4-h,mkt-rw5-h,mkt-rw6-h,mkt-rw7-h' && c.heads && c.after && c.next === 'mkt-tw-h' && /🏛️ Real-world asset/.test(c.kicker)
@@ -1321,16 +1337,16 @@ async function browserWalk() {
       check('  ...7. the tokens paired with it: each "Not an RWA — paired with $TSLA", opening that token; and nothing in these facts is "$0"',
         c.conn.length === 7 && c.conn.every((x) => /^0x[0-9a-f]{40}$/.test(x.t) && /Not an RWA — paired with \$TSLA/.test(x.text) && /not an RWA itself/.test(x.tip)) && /Not one of these is an RWA/.test(c.s7) && noZero(c.all), JSON.stringify(c.conn.slice(0, 2)));
       await ev('document.querySelector("#mkt-rwa-host [data-open-token]").click(), true');
-      await until('location.search.includes("token=' + c.conn[0].t + '")'); await viewReady(); await sleep(300);
-      const o = { url: await ev('location.search'), host: await ev('!!document.getElementById("mkt-rwa-host")'), fail: await ev('!!document.querySelector("#mkt-view .mkt-fail")') };
+      await until('__q().includes("token=' + c.conn[0].t + '")'); await viewReady(); await sleep(300);
+      const o = { url: await ev('__q()'), host: await ev('!!document.getElementById("mkt-rwa-host")'), fail: await ev('!!document.querySelector("#mkt-view .mkt-fail")') };
       check('  ...opening a token paired with it shows that token (with the RWA tab still open), with no RWA facts of its own — a pairing says nothing about who issued it', o.url === '?chain=robinhood&token=' + c.conn[0].t + '&tab=rwa' && !o.host, JSON.stringify(o));
     });
 
     await step('an RWA\'s facts on its token view: another issuer (Ondo\'s TSLAon), which GeckoTerminal does not know', async () => {
-      await go('/market?chain=robinhood&tab=rwa&rview=tokens', 390); await rwaReady(); await rwaAll();
+      await go('/dex?chain=robinhood&tab=rwa&rview=tokens', 390); await rwaReady(); await rwaAll();
       const m = FAKE.log.length;
       await ev('document.querySelector("#mkt-list [data-token=\\"' + TSLAON + '\\"]").click(), true');
-      await until('location.search.includes("token=' + TSLAON + '")'); await viewReady(); await cardReady();
+      await until('__q().includes("token=' + TSLAON + '")'); await viewReady(); await cardReady();
       const c = await ev(CARD), v = await ev('({ fail: (document.querySelector("#mkt-view .mkt-fail") || {}).textContent || "", cur: !!document.querySelector("#mkt-list [data-token=\\"' + TSLAON + '\\"][aria-current=\\"true\\"]") })'), L = await ev(LAYOUT);
       check('Ondo\'s TSLAon from the RWA list: GeckoTerminal does not know it, and that failure is said — and its RWA facts still come (they do not need that read): "✓ Issuer list + on-chain" on Ondo\'s own beacon, its row marked current, the page fitting a phone',
         /GeckoTerminal does not know this token on robinhood/.test(v.fail) && v.cur && c && c.ids.split(',').length === 7 && /✓ Issuer list \+ on-chain/.test(c.s1) && /IssuerOndo Global Markets/.test(c.s1) && /A3 · proof · issuer list and the chain/.test(c.s1) && /its code runs from Ondo Global Markets' beacon 0xc6fbc077d53d01f73e3195b2b916fd95555ba222/.test(c.s1)
@@ -1347,7 +1363,7 @@ async function browserWalk() {
       const gld = FIX('rwa-tokens.json').rows.find((r) => r.symbol === 'GLD').address;
       FAKE.rwaDelay = 1500;
       // review two, 11: the failed answer carries GLD's RWA row, so its facts come under the failure at once — never waiting for the RWA list
-      await go('/market?chain=robinhood&token=' + gld + '&tab=rwa', 1280); const failedFirst = await ev('!!document.querySelector("#mkt-view .mkt-fail") && !!document.getElementById("mkt-rwa-host") && !!(document.querySelector("#mkt-view .mkt-fail").compareDocumentPosition(document.getElementById("mkt-rwa-host")) & 4)');
+      await go('/dex?chain=robinhood&token=' + gld + '&tab=rwa', 1280); const failedFirst = await ev('!!document.querySelector("#mkt-view .mkt-fail") && !!document.getElementById("mkt-rwa-host") && !!(document.querySelector("#mkt-view .mkt-fail").compareDocumentPosition(document.getElementById("mkt-rwa-host")) & 4)');
       const listYet = await ev('!document.querySelector("#mkt-list .mkt-row")');
       await rwaReady(); await cardReady(); await sleep(200);
       const g = await ev(CARD), fail = await textOf('#mkt-view .mkt-fail'), hosts = await ev('document.querySelectorAll("#mkt-rwa-host").length');
@@ -1357,7 +1373,7 @@ async function browserWalk() {
 
     await step('reads that fail: the RWA list, one token\'s facts, and a source the server could not read', async () => {
       FAKE.rwaDown = true;
-      await go('/market?tab=rwa', 1280); await until('!!document.querySelector("#mkt-cap [data-retry=\\"list\\"]")');
+      await go('/dex?tab=rwa', 1280); await until('!!document.querySelector("#mkt-cap [data-retry=\\"list\\"]")');
       const l = { cap: await textOf('#mkt-cap'), foot: await textOf('#mkt-foot'), rows: (await rwaRows()).length };
       FAKE.rwaDown = false;
       await ev('document.querySelector("#mkt-cap [data-retry=\\"list\\"]").click(), true'); await rwaReady();
@@ -1365,11 +1381,11 @@ async function browserWalk() {
       check('the RWA list that cannot be read says so with the reason and Try again — never "no RWAs" — and the not-affiliated and not-advice lines stay; Try again reads it',
         /^⏳ The RWA list could not be read just now\. Try again in a moment\./.test(l.cap) && !l.rows && /Not affiliated with, endorsed by, or sponsored by Robinhood Markets, Inc\./.test(l.foot) && /Not advice, never a tip to buy\. Do your own research\./.test(l.foot) && l2 === 25, JSON.stringify(l));
       FAKE.rwaList = (b) => Object.assign(b, { reads: Object.assign({}, b.reads, { registry: { at: b.reads.registry.at, ok: false, why: 'Robinhood\'s registry could not be read at 2026-10-28 16:30 UTC (upstream 503) — the last good read, from 2026-10-28 15:00 UTC, is shown' } }) });
-      await go('/market?tab=rwa', 1280); await rwaReady();
+      await go('/dex?tab=rwa', 1280); await rwaReady();
       const r = await textOf('#mkt-cap'); FAKE.rwaList = null;
       check('  ...a source the server could not read (Robinhood\'s registry) is said in the caption with when and why, and that the last good read is shown — the list still drawn from it', /⏳ Robinhood's registry could not be read at 2026-10-28 16:30 UTC \(upstream 503\) — the last good read, from 2026-10-28 15:00 UTC, is shown\./.test(r) && (await rwaRows()).length === 25, r.slice(-400));
       FAKE.rwaTokenDown = true;
-      await go('/market?chain=robinhood&token=' + TSLA, 1280); await until('!!document.querySelector("#mkt-rwa-host [data-retry=\\"rwa\\"]")');
+      await go('/dex?chain=robinhood&token=' + TSLA, 1280); await until('!!document.querySelector("#mkt-rwa-host [data-retry=\\"rwa\\"]")');
       const t = await ev('({ t: document.getElementById("mkt-rwa-host").textContent, cards: document.querySelectorAll("#mkt-rwa-host .mkt-rwa-c").length, tab: document.getElementById("mkt-tab-tokens").getAttribute("aria-selected") })');
       FAKE.rwaTokenDown = false;
       await ev('document.querySelector("#mkt-rwa-host [data-retry=\\"rwa\\"]").click(), true'); const back = await cardReady();
@@ -1384,30 +1400,30 @@ async function browserWalk() {
       const art = () => ev('[...document.querySelectorAll("#mkt-side .mkt-ava img.mkt-logo, #mkt-view .mkt-ava img.mkt-logo")].map((i) => { const r = i.closest("[data-chain]") || { dataset: {} }; return { src: decodeURIComponent(i.getAttribute("src")), c: r.dataset.chain || "", t: r.dataset.token || r.dataset.openToken || "" }; })');
       const ownArt = (xs) => xs.filter((x) => x.c === 'robinhood' && (/\/0x[0-9a-f]{40}\.(png|jpe?g|webp|svg|gif)/i.test(x.src) || RHJ.has(x.t)));
       // 3. no Robinhood artwork anywhere /market draws a token: the side list on a Stock Token's view, and the chain view's Top tokens beside the RWA tab
-      await go('/market?chain=robinhood&token=' + TSLA, 1280); await until('document.querySelectorAll("#mkt-list .mkt-row").length > 5'); await sleep(200);
+      await go('/dex?chain=robinhood&token=' + TSLA, 1280); await until('document.querySelectorAll("#mkt-list .mkt-row").length > 5'); await sleep(200);
       const a1 = await art(), sideRhj = await ev('[...document.querySelectorAll("#mkt-list .mkt-row")].filter((b) => ' + JSON.stringify([...RHJ]) + '.includes(b.dataset.token)).length'), lede1 = await textOf('#mkt-rwa-host .mkt-rwa-lede');
-      await go('/market?chain=robinhood&tab=rwa', 1280); await rwaReady(); await until('document.querySelectorAll(".mkt-top .mkt-row").length > 3'); await sleep(200);
+      await go('/dex?chain=robinhood&tab=rwa', 1280); await rwaReady(); await until('document.querySelectorAll(".mkt-top .mkt-row").length > 3'); await sleep(200);
       const a2 = await art(), topRhj = await ev('[...document.querySelectorAll(".mkt-top .mkt-row")].filter((b) => ' + JSON.stringify([...RHJ]) + '.includes(b.dataset.openToken)).length'), foot2 = await textOf('#mkt-foot');
       check('review two: no Robinhood artwork where /market draws a token — the side list beside a Stock Token\'s RWA card and the chain view\'s Top tokens beside the RWA tab draw no picture for a Robinhood Stock Token and none named after a token\'s own address, while both say "No Robinhood logos or artwork are used"; other tokens keep their pictures',
         sideRhj > 0 && topRhj > 0 && !ownArt(a1).length && !ownArt(a2).length && a1.length > 0 && /No Robinhood logos or artwork are used/.test(lede1) && /No Robinhood logos or artwork are used/.test(foot2), JSON.stringify({ own1: ownArt(a1).slice(0, 3), own2: ownArt(a2).slice(0, 3), sideRhj, topRhj }));
       // 2. the TSLA card's Size line: the partial TVL says it may be low, in sight
-      await go('/market?chain=robinhood&token=' + TSLA, 1280); await cardReady();
+      await go('/dex?chain=robinhood&token=' + TSLA, 1280); await cardReady();
       const size = await ev('(() => { const s = document.querySelector("#mkt-rwa-host [aria-labelledby=\\"mkt-rw5-h\\"]"); const c = s.cloneNode(true); c.querySelectorAll("details").forEach((d) => d.remove()); return c.textContent; })()');
       check('review two: TSLA\'s Size part says in sight that its TVL in DeFi may be low ("⚠ may be low: Longbow not read"), not only inside its closed pop-down — a partial sum never stands as a plain figure',
         /TVL in DeFi \$3,895\.81 \(DefiLlama · [^)]*\) ⚠ may be low: Longbow not read/.test(size), size.slice(0, 300));
       // 11. a direct link (no RWA tab) to an RWA whose market read fails: GeckoTerminal does not know it (GLD), or is being asked a lot (TSLA)
       const gld = FIX('rwa-tokens.json').rows.find((r) => r.symbol === 'GLD').address;
       let m = FAKE.log.length;
-      await go('/market?chain=robinhood&token=' + gld, 1280); await cardReady();
+      await go('/dex?chain=robinhood&token=' + gld, 1280); await cardReady();
       const g1 = { fail: await textOf('#mkt-view .mkt-fail'), s1: (await ev(CARD) || {}).s1 || '', tab: await ev('document.getElementById("mkt-tab-rwa").getAttribute("aria-selected")'), lists: FAKE.log.slice(m).filter((x) => x.startsWith('/api/market/rwa?')).length };
       FAKE.unavailable.add(TSLA);
-      await go('/market?chain=robinhood&token=' + TSLA, 390); await cardReady();
+      await go('/dex?chain=robinhood&token=' + TSLA, 390); await cardReady();
       const g2 = { fail: await textOf('#mkt-view .mkt-fail'), s1: (await ev(CARD) || {}).s1 || '', L: await ev(LAYOUT) };
       FAKE.unavailable.clear();
       check('review two: a direct link to an RWA whose market read fails shows its RWA facts without the RWA tab — GLD, which GeckoTerminal does not know (the 404 carries its row), and TSLA while GeckoTerminal is being asked a lot (the answer carries its row) — the failure said first, the RWA list never asked for',
         /GeckoTerminal does not know this token/.test(g1.fail) && /✓ Registry \+ on-chain/.test(g1.s1) && g1.tab === 'false' && g1.lists === 0 && /GeckoTerminal is being asked a lot right now/.test(g2.fail) && /✓ Registry \+ on-chain/.test(g2.s1) && g2.L.sw <= g2.L.iw && !g2.L.small.length, JSON.stringify({ g1, g2: Object.assign({}, g2, { s1: g2.s1.slice(0, 80) }) }).slice(0, 600));
       // 13. a lookalike's own view: the warning under its title, with the real one in full and a way to open it
-      await go('/market?chain=robinhood&token=' + GME_MEME, 1280); await until('!!document.querySelector(".mkt-rwa-look")');
+      await go('/dex?chain=robinhood&token=' + GME_MEME, 1280); await until('!!document.querySelector(".mkt-rwa-look")');
       const lk = await ev(`(() => { const s = document.querySelector(".mkt-rwa-look"); if (!s) return null; const b = s.querySelector("[data-open-token]"); const v = document.getElementById("mkt-view"); const fail = v.querySelector(".mkt-fail"), head = v.querySelector(".mkt-vhead"), top = s.getBoundingClientRect().top + scrollY;
         return { t: s.textContent, open: b ? b.dataset.openToken : null, tip: b ? b.dataset.tip || "" : "", h: b ? Math.round(b.getBoundingClientRect().height) : 0, top: Math.round(top), afterHead: head ? !!(head.compareDocumentPosition(s) & 4) : null, afterFail: fail ? !!(fail.compareDocumentPosition(s) & 4) : null, shift: Math.round(${MAPSHIFT}) }; })()`);
       check('review two: the "GameStop" $gme memecoin\'s own /market view says under its title that it only shares Robinhood\'s $GME ticker — "⚠️ Same ticker as Robinhood’s $GME — not it", why, the real one\'s full address and an Open it button (44 px, its data-tip) — not only in the Scanner\'s read far below',
@@ -1415,19 +1431,19 @@ async function browserWalk() {
         && lk.open === '0x1b0e319c6a659f002271b69db8a7df2f911c153e' && lk.tip.length >= 8 && lk.h >= 44 && lk.top - lk.shift < 1200 && (lk.afterHead !== false) && (lk.afterFail !== false), JSON.stringify(lk).slice(0, 500));
       // 14. a token not confirmed on the chain: listed as one, never asserted to be its issuer's; its list-only evidence not proof
       const goog = FIX('rwa-tokens.json').rows.find((r) => /^GOOGLon$/.test(r.symbol)).address;
-      await go('/market?chain=robinhood&token=' + goog, 1280); await cardReady();
+      await go('/dex?chain=robinhood&token=' + goog, 1280); await cardReady();
       const gc = await ev(CARD), gl = await textOf('#mkt-rwa-host > .mkt-rwa-lede');
       check('review two: Ondo\'s GOOGLon, not confirmed on the chain yet — its lead says "Listed as a real-world-asset token of Ondo Global Markets, not confirmed on the chain yet — not counted", never "issued by"; its issuer-list evidence is "A3 · listed, not proof yet"; its ticker as the chain writes it',
         /Listed as a real-world-asset token of Ondo Global Markets, not confirmed on the chain yet — not counted/.test(gl) && !/issued by/.test(gl) && /A3 · listed, not proof yet/.test(gc.s1) && !/A3 · proof/.test(gc.s1) && /GOOGLon|GOOGL/.test(gc.s1), gl + ' || ' + gc.s1.slice(0, 300));
       // 12. WEEK (its own pools never asked): no "could not be read" about them
-      await go('/market?chain=robinhood&token=' + FIX('rwa-tokens.json').rows.find((r) => r.symbol === 'WEEK').address, 1280); await cardReady();
+      await go('/dex?chain=robinhood&token=' + FIX('rwa-tokens.json').rows.find((r) => r.symbol === 'WEEK').address, 1280); await cardReady();
       const wc = await ev(CARD);
       check('review two: WEEK\'s tokens-paired part says no pool among the most-traded pools kept pairs it, and why ("only the 12 RWAs with the most liquidity have their own pools read") — never that pools never asked "could not be read"',
         /No pool among the most-traded pools this site keeps pairs it with another token from \$1,000 of reserve \(only the 12 RWAs with the most liquidity have their own pools read\)\./.test(wc.s7) && !/could not be read/.test(wc.s7), wc.s7);
       // 15/17. an issuer chosen: the rows' own totals, then the whole chain's said as such; a kind chosen keeps its capitals
-      await go('/market?chain=robinhood&tab=rwa&rissuer=ondo', 1280); await rwaReady();
+      await go('/dex?chain=robinhood&tab=rwa&rissuer=ondo', 1280); await rwaReady();
       const oc = await textOf('#mkt-cap');
-      await go('/market?chain=robinhood&tab=rwa&rview=tokens&rkind=etf', 1280); await rwaReady();
+      await go('/dex?chain=robinhood&tab=rwa&rview=tokens&rkind=etf', 1280); await rwaReady();
       const ek = { now: await textOf('#mkt-rf-now'), cap: await textOf('#mkt-cap') };
       check('review two: with an issuer or a kind chosen the caption gives the rows\' own totals ("These rows: N RWA tokens counted — …") and then says the totals are the whole chain\'s, every kind and issuer — never chain-wide sums beside a filter as if they were its own; the choices keep their capitals ("ETFs")',
         /Ondo Global Markets only/.test(oc) && /These rows: \d+ RWA tokens? counted — value on chain/.test(oc) && /The whole chain, every kind and issuer — counted: 25 RWA tokens/.test(oc) && !/Counted: 25/.test(oc)
@@ -1441,36 +1457,38 @@ async function browserWalk() {
       check('review two: market.js never calls the reference "the share" — the premium chip says "vs its reference", and the price check says the reference is one token\'s price, the share\'s × the token\'s multiplier', !/vs the share|underlying’s own price/.test(read('market.js')) && /% vs its reference/.test(read('market.js')) && /the share’s price × the token’s multiplier/.test(read('market.js')));
     });
 
-    await step('the five tabs by keyboard', async () => {
-      await go('/market', 1280); await listReady();
-      await ev('document.getElementById("mkt-tab-chains").focus(), true');
+    /* Send Dex (2026-11-29): Market Data's five tabs are views in the page's one row — Trending (Top tokens), Chains, RWAs, Watchlist and
+       Calls — beside New Pairs (the radar) and Map (the bubble map); Market Data's own row is out of sight, so the keyboard walks this one */
+    await step('the view row by keyboard', async () => {
+      await go('/dex', 1280); await listReady();
+      await ev('document.getElementById("dex-tab-chains").focus(), true');
       const right = () => key('ArrowRight', 'ArrowRight', 39);
-      await right(); await listReady();
-      const t = { f: await ev('document.activeElement.id'), url: await ev('location.search') };
-      await right(); await rwaReady();
-      const a = { f: await ev('document.activeElement.id'), url: await ev('location.search'), sel: await ev('document.getElementById("mkt-tab-rwa").getAttribute("aria-selected")') };
-      await right(); await sleep(300);
-      const b = { f: await ev('document.activeElement.id'), url: await ev('location.search') };
-      await key('End', 'End', 35); await sleep(300);
-      const c = { f: await ev('document.activeElement.id'), url: await ev('location.search') };
-      await right(); await listReady(); await sleep(100);
-      const d = { f: await ev('document.activeElement.id'), url: await ev('location.search') };
-      await key('End', 'End', 35); await sleep(200); await key('Home', 'Home', 36); await listReady();
-      const h = { f: await ev('document.activeElement.id'), url: await ev('location.search') };
-      check('the tablist\'s arrows, Home and End move over all five tabs and select each (wrapping); going to the RWAs, Watchlist or Calls tab puts it in the address and leaving it takes it out',
-        t.f === 'mkt-tab-tokens' && t.url === '' && a.f === 'mkt-tab-rwa' && a.sel === 'true' && a.url === '?chain=robinhood&tab=rwa' && b.f === 'mkt-tab-watch' && b.url === '?chain=robinhood&tab=watch'
-        && c.f === 'mkt-tab-calls' && c.url === '?chain=robinhood&tab=calls' && d.f === 'mkt-tab-chains' && d.url === '?chain=robinhood' && h.f === 'mkt-tab-chains' && h.url === '?chain=robinhood', JSON.stringify({ t, a, b, c, d, h }));
+      const at = async () => ev('({ f: document.activeElement.id, url: __q(), view: new URLSearchParams(location.search).get("view"), mkt: (document.querySelector("#mkt-side [role=tab][aria-selected=true]") || {}).id || "", panel: ["dex-v-markets", "dex-v-new", "dex-v-map"].filter((id) => !document.getElementById(id).hidden).join(), sel: (document.querySelector(".dex-tab[aria-selected=true]") || {}).id || "" })');
+      await right(); await sleep(300); const n1 = await at();
+      await right(); await rwaReady(); const r = await at();
+      await right(); await sleep(300); const m = await at();
+      await right(); await sleep(400); const w = await at();
+      await key('End', 'End', 35); await sleep(400); const c = await at();
+      await right(); await listReady(); await sleep(100); const t = await at();
+      await key('Home', 'Home', 36); await sleep(200); const h = await at();
+      check('the view row\'s arrows, Home and End move over all seven views and select each (wrapping): Market Data\'s tabs behind Trending, Chains, RWAs, Watchlist and Calls, the radar behind New Pairs, the bubble map behind Map; the view is in the address (?view=), and RWAs, Watchlist and Calls put their tab there as Market Data did',
+        n1.f === 'dex-tab-new' && n1.sel === 'dex-tab-new' && n1.view === 'new' && n1.panel === 'dex-v-new'
+        && r.f === 'dex-tab-rwa' && r.view === 'rwa' && r.mkt === 'mkt-tab-rwa' && r.panel === 'dex-v-markets' && r.url === '?chain=robinhood&tab=rwa'
+        && m.f === 'dex-tab-map' && m.view === 'map' && m.panel === 'dex-v-map'
+        && w.f === 'dex-tab-watch' && w.mkt === 'mkt-tab-watch' && w.panel === 'dex-v-markets' && w.url === '?chain=robinhood&tab=watch'
+        && c.f === 'dex-tab-calls' && c.mkt === 'mkt-tab-calls' && c.url === '?chain=robinhood&tab=calls'
+        && t.f === 'dex-tab-trending' && t.view === 'trending' && t.mkt === 'mkt-tab-tokens' && !/tab=/.test(t.url) && h.f === 'dex-tab-trending' && h.sel === 'dex-tab-trending', JSON.stringify({ n1, r, m, w, c, t, h }));
     });
 
     // last, so the steps before it see the page history they had before it (run earlier in the walk, its extra page loads moved where
     // the chain drop-down opened at 320 px in a later step)
     await step('a chain\'s market cap, cross-checked: the chip, the caption and the detail', async () => {
-      await go('/market', 1280);
+      await go('/dex', 1280);
       await until('document.querySelectorAll("#mkt-list .mkt-row").length > 5');
       await ev('document.querySelector("#mkt-ctl-chains [data-sort=\\"mcap\\"]").click(), true');
       await until('document.querySelectorAll("#mkt-list .mkt-chk").length > 3');
       const lst = await ev('({ chips: [...document.querySelectorAll("#mkt-list .mkt-chk")].map((e) => e.textContent), cap: document.getElementById("mkt-cap").textContent, text: document.getElementById("mkt-list").textContent, fantom: ((document.querySelector("#mkt-list [data-chain=\\"fantom\\"]") || {}).textContent || ""), bsc: (() => { const k = document.querySelector("#mkt-list [data-chain=\\"bsc\\"] .mkt-chk"); return { chip: k ? k.textContent : "", title: k ? k.getAttribute("title") : "" }; })() })');
-      await go('/market', 320);
+      await go('/dex', 320);
       await until('document.querySelectorAll("#mkt-list .mkt-row").length > 5');
       await ev('document.querySelector("#mkt-ctl-chains [data-sort=\\"mcap\\"]").click(), true');
       await until('document.querySelectorAll("#mkt-list .mkt-chk").length > 3');
@@ -1481,7 +1499,7 @@ async function browserWalk() {
         && /Not available/.test(lst.fantom) && /lists no circulating supply/.test(lst.fantom) && !/\$0(?![.\d])/.test(lst.text) && l320.sw <= l320.iw && !l320.out.length && !l320.small.length, JSON.stringify({ lst, l320 }).slice(0, 600));
       const fits = [];
       for (const w of [320, 1280]) {
-        await go('/market?chain=arbitrum', w);
+        await go('/dex?chain=arbitrum', w);
         await until('!!document.getElementById("mkt-mc-h")');
         const d = await ev('(() => { const c = document.querySelector(".mkt-mcap"); return c ? { rows: [...c.querySelectorAll("tbody tr")].map((t) => t.textContent), notes: [...c.querySelectorAll(".mkt-chknotes li")].map((l) => l.textContent), chip: (document.querySelector(".mkt-stat .mkt-chk") || {}).textContent || "", text: c.textContent } : null; })()');
         fits.push({ w, d, l: await ev(LAYOUT) });
@@ -1493,7 +1511,7 @@ async function browserWalk() {
         && /The chain’s token: Checked for its gas token only — CoinGecko names \$ETH \(ethereum\), the chain’s gas token, as its native coin; that does not check \$ARB \(arbitrum\), the token whose market cap is shown\./.test(d0.text) && /never an average/.test(d0.text) && /As of/.test(d0.text), JSON.stringify(fits.map((x) => ({ w: x.w, d: x.d && { rows: x.d.rows, chip: x.d.chip }, l: x.l }))).slice(0, 700));
       const bscFits = [];
       for (const w of [320, 1280]) {
-        await go('/market?chain=bsc', w);
+        await go('/dex?chain=bsc', w);
         await until('!!document.getElementById("mkt-mc-h")');
         const d = await ev('(() => { const c = document.querySelector(".mkt-mcap"); return c ? { rows: [...c.querySelectorAll("tbody tr")].map((t) => t.textContent), line: (c.querySelector(".mkt-chkline") || {}).textContent || "", notes: [...c.querySelectorAll(".mkt-chknotes li")].map((l) => l.textContent), chip: (document.querySelector(".mkt-stat .mkt-chk") || {}).textContent || "" } : null; })()');
         bscFits.push({ w, d, l: await ev(LAYOUT) });
@@ -1502,7 +1520,7 @@ async function browserWalk() {
       check('  ...and BNB Chain\'s view says its CoinLore coin was matched by symbol and price, with CoinLore\'s own name, in the chip, the check\'s line, CoinLore\'s row and the note — at 320 and 1280 px, nothing outside the column, nothing under the text floor',
         bscFits.every((x) => x.d && x.l.sw <= x.l.iw && !x.l.out.length && !x.l.small.length) && b0.chip === '✓ 2 sources agree · by symbol and price' && b0.rows.length === 2 && /^CoinLore \(matched by symbol and price: CoinLore calls it “Binance Coin”\)\$104/.test(b0.rows[1])
         && /CoinGecko and CoinLore give market caps within 10% of each other\. CoinLore’s coin is matched by its symbol and price, not its name: CoinLore calls it “Binance Coin”\./.test(b0.line) && /CoinLore calls it “Binance Coin”, CoinGecko “BNB”/.test(b0.notes[0]), JSON.stringify(bscFits.map((x) => ({ w: x.w, d: x.d, l: x.l }))).slice(0, 800));
-      await go('/market?chain=fantom', 390);
+      await go('/dex?chain=fantom', 390);
       await until('!!document.getElementById("mkt-mc-h")');
       const fd = await ev('({ card: (document.querySelector(".mkt-mcap") || {}).textContent || "", stat: [...document.querySelectorAll(".mkt-stat")].map((s) => s.textContent).find((t) => /Native token market cap/.test(t)) || "" })');
       check('  ...a token CoinGecko gives 0 for (Fantom: no circulating supply) is "Not available" with that reason in the stat and the check, never $0',
@@ -1562,7 +1580,7 @@ async function browserWalk() {
     await step('the bubble map at 320, 390, 768, 1024, 1280 and 1920 px', async () => {
       const fits = [];
       for (const w of [320, 390, 768, 1024, 1280, 1920]) {
-        await go('/market', w); await mapReady(100); await sleep(250);
+        await go('/dex?view=map', w); await mapReady(100); await sleep(250);
         fits.push({ w, m: await ev(MAPFIT), l: await ev(LAYOUT), cap: await textOf('#mkt-map-cap'), legend: await ev('[...document.querySelectorAll("#mkt-map-legend li")].map((li) => li.textContent)') });
       }
       const unlabelled = (m) => Object.entries(SYM).filter(([id, sym]) => (m.lines[id] || []).join('') !== sym).map(([id]) => id + ':' + (m.lines[id] || []).join('|'));
@@ -1588,7 +1606,7 @@ async function browserWalk() {
         && f.legend.length === 10 && f.legend[0] === '>10% (1)' && f.legend[4] === '0% (1)' && f.legend[8] === '<−10% (36)' && f.legend[9] === 'no 24 h change given (0)', JSON.stringify({ btc: f.m && f.m.btc, aria: f.m && f.m.aria, cap: f.cap, legend: f.legend }).slice(0, 700));
     });
     await step('the bubble map: its choices, the list, the tooltip and the card', async () => {
-      await go('/market', 1280); await mapReady(100);
+      await go('/dex?view=map', 1280); await mapReady(100);
       const n = () => ev('document.querySelectorAll("#mkt-map .mkt-bub").length');
       await press('document.getElementById("mkt-map-stables")'); await mapReady(83);
       const noSt = { n: await n(), pressed: await ev('document.getElementById("mkt-map-stables").getAttribute("aria-pressed")'), cap: await textOf('#mkt-map-cap'), rows: await ev('document.querySelectorAll("#mkt-map-table tbody tr").length'), usdt: await ev('!!document.querySelector("#mkt-map [data-coin=tether]")') };
@@ -1633,7 +1651,7 @@ async function browserWalk() {
       check('  ..."Show as a list" is the keyboard\'s way in: a table of every coin (rank, coin, price, market cap, dominance, 24 h change, check), each row\'s coin a 44 px button with its description; Enter opens the same card (focused), Escape shuts it and gives the focus back to the row',
         list.rows === 100 && list.btns === 100 && list.head === 'Rank|Coin|Price|Market cap|Dominance|24 h change|Check' && /^#1BTC Bitcoin\$76,894\$1\.55T59\.6%▼ −5\.27%✓ 2 sources agree$/.test(list.first)
         && kb.focus === 'mkt-mapc-h' && /^USDT Tether/.test(kb.card) && kb.row === 'tether' && shut.hidden && shut.focus === 'tether' && shut.on === 0 && listL.sw <= listL.iw && !listL.out.length && !listL.small.length, JSON.stringify({ list, kb, shut, listL }).slice(0, 600));
-      await go('/market', 390); await mapReady(100);
+      await go('/dex?view=map', 390); await mapReady(100);
       await openMapList();
       await ev('document.querySelector("#mkt-map-table [data-map-coin=bitcoin]").click(), true'); await until('!document.getElementById("mkt-map-card").hidden');
       const phone = await ev(LAYOUT);
@@ -1645,12 +1663,12 @@ async function browserWalk() {
          scrolled in — to the screen's foot, under the pinned buttons — every figure below the fold */
       const taps = [];
       for (const [w, coin] of [[390, 'bitcoin'], [320, 'bitcoin'], [390, 'figure-heloc'], [320, 'flare-networks']]) {
-        await go('/market', w, 800); await mapReady(100); await sleep(200);
+        await go('/dex?view=map', w, 800); await mapReady(100); await sleep(200);
         await ev('document.querySelector("#mkt-map [data-coin=' + coin + '] circle").scrollIntoView({ block: "center", behavior: "instant" }), true'); await sleep(150);
         await press('document.querySelector("#mkt-map [data-coin=' + coin + '] circle")'); await until('!document.getElementById("mkt-map-card").hidden');
         await settle();
         taps.push(Object.assign({ w, coin }, await ev(`(() => { const c = document.getElementById('mkt-map-card'), h = document.getElementById('mkt-mapc-h'), dl = c.querySelector('dl'), cs = getComputedStyle(c);
-          const nav = document.querySelector('nav.nav'), strip = document.getElementById('mv-strip'), navB = Math.max(0, nav ? nav.getBoundingClientRect().bottom : 0, strip && !strip.hidden ? strip.getBoundingClientRect().bottom : 0), foot = innerHeight - parseFloat(cs.scrollMarginBottom), cb = c.getBoundingClientRect();   // the sticky header: the nav and the strip under it
+          const nav = document.querySelector('nav.nav'), strip = document.getElementById('mv-strip'), row = document.getElementById('dex-tabs'), navB = Math.max(0, nav ? nav.getBoundingClientRect().bottom : 0, strip && !strip.hidden ? strip.getBoundingClientRect().bottom : 0, row && getComputedStyle(row).position === 'sticky' ? row.getBoundingClientRect().bottom : 0), foot = innerHeight - parseFloat(cs.scrollMarginBottom), cb = c.getBoundingClientRect();   // the sticky header: the nav, the strip under it and, on Send Dex, the row of views
           return { navB: Math.round(navB), foot: Math.round(foot), top: Math.round(cb.top), bottom: Math.round(cb.bottom), h3: Math.round(h.getBoundingClientRect().top), dl: Math.round(dl.getBoundingClientRect().top), focus: document.activeElement && document.activeElement.id }; })()`)));
       }
       const tapOK = (t) => t.focus === 'mkt-mapc-h' && t.h3 >= t.navB - 1 && t.dl + 40 <= t.foot && (t.bottom - t.top <= t.foot - t.navB - 8 ? t.top >= t.navB - 1 && t.bottom <= t.foot + 1 : t.top >= t.navB - 1 && t.top <= t.navB + 24);
@@ -1659,11 +1677,11 @@ async function browserWalk() {
       // a coin with no ticker (CoinGecko normally gives one) and a 44-character name: labelled by its name cut to 12 characters, on two
       // lines — never a blank bubble as big as Bitcoin's that makes every other bubble bigger
       const sized = {};
-      for (const w of [320, 1280]) { await go('/market', w); await mapReady(100); sized[w] = await ev('({ btc: +document.querySelector("#mkt-map [data-coin=bitcoin] circle").getAttribute("r"), h: +document.querySelector("#mkt-map svg.mkt-map-svg").getAttribute("height"), lay: document.querySelector("#mkt-map svg.mkt-map-svg").getAttribute("data-layout") })'); }
+      for (const w of [320, 1280]) { await go('/dex?view=map', w); await mapReady(100); sized[w] = await ev('({ btc: +document.querySelector("#mkt-map [data-coin=bitcoin] circle").getAttribute("r"), h: +document.querySelector("#mkt-map svg.mkt-map-svg").getAttribute("height"), lay: document.querySelector("#mkt-map svg.mkt-map-svg").getAttribute("data-layout") })'); }
       FAKE.heatmapPatch = (j) => { const k = j.rows.find((r) => r.id === 'kaspa'); k.symbol = null; k.name = 'Kaspa Proof Of Work Settlement Layer Network'; return j; };
       const nosym = [];
       for (const w of [320, 1280]) {
-        await go('/market', w); await mapReady(100);
+        await go('/dex?view=map', w); await mapReady(100);
         nosym.push(Object.assign({ w, was: sized[w] }, await ev(`(() => { const svg = document.querySelector('#mkt-map svg.mkt-map-svg'), g = svg.querySelector('[data-coin=kaspa]'), btc = svg.querySelector('[data-coin=bitcoin] circle');
           return { lines: [...g.querySelectorAll('text.mkt-bub-sym')].map((t) => t.textContent), r: +g.querySelector('circle').getAttribute('r'), btc: +btc.getAttribute('r'), h: +svg.getAttribute('height'), lay: svg.getAttribute('data-layout'),
             title: (g.querySelector('title') || {}).textContent || '', sw: document.documentElement.scrollWidth, iw: innerWidth }; })()`)));
@@ -1675,7 +1693,7 @@ async function browserWalk() {
       // the answer as if it had just been read (every `at` moved to a minute ago), so its ages are minutes
       const fresh = (j) => { const d = Date.now() - 60e3 - j.at; const walk = (o) => { if (Array.isArray(o)) o.forEach(walk); else if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (k === 'at' && typeof v === 'number') o[k] = v + d; else walk(v); } }; walk(j); return j; };
       FAKE.heatmapPatch = fresh;
-      await go('/market', 1280); await mapReady(100);
+      await go('/dex?view=map', 1280); await mapReady(100);
       const centre = (id) => ev('(() => { const c = document.querySelector("#mkt-map [data-coin=' + id + '] circle").getBoundingClientRect(); return [c.left + c.width / 2, c.top + c.height / 2]; })()');
       const hover = async (p) => { await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1], button: 'none' }); await sleep(150); };
       const tipText = () => ev('(() => { const t = document.getElementById("mkt-map-tip"); return t && !t.hidden ? t.textContent : ""; })()');
@@ -1722,7 +1740,7 @@ async function browserWalk() {
       check('  ...a "⚠ Sources differ" chip on a coin points to the coin\'s card for the reason (tooltip and list: "… — the coin’s card says why"), and in the card, whose notes say it, adds nothing — never "the chain’s view", which a coin does not have',
         chipT.tip === 'CoinGecko and CoinLore give market caps more than 10% apart — the coin’s card says why' && chipT.row === chipT.tip && chipT.card === 'CoinGecko and CoinLore give market caps more than 10% apart' && !/chain’s view/.test(JSON.stringify(chipT)), JSON.stringify(chipT));
       // closing a card opened from a bubble, with the list folded (the default): the focus goes to the list's summary, never <body>
-      await go('/market', 1280); await mapReady(100);
+      await go('/dex?view=map', 1280); await mapReady(100);
       await press('document.querySelector("#mkt-map [data-coin=solana] circle")'); await until('/^SOL/.test(document.getElementById("mkt-map-card").textContent)');
       const fOpen = await ev('document.activeElement.id');
       await ev('document.querySelector("#mkt-map-card [data-map-close]").focus(), true'); await K.enter(); await sleep(150);
@@ -1739,8 +1757,8 @@ async function browserWalk() {
       await ev('(() => { const f = document.getElementById("mkt-map-fig").getBoundingClientRect(); window.scrollBy({ top: f.top - innerHeight * 0.45, behavior: "instant" }); return true; })()'); await sleep(200);
       const low = await pick(900 * 0.8, 900 - 12); await hover([low.x, low.y]); const tLow = await ev(TIPBOX); await hover([5, 5]);
       await ev('(() => { const f = document.getElementById("mkt-map-fig").getBoundingClientRect(); window.scrollBy({ top: f.top + 330, behavior: "instant" }); return true; })()'); await sleep(200);
-      const navB = await ev('document.querySelector("nav.nav").getBoundingClientRect().bottom'), high = await pick(navB + 8, navB + 90); await hover([high.x, high.y]); const tHigh = await ev(TIPBOX); await hover([5, 5]);
-      await go('/market', 320, 568); await mapReady(100);
+      const navB = await ev('Math.max(document.querySelector("nav.nav").getBoundingClientRect().bottom, (() => { const r = document.getElementById("dex-tabs"); return r && getComputedStyle(r).position === "sticky" ? r.getBoundingClientRect().bottom : 0; })())'), high = await pick(navB + 8, navB + 90); await hover([high.x, high.y]); const tHigh = await ev(TIPBOX); await hover([5, 5]);
+      await go('/dex?view=map', 320, 568); await mapReady(100);
       // on a phone the map is a column taller than the screen: Bitcoin's bubble (at its top) is brought to the middle of the screen
       await ev('document.querySelector("#mkt-map [data-coin=bitcoin] circle").scrollIntoView({ block: "center", behavior: "instant" }), true'); await sleep(200);
       const ph = await centre('bitcoin'); await hover(ph); const tPh = await ev(TIPBOX); await hover([2, 2]);
@@ -1752,7 +1770,7 @@ async function browserWalk() {
       const ext = await ev('(() => { const a = document.querySelector("#mkt-map-card .mkt-map-ext").getBoundingClientRect(), c = document.querySelector("#mkt-map-card [data-map-close]").getBoundingClientRect(); return { h: a.height, w: a.width, own: a.bottom <= c.top + 1 }; })()');
       check('  ...at 320 px "View on CoinGecko ↗" is a 44 px target on its own line, like ✕ Close', ext.h >= 43.5, JSON.stringify(ext));
       // only a change in the size it is drawn at redraws it: a phone's address bar folding away (the height alone) does not
-      await go('/market', 390, 844); await mapReady(100);
+      await go('/dex?view=map', 390, 844); await mapReady(100);
       await ev('(window.__map = document.querySelector("#mkt-map svg.mkt-map-svg"), true)');
       await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 780, deviceScaleFactor: 1, mobile: true }); await sleep(600);
       const kept = await ev('document.querySelector("#mkt-map svg.mkt-map-svg") === window.__map');
@@ -1761,20 +1779,23 @@ async function browserWalk() {
       check('  ...a change in the window\'s height alone (390×844 → 390×780, a phone\'s address bar folding away) keeps the drawn map; a change in its width draws it again', kept && redrawn, JSON.stringify({ kept, redrawn }));
     });
     await step('the bubble map: folded away and back, remembered; a read that fails; reduced motion', async () => {
-      await go('/market', 1280); await mapReady(100);
-      await press('document.getElementById("mkt-map-tog")'); await sleep(150);
-      const off = await ev('({ body: document.getElementById("mkt-map-body").hidden, exp: document.getElementById("mkt-map-tog").getAttribute("aria-expanded"), text: document.getElementById("mkt-map-tog").textContent, tip: document.getElementById("mkt-map-tog").dataset.tip, kept: localStorage.getItem("jsi:market-map") })');
-      const m0 = FAKE.log.length; await go('/market', 1280); await sleep(400);
-      const back = { body: await ev('document.getElementById("mkt-map-body").hidden'), exp: await ev('document.getElementById("mkt-map-tog").getAttribute("aria-expanded")'), asked: FAKE.log.slice(m0).filter((x) => x.startsWith('/api/market/heatmap')).length };
-      await press('document.getElementById("mkt-map-tog")'); await mapReady(100);
-      const on = { exp: await ev('document.getElementById("mkt-map-tog").getAttribute("aria-expanded")'), kept: await ev('localStorage.getItem("jsi:market-map")'), asked: FAKE.log.slice(m0).filter((x) => x.startsWith('/api/market/heatmap')).length };
-      check('  ...its button folds it away (aria-expanded false, "Show the map", its description saying what a press does now) and this browser remembers it: the page opens with it folded and does not read it until it is opened again',
-        off.body === true && off.exp === 'false' && /^Show the map/.test(off.text) && /Opens the bubble map/.test(off.tip) && off.kept === 'hidden' && back.body === true && back.exp === 'false' && back.asked === 0 && on.exp === 'true' && on.kept === 'shown' && on.asked === 1, JSON.stringify({ off, back, on }));
-      FAKE.heatmapDown = true; await go('/market', 1280); await until('!!document.querySelector("#mkt-map-fig .mkt-err-t")');
+      await go('/dex?view=map', 1280); await mapReady(100);
+      /* Send Dex (owner, 2026-11-29): the map is a view of its own, so there is nothing to fold — its button stays out of sight, and the
+         page reads the map only once its view opens (Market Data folded it away and remembered that instead) */
+      const heat = (m) => FAKE.log.slice(m).filter((x) => x.startsWith('/api/market/heatmap')).length;
+      const m0 = FAKE.log.length; await go('/dex', 1280); await sleep(400);
+      const before = { asked: heat(m0), shown: await ev('!document.getElementById("dex-v-map").hidden'), tog: await ev('getComputedStyle(document.getElementById("mkt-map-tog")).display') };
+      await press('document.getElementById("dex-tab-map")'); await mapReady(100);
+      const opened = { asked: heat(m0), view: await ev('new URLSearchParams(location.search).get("view")'), shown: await ev('!document.getElementById("dex-v-map").hidden') };
+      await press('document.getElementById("dex-tab-chains")'); await sleep(200); await press('document.getElementById("dex-tab-map")'); await mapReady(100);
+      const again = { asked: heat(m0), bubbles: await ev('document.querySelectorAll("#mkt-map svg.mkt-map-svg .mkt-bub").length') };
+      check('  ...on Send Dex it is a view of its own: its fold button is out of sight, the page does not read it until its view opens, its tab reads and draws it, and leaving and coming back draws it again without reading it again',
+        before.asked === 0 && !before.shown && before.tog === 'none' && opened.asked === 1 && opened.view === 'map' && opened.shown && again.asked === 1 && again.bubbles === 100, JSON.stringify({ before, opened, again }));
+      FAKE.heatmapDown = true; await go('/dex?view=map', 1280); await until('!!document.querySelector("#mkt-map-fig .mkt-err-t")');
       const DOWNL = '(() => { const btn = document.querySelector("#mkt-map-fig [data-retry=map]"), rg = document.createRange(); rg.selectNodeContents(btn); const lines = new Set([...rg.getClientRects()].map((r) => Math.round(r.top))).size, b = btn.getBoundingClientRect(), p = document.querySelector("#mkt-map-fig .mkt-err-t").getBoundingClientRect(), sec = document.getElementById("mkt-map").getBoundingClientRect(); return { lines, bh: b.height, below: b.top >= p.bottom - 1, inSec: b.right <= sec.right - 4 && p.left >= sec.left + 4, key: getComputedStyle(document.querySelector(".mkt-map-key")).display, list: getComputedStyle(document.getElementById("mkt-map-list")).display }; })()';
       const down = { t: await textOf('#mkt-map-fig'), retry: await ev('!!document.querySelector("#mkt-map-fig [data-retry=map]")'), svg: await ev('!!document.querySelector("#mkt-map svg")'), l: await ev(DOWNL) };
-      await go('/market', 390); await until('!!document.querySelector("#mkt-map-fig .mkt-err-t")'); down.l390 = await ev(DOWNL); down.lay390 = await ev(LAYOUT);
-      await go('/market', 1280); await until('!!document.querySelector("#mkt-map-fig .mkt-err-t")');
+      await go('/dex?view=map', 390); await until('!!document.querySelector("#mkt-map-fig .mkt-err-t")'); down.l390 = await ev(DOWNL); down.lay390 = await ev(LAYOUT);
+      await go('/dex?view=map', 1280); await until('!!document.querySelector("#mkt-map-fig .mkt-err-t")');
       FAKE.heatmapDown = false; await press('document.querySelector("#mkt-map-fig [data-retry=map]")'); await mapReady(100);
       const backL = { key: await ev('getComputedStyle(document.querySelector(".mkt-map-key")).display'), list: await ev('getComputedStyle(document.getElementById("mkt-map-list")).display') };
       const errOK = (l) => l.lines === 1 && l.bh >= 43.5 && l.below && l.inSec && l.key === 'none' && l.list === 'none';
@@ -1782,7 +1803,7 @@ async function browserWalk() {
         /could not be read just now/.test(down.t) && down.retry && !down.svg && errOK(down.l) && errOK(down.l390) && down.lay390.sw <= down.lay390.iw && !down.lay390.out.length && backL.key !== 'none' && backL.list !== 'none'
         && (await ev('document.querySelectorAll("#mkt-map .mkt-bub").length')) === 100, JSON.stringify(down));
       await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-      await go('/market', 1280); await mapReady(100);
+      await go('/dex?view=map', 1280); await mapReady(100);
       const rm = await ev('(() => { const s = document.querySelector("#mkt-map svg.mkt-map-svg"); return { cls: s.getAttribute("class"), op: getComputedStyle(s).opacity, tr: getComputedStyle(s).transitionDuration }; })()');
       await cdp('Emulation.setEmulatedMedia', { features: [] });
       check('  ...under reduced motion it appears at once (no fade)', rm.cls === 'mkt-map-svg' && rm.op === '1' && parseFloat(rm.tr) <= 0.001, JSON.stringify(rm));
@@ -1796,14 +1817,14 @@ async function browserWalk() {
     const modal = () => ev('(() => { const m = document.getElementById("token-modal"), f = m.querySelector(".tm-full"); return { open: !m.hasAttribute("hidden"), title: document.getElementById("tm-title").textContent, lead: (m.querySelector(".tm-lead") || {}).textContent || "", msg: (m.querySelector(".tm-msg") || {}).textContent || "", dash: !!m.querySelector(".tkd-head"), full: f && !f.hidden ? f.getAttribute("href") : null }; })()');
     const closeModal = async () => { await ev('document.querySelector("#token-modal .tm-x").click(), true'); await until('document.getElementById("token-modal").hasAttribute("hidden")'); };
     await step('the top-gainers strip: the biggest rises only, in order, under the nav and sticking with it, moving where motion is wanted', async () => {
-      await go('/market', 1280); await moversReady();
+      await go('/dex', 1280); await moversReady();
       const b = await ev('(() => { const s = document.getElementById("mv-strip"), w = document.getElementById("mv-strip-win"), tr = w.querySelector(".mv-track"), lists = w.querySelectorAll(".mv-list"), first = [...lists[0].querySelectorAll("[data-mover]")], nav = document.querySelector("body > nav.nav"), cs = getComputedStyle(s);'
         + ' return { ids: first.map((x) => x.dataset.mover), texts: first.map((x) => x.textContent), hrefs: first.map((x) => x.getAttribute("href")), dup: lists.length === 2 && lists[1].getAttribute("aria-hidden") === "true" && lists[1].inert === false && [...lists[1].querySelectorAll("[data-mover]")].filter((x) => x.tabIndex === -1).length === ' + MVF.rows.length + ','
         + ' anim: getComputedStyle(tr).animationName, state: getComputedStyle(tr).animationPlayState, dur: tr.style.getPropertyValue("--mv-dur"), tip: document.getElementById("mv-strip-h").dataset.tip, label: document.getElementById("mv-strip-h").textContent, after: nav.nextElementSibling === s,'
         + ' pos: cs.position, top: Math.round(parseFloat(cs.top)), navH: Math.round(nav.getBoundingClientRect().height), stripH: Math.round(s.getBoundingClientRect().height), varH: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-h")), varBar: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-bar-h")), tips: first.every((x) => (x.dataset.tip || "").length >= 8), banner: !!document.getElementById("mkt-movers") }; })()');
       const want = MVF.rows.map((r) => r.id), t0 = b.texts[0] || '';
       check('the strip runs the coins of /api/market/movers in its order — only rises, the biggest first (owner: "only show positive percentage gains") — each with its ticker, price and rise, a link to its on-chain data on Market Data; the loop\'s copy is hidden from readers and out of the tab order (but can be pressed); the page\'s old banner is gone',
-        JSON.stringify(b.ids) === JSON.stringify(want) && MVF.rows.length > 0 && b.texts.every((t) => /▲ \+/.test(t) && !/▼/.test(t)) && /^HYPE\$89\.09▲ \+10\.4%$/.test(t0) && b.hrefs[0] === '/market?coin=hyperliquid' && b.dup && b.tips && !b.banner, JSON.stringify(b).slice(0, 700));
+        JSON.stringify(b.ids) === JSON.stringify(want) && MVF.rows.length > 0 && b.texts.every((t) => /▲ \+/.test(t) && !/▼/.test(t)) && /^HYPE\$89\.09▲ \+10\.4%$/.test(t0) && b.hrefs[0] === '/dex?coin=hyperliquid' && b.dup && b.tips && !b.banner, JSON.stringify(b).slice(0, 700));
       check('  ...it sits right under the nav and sticks with it (sticky at the nav\'s own height); --nav-h counts the nav and the strip, so a page\'s own sticky bars clear both; its label opens Market Data and says what it ranks, when it was read, and that it is not advice',
         b.after && b.pos === 'sticky' && b.stripH <= 64 && Math.abs(b.top - b.navH) <= 1 && Math.abs(b.varBar - b.navH) <= 1 && Math.abs(b.varH - (b.navH + b.stripH)) <= 1 && /📈 Top gainers/.test(b.label)
         && /only coins that went up/.test(b.tip) && /read \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(b.tip) && /Not advice, never a tip to buy/.test(b.tip) && b.anim === 'mv-strip-run' && b.state === 'running' && /^\d+s$/.test(b.dur), JSON.stringify(b).slice(0, 700));
@@ -1828,28 +1849,28 @@ async function browserWalk() {
       check('  ...it stops under a pointer and while a coin in it has the focus; reached with the keyboard (Tab) it stops as a row, the copy gone, the focused coin inside the strip; under ⏸ (html.motion-off) and the reduced-motion setting it does not move at all: the copy goes and the row scrolls by hand',
         hov === 'paused' && (foc === 'paused' || foc === 'stopped') && kb.id === MVF.rows[1].id && kb.fv && kb.anim === 'none' && kb.dup === 'none' && kb.inView && stillOK(off) && stillOK(rm), JSON.stringify({ hov, foc, kb, off, rm }));
       const lay = {};
-      for (const w of [320, 390]) { await go('/market', w); await moversReady(); lay[w] = await ev(LAYOUT); lay[w].strip = await ev('(() => { const s = document.getElementById("mv-strip"), h = document.getElementById("mv-strip-h").getBoundingClientRect(); return { h: Math.round(s.getBoundingClientRect().height), w: Math.round(s.getBoundingClientRect().width), right: Math.round(s.getBoundingClientRect().right), labelW: Math.round(h.width), sub: getComputedStyle(document.querySelector(".mv-strip-sub")).display }; })()'); }
+      for (const w of [320, 390]) { await go('/dex', w); await moversReady(); lay[w] = await ev(LAYOUT); lay[w].strip = await ev('(() => { const s = document.getElementById("mv-strip"), h = document.getElementById("mv-strip-h").getBoundingClientRect(); return { h: Math.round(s.getBoundingClientRect().height), w: Math.round(s.getBoundingClientRect().width), right: Math.round(s.getBoundingClientRect().right), labelW: Math.round(h.width), sub: getComputedStyle(document.querySelector(".mv-strip-sub")).display }; })()'); }
       check('  ...at 320 and 390 px the strip and the glance fit: no sideways scroll, nothing outside the column, no text under the floor; the strip is one row (64 px at most), its label kept to its first line there',
         [320, 390].every((w) => lay[w].sw <= lay[w].iw && !lay[w].out.length && !lay[w].small.length && lay[w].strip.right <= w && lay[w].strip.sub === 'none' && lay[w].strip.h <= 64), JSON.stringify(lay).slice(0, 700));
       FAKE.moversPatch = (j) => Object.assign(j, { rows: [], gainers: [], losers: [], dominance: [], counts: { up: 0, down: 0, flat: 0, none: 0, of: 0 }, why: 'CoinGecko\'s top 100 coins has not been read yet — the server reads them every 10 minutes' });
-      await go('/market', 1280); await until('/Not read yet/.test(document.getElementById("mkt-glance-grid").textContent)');
+      await go('/dex', 1280); await until('/Not read yet/.test(document.getElementById("mkt-glance-grid").textContent)');
       const unread = { strip: await textOf('#mv-strip-win'), tile: await ev('[...document.querySelectorAll("#mkt-glance-grid .mkt-gl")].map((t) => t.textContent).find((x) => /Top 100/.test(x)) || ""') };
       FAKE.moversPatch = (j) => Object.assign(j, { rows: [], gainers: [] });
-      await go('/market', 1280); await until('!document.getElementById("mv-strip").hidden');
+      await go('/dex', 1280); await until('!document.getElementById("mv-strip").hidden');
       const noneUp = await textOf('#mv-strip-win');
       await until('/None went up/.test(document.getElementById("mkt-glance-grid").textContent)', 4000);
       const noneTile = await ev('[...document.querySelectorAll("#mkt-glance-grid .mkt-gl")].map((t) => t.textContent).find((x) => /gainer/.test(x)) || ""');
       FAKE.moversPatch = null;
       check('  ...before the 100 are read the strip says so in its own room (it never comes and goes, so the page never jumps) and the breadth tile says "Not read yet" with the server\'s reason — never ▼ 0 ▲ 0; on a day nothing went up the strip says so (stablecoins left out, as they were) and the gainer tile says "None went up" — never "Not read yet" for a read that was made, never a falling coin',
         /^Top gainers: the 100 largest coins are not read yet\.$/.test(unread.strip) && /Not read yet/.test(unread.tile) && /has not been read yet/.test(unread.tile) && !/▼ 0|▲ 0/.test(unread.tile) && /^None of the 100 largest coins \(stablecoins left out\) rose in the last 24 h\.$/.test(noneUp) && /None went up/.test(noneTile) && /of the 100 largest coins in 24 h, stablecoins left out/.test(noneTile) && !/Not read yet/.test(noneTile), JSON.stringify({ unread, noneUp, noneTile }));
-      FAKE.moversDown = true; await go('/market', 1280); await until('/Can’t read the top gainers/.test(document.getElementById("mv-strip-win").textContent)');
+      FAKE.moversDown = true; await go('/dex', 1280); await until('/Can’t read the top gainers/.test(document.getElementById("mv-strip-win").textContent)');
       const down = { strip: await textOf('#mv-strip-win'), h: await ev('Math.round(document.getElementById("mv-strip").getBoundingClientRect().height)'), tile: await ev('[...document.querySelectorAll("#mkt-glance-grid .mkt-gl")].map((t) => t.textContent).find((x) => /gainer/.test(x)) || ""') };
       FAKE.moversDown = false;
       check('  ...a read that fails keeps the strip\'s room (the page never jumps) with one honest line — never an empty strip or a made-up rise — and the glance says it was not read', /^Can’t read the top gainers just now\.$/.test(down.strip) && down.h <= 64 && /Not read yet/.test(down.tile), JSON.stringify(down));
     });
 
     await step('the market at a glance: one tile per headline figure, each a way in', async () => {
-      await go('/market', 1280); await moversReady(); await until('/\\$SEND/.test(document.getElementById("mkt-glance-grid").textContent)');
+      await go('/dex', 1280); await moversReady(); await until('/\\$SEND/.test(document.getElementById("mkt-glance-grid").textContent)');
       const tiles = await ev('[...document.querySelectorAll("#mkt-glance-grid .mkt-gl")].map((t) => ({ k: t.querySelector(".mkt-gl-k").textContent, v: t.querySelector(".mkt-gl-v").textContent, s: t.querySelector(".mkt-gl-s").textContent, kind: t.dataset.glance, arg: t.dataset.arg || "", tip: (t.dataset.tip || "").length }))');
       const T = (re) => tiles.find((t) => re.test(t.k)) || { v: '', s: '' };
       check('the glance: the market cap ($2.59T, CoinGecko), the 100\'s breadth from the server\'s counts, the biggest gainer and faller, Bitcoin\'s dominance from its fig, Robinhood Chain, your watchlist (sign in) and the most-called token — each tile a button that says where it goes',
@@ -1859,9 +1880,9 @@ async function browserWalk() {
         && /^👑 BTC dominance/.test(T(/dominance/).k) && /59\.6%/.test(T(/dominance/).v) && T(/dominance/).arg === 'bitcoin'
         && T(/watchlist/).v === 'Sign in' && /\$SEND/.test(T(/Most called/).v) && /3 members called it/.test(T(/Most called/).s), JSON.stringify(tiles).slice(0, 900));
       await ev('document.querySelector("#mkt-glance-grid [data-glance=tab][data-arg=calls]").click(), true'); await listReady();
-      const toCalls = { sel: await ev('document.getElementById("mkt-tab-calls").getAttribute("aria-selected")'), url: await ev('location.search') };
+      const toCalls = { sel: await ev('document.getElementById("mkt-tab-calls").getAttribute("aria-selected")'), url: await ev('__q()') };
       await ev('document.querySelector("#mkt-glance-grid [data-glance=chain]").click(), true'); await viewReady();
-      const toChain = { url: await ev('location.search'), vh: await textOf('#mkt-vh') };
+      const toChain = { url: await ev('__q()'), vh: await textOf('#mkt-vh') };
       check('  ...the most-called tile opens the Calls tab (in the address), the Robinhood Chain tile its chain in the main view',
         toCalls.sel === 'true' && toCalls.url === '?chain=robinhood&tab=calls' && /Robinhood/.test(toChain.vh), JSON.stringify({ toCalls, toChain }));
     });
@@ -1871,17 +1892,18 @@ async function browserWalk() {
       const sp = FIX('scan-robinhood-' + SEND + '.json');
       const reKey = (addr, sym, name) => { const j = JSON.parse(JSON.stringify(sp)); j.chain = 'ethereum'; j.pair.chain = 'ethereum'; Object.assign(j.pair.token, { address: addr, symbol: sym, name }); return j; };
       FAKE.scanAs = { ['ethereum:' + ENA]: reKey(ENA, 'ENA', 'Ethena') };
-      await go('/market', 1280); await moversReady();
+      await go('/dex', 1280); await moversReady();
       const o0 = FAKE.other.length, m0 = FAKE.log.length;
       // the biggest faller's tile: Ethena, a token contract on Ethereum
       await ev('(() => { const b = document.querySelector("#mkt-glance-grid [data-glance=coin][data-arg=ethena]"); b.focus({ preventScroll: true }); b.click(); })(), true'); await modalReady();
       const ena = await modal();
       check('a coin with a token contract on a chain the Scanner reads (Ethena on Ethereum, from its glance tile) opens the site\'s token popup: the Scanner\'s dashboard from a quiet /api/market/scan read on that chain (never the Robinhood Chain lookup), a line saying where the figures come from, and a full page that names the chain',
-        ena.open && /Ethena \$ENA/.test(ena.title) && ena.dash && /^CoinGecko #46 · \$0\.1665/.test(ena.lead) && /token contract on Ethereum, read from the chain/.test(ena.lead) && ena.full === '/newpairs?scan=' + ENA + '&chain=ethereum'
+        ena.open && /Ethena \$ENA/.test(ena.title) && ena.dash && /^CoinGecko #46 · \$0\.1665/.test(ena.lead) && /token contract on Ethereum, read from the chain/.test(ena.lead) && ena.full === '/dex?scan=' + ENA + '&chain=ethereum'
         && FAKE.log.slice(m0).includes('/api/market/scan?chain=ethereum&address=' + ENA) && !FAKE.other.slice(o0).some((x) => x.startsWith('/api/pairs/lookup')), JSON.stringify(ena));
       await key('Escape', 'Escape', 27); await until('document.getElementById("token-modal").hasAttribute("hidden")');
       const ret = await ev('document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.arg || document.activeElement.id : ""');
       await ev('document.activeElement && document.activeElement.blur && document.activeElement.blur(), true');
+      await ev('document.getElementById("dex-tab-map").click(), true'); await mapReady(100);   // on Send Dex the map is a view of its own
       await ev('document.querySelector("#mkt-map .mkt-bub[data-coin=\\"worldcoin-wld\\"]").dispatchEvent(new MouseEvent("click", { bubbles: true })), true'); await modalReady();
       const wld = await modal(); await closeModal();
       check('  ...Esc closes it and gives the tile its focus back; a contract the chain could not be read for (Worldcoin, from its bubble) says so in the server\'s words, under the same line — never a verdict',
@@ -1902,7 +1924,7 @@ async function browserWalk() {
       await until('!document.getElementById("mkt-map-card").hidden && /^BTC/.test(document.getElementById("mkt-map-card").textContent)');
       const btc = await ev('(() => { const c = document.getElementById("mkt-map-card"), b = c.querySelector("[data-coin-chain]"); return { t: c.textContent, chain: b ? b.dataset.coinChain : null, tip: b ? (b.dataset.tip || "").length : 0, modal: !document.getElementById("token-modal").hasAttribute("hidden") }; })()');
       await ev('document.querySelector("#mkt-map-card [data-coin-chain]").click(), true');
-      await until('location.search === "?chain=bitcoin"'); await viewReady();
+      await until('__q() === "?chain=bitcoin"'); await viewReady();
       const bv = await textOf('#mkt-vh');
       await ev('document.querySelector("#mkt-map .mkt-bub[data-coin=\\"pearl-2\\"]").dispatchEvent(new MouseEvent("click", { bubbles: true })), true');
       await until('!document.getElementById("mkt-map-card").hidden && /^PEARL/.test(document.getElementById("mkt-map-card").textContent)');
@@ -1912,55 +1934,54 @@ async function browserWalk() {
         !btc.modal && btc.chain === 'bitcoin' && btc.tip >= 8 && /⛓️ On-chain/.test(btc.t) && /Bitcoin/.test(bv) && /Dominance/.test(btc.t)
         && pearlRow.onchain === null && pearl.includes(pearlRow.onchainWhy.slice(1, 60)) && !/no contract|No token contract/i.test(pearl), JSON.stringify({ btc: Object.assign({}, btc, { t: btc.t.slice(0, 300) }), bv, pearl }));
       // from another page: the strip's link is /market?coin=<id> — the coin opens on arrival, and the address loses ?coin
-      await go('/market?coin=ethena', 1280); await modalReady();
-      const fromAway = { m: await modal(), url: await ev('location.pathname + location.search') };
+      await go('/dex?coin=ethena', 1280); await modalReady();
+      const fromAway = { m: await modal(), url: await ev('location.pathname + __q()') };
       await closeModal();
       check('  ...a coin pressed in the strip on any other page arrives as /market?coin=<id>: it opens on arrival (Ethena\'s dashboard), and the address loses ?coin (it is a press, not a place)',
-        fromAway.m.open && /Ethena \$ENA/.test(fromAway.m.title) && fromAway.m.dash && fromAway.url === '/market', JSON.stringify(fromAway));
+        fromAway.m.open && /Ethena \$ENA/.test(fromAway.m.title) && fromAway.m.dash && fromAway.url === '/dex', JSON.stringify(fromAway));
       // the movers could not be read: a coin asked for still opens, from the map's own read
-      FAKE.moversDown = true; await go('/market?coin=ethena', 1280); await modalReady();
-      const noMovers = { m: await modal(), url: await ev('location.pathname + location.search') };
+      FAKE.moversDown = true; await go('/dex?coin=ethena', 1280); await modalReady();
+      const noMovers = { m: await modal(), url: await ev('location.pathname + __q()') };
       await closeModal(); FAKE.moversDown = false;
       // a coin that is not among the 100 (gone from them, or a link mistyped): one line says so; no card, no popup, nothing scrolled to
-      await go('/market?coin=not-a-listed-coin', 1280); await until('!!document.querySelector("#mkt-map .mkt-bub")');
+      await go('/dex?coin=not-a-listed-coin&view=map', 1280); await until('!!document.querySelector("#mkt-map .mkt-bub")');
       await until('[...document.querySelectorAll(".toast")].some((t) => /not among the 100 largest/.test(t.textContent))', 4000);
-      const unknown = await ev('({ toast: [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "), card: document.getElementById("mkt-map-card").hidden, modal: !!(document.getElementById("token-modal") && !document.getElementById("token-modal").hidden), url: location.pathname + location.search, y: Math.round(scrollY) })');
+      const unknown = await ev('({ toast: [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "), card: document.getElementById("mkt-map-card").hidden, modal: !!(document.getElementById("token-modal") && !document.getElementById("token-modal").hidden), url: location.pathname + __q(), y: Math.round(scrollY) })');
       check('  ...when the movers could not be read the coin asked for still opens (from the map\'s read); a coin that is not among the 100 says so in one line — no card, no popup, the page not scrolled to the map',
-        noMovers.m.open && /Ethena \$ENA/.test(noMovers.m.title) && noMovers.url === '/market' && /^That coin is not among the 100 largest coins just now, so Market Data has no reading of it\.$/.test(unknown.toast) && unknown.card && !unknown.modal && unknown.url === '/market' && unknown.y === 0,
+        noMovers.m.open && /Ethena \$ENA/.test(noMovers.m.title) && noMovers.url === '/dex' && /^That coin is not among the 100 largest coins just now, so Send Dex has no reading of it\.$/.test(unknown.toast) && unknown.card && !unknown.modal && unknown.url === '/dex' && unknown.y === 0,
         JSON.stringify({ noMovers: { open: noMovers.m.open, title: noMovers.m.title, url: noMovers.url }, unknown }));
-      // the map folded away and not read: a coin's card from a tile opens the map, reads it, and opens the card from the map's own row
-      await ev('localStorage.setItem("jsi:market-map", "hidden"), true');
+      // Send Dex: the Map view not open (and so the map not read) — a coin's card from a tile opens the Map view, reads the map, and opens
+      // the card from the map's own row (Market Data unfolded its map here instead, without remembering it)
       const h0 = FAKE.log.filter((x) => x.startsWith('/api/market/heatmap')).length;
-      await go('/market', 1280); await moversReady();
-      const folded = { body: await ev('document.getElementById("mkt-map-body").hidden'), asked: FAKE.log.filter((x) => x.startsWith('/api/market/heatmap')).length - h0 };
+      await go('/dex', 1280); await moversReady();
+      const folded = { shown: await ev('!document.getElementById("dex-v-map").hidden'), asked: FAKE.log.filter((x) => x.startsWith('/api/market/heatmap')).length - h0 };
       await ev('document.querySelector("#mkt-glance-grid [data-glance=coin][data-arg=bitcoin]").click(), true');
       const opened = await until('!document.getElementById("mkt-map-card").hidden && /^BTC/.test(document.getElementById("mkt-map-card").textContent) ? document.getElementById("mkt-map-card").textContent : null');
-      const after = { body: await ev('document.getElementById("mkt-map-body").hidden'), kept: await ev('localStorage.getItem("jsi:market-map")'), focus: await ev('document.activeElement && document.activeElement.id') };
-      await ev('localStorage.removeItem("jsi:market-map"), true');
-      check('  ...with the map folded away (and so not read), the dominance tile opens the map — not remembered as opened — reads it, and opens Bitcoin\'s card from the map\'s own row (its dominance included), with the focus on it',
-        folded.body === true && folded.asked === 0 && !!opened && /Dominance59\.6%|Dominance\s*59\.6%/.test(opened) && after.body === false && after.kept === 'hidden' && after.focus === 'mkt-mapc-h', JSON.stringify({ folded, after, opened: String(opened).slice(0, 200) }));
+      const after = { shown: await ev('!document.getElementById("dex-v-map").hidden'), view: await ev('new URLSearchParams(location.search).get("view")'), focus: await ev('document.activeElement && document.activeElement.id') };
+      check('  ...with the Map view not open (and so the map not read), the dominance tile opens the Map view, reads the map, and opens Bitcoin\'s card from the map\'s own row (its dominance included), with the focus on it',
+        folded.shown === false && folded.asked === 0 && !!opened && /Dominance59\.6%|Dominance\s*59\.6%/.test(opened) && after.shown === true && after.view === 'map' && after.focus === 'mkt-mapc-h', JSON.stringify({ folded, after, opened: String(opened).slice(0, 200) }));
     });
 
     await step('the Watchlist and Calls tabs, signed out and signed in', async () => {
-      await go('/market?chain=robinhood&tab=watch', 1280); await listReady();
+      await go('/dex?chain=robinhood&tab=watch', 1280); await listReady();
       const o0 = FAKE.other.length;
       const wOut = { list: await textOf('#mkt-list'), btn: await ev('!!document.querySelector("#mkt-list [data-mkt-signin]")'), sel: await ev('document.getElementById("mkt-tab-watch").getAttribute("aria-selected")') };
-      await go('/market?chain=robinhood&tab=calls', 1280); await listReady();
+      await go('/dex?chain=robinhood&tab=calls', 1280); await listReady();
       const cOut = await ev('({ cap: document.getElementById("mkt-cap").textContent, rows: [...document.querySelectorAll("#mkt-list .mkt-row")].map((r) => r.textContent), popup: [...document.querySelectorAll("#mkt-list .mkt-row")].every((r) => r.getAttribute("aria-haspopup") === "dialog"), foot: document.getElementById("mkt-foot") ? document.getElementById("mkt-foot").textContent : "" })');
       check('signed out: Watchlist asks you to sign in (and reads nothing private); Calls lists the most-called tokens by distinct members — $SEND with its price and move, USDG saying why it has no price — each row opening a popup, and calls are never advice',
         /Sign in to keep a watchlist/.test(wOut.list) && wOut.btn && wOut.sel === 'true' && !FAKE.other.slice(o0).some((x) => x === '/api/watchlist' || x.startsWith('/api/calls/mine'))
         && /last 24 hours/.test(cOut.cap) && cOut.rows.length === 2 && /SEND IT \$SEND/.test(cOut.rows[0]) && /3 members called it/.test(cOut.rows[0]) && /\$0\.0001702/.test(cOut.rows[0]) && /2\.55% in 24 h/.test(cOut.rows[0]) && !/you called it/.test(cOut.rows.join())
         && /Not available/.test(cOut.rows[1]) && /no price could be read for this token just now/.test(cOut.rows[1]) && cOut.popup, JSON.stringify({ wOut, cOut }).slice(0, 900));
-      await ev('document.querySelector("#mkt-ctl-calls [data-cwin=\\"7d\\"]").click(), true'); await until('location.search === "?chain=robinhood&tab=calls&cwin=7d"'); await listReady();
+      await ev('document.querySelector("#mkt-ctl-calls [data-cwin=\\"7d\\"]").click(), true'); await until('__q() === "?chain=robinhood&tab=calls&cwin=7d"'); await listReady();
       const c7 = { cap: await textOf('#mkt-cap'), first: await textOf('#mkt-list .mkt-row'), asked: FAKE.other.filter((x) => x.startsWith('/api/calls/top-tokens')).slice(-1)[0] };
       const o1 = FAKE.other.length;
       await ev('document.querySelector("#mkt-list .mkt-row[data-tm-token=\\"' + SEND + '\\"]").click(), true'); await modalReady();
       const sm = await modal(); await closeModal();
       check('  ...7 days is a chip that puts cwin=7d in the address and asks for that window; a row opens $SEND\'s dashboard from the Robinhood Chain lookup, its full page with no chain named',
-        /last 7 days/.test(c7.cap) && /5 members called it/.test(c7.first) && c7.asked === '/api/calls/top-tokens?window=7d' && sm.dash && /SEND/.test(sm.title) && sm.full === '/newpairs?scan=' + SEND
+        /last 7 days/.test(c7.cap) && /5 members called it/.test(c7.first) && c7.asked === '/api/calls/top-tokens?window=7d' && sm.dash && /SEND/.test(sm.title) && sm.full === '/dex?scan=' + SEND
         && FAKE.other.slice(o1).includes('/api/pairs/lookup?token=' + SEND), JSON.stringify({ c7, sm }));
       FAKE.me = { username: 'mdwalk', displayName: 'MD Walk' };
-      await go('/market?chain=robinhood&tab=watch', 1280); await until('/1 token/.test(document.getElementById("mkt-cap").textContent)');
+      await go('/dex?chain=robinhood&tab=watch', 1280); await until('/1 token/.test(document.getElementById("mkt-cap").textContent)');
       const o2 = FAKE.other.length;
       const wIn = await ev('({ cap: document.getElementById("mkt-cap").textContent, rows: [...document.querySelectorAll("#mkt-list .mkt-row")].map((r) => r.textContent), star: !!document.querySelector("#mkt-list .mkt-star"), tile: [...document.querySelectorAll("#mkt-glance-grid .mkt-gl")].map((t) => t.textContent).find((x) => /watchlist/.test(x)) || "" })');
       await ev('document.querySelector("#mkt-list .mkt-row").click(), true'); await modalReady();
@@ -1968,14 +1989,14 @@ async function browserWalk() {
       check('signed in: the Watchlist tab lists your saved tokens with their price and move (★), the glance counts them, and a row draws its dashboard at once from the saved row (no second read)',
         /1 token/.test(wIn.cap) && wIn.rows.length === 1 && /SEND IT \$SEND/.test(wIn.rows[0]) && /\$0\.0001702/.test(wIn.rows[0]) && wIn.star && /1 token/.test(wIn.tile) && wm.dash && !FAKE.other.slice(o2).some((x) => x.startsWith('/api/pairs/lookup')),
         JSON.stringify({ wIn, wm }).slice(0, 700));
-      await go('/market?chain=robinhood&tab=calls', 1280); await until('/you called it/.test(document.getElementById("mkt-list").textContent)');
+      await go('/dex?chain=robinhood&tab=calls', 1280); await until('/you called it/.test(document.getElementById("mkt-list").textContent)');
       const cIn = await ev('[...document.querySelectorAll("#mkt-list .mkt-row")].map((r) => ({ t: r.textContent, star: !!r.querySelector(".mkt-star") }))');
       check('  ...and the Calls tab marks the token you called ("you called it", from /api/calls/mine/ids) and the one you watch (★) — the others neither',
         /you called it/.test(cIn[0].t) && cIn[0].star && !/you called it/.test(cIn[1].t) && !cIn[1].star && FAKE.other.includes('/api/calls/mine/ids'), JSON.stringify(cIn).slice(0, 500));
     });
 
     await step('Jump to: one press from any part of a long view', async () => {
-      await go('/market', 1280);
+      await go('/dex', 1280);
       await until('document.querySelectorAll("#mkt-view .mkt-jump [data-jump-to]").length >= 3');
       const j = await ev('[...document.querySelectorAll("#mkt-view .mkt-jump [data-jump-to]")].map((b) => ({ to: b.dataset.jumpTo, t: b.textContent, here: !!document.getElementById(b.dataset.jumpTo), tip: (b.dataset.tip || "").length }))');
       await ev('document.querySelector("#mkt-view .mkt-jump [data-jump-to=\\"mkt-tt-h\\"]").click(), true');
@@ -2009,34 +2030,38 @@ if (process.argv[2] === '--serve') {
 async function runSuite() {
   const PORT = process.argv[2];
   try {
-    const H = read('market.html'), JS = read('market.js'), CSS = read('market.css'), SENDY = read('sendy.js');
+    const H = read('dex.html'), JS = read('market.js'), CSS = read('market.css'), SENDY = read('sendy.js');
     const head = H.slice(0, H.indexOf('</head>'));
     const order = (src, ...names) => { const at = names.map((n) => src.indexOf(n)); return at.every((i) => i >= 0) && at.every((i, k) => k === 0 || i > at[k - 1]); };
 
     /* ═══ 1. the page ═══ */
-    check('the page is Market Data: its title, an indexable head with one canonical at /market, and a Home → Market Data breadcrumb',
-      /<title>Market Data — Just Send It<\/title>/.test(H) && (H.match(/<link rel="canonical" href="https:\/\/sendrh\.com\/market">/g) || []).length === 1
-      && /<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">/.test(H) && /"name":"Market Data","item":"https:\/\/sendrh\.com\/market"/.test(H));
+    /* Market Data is Send Dex's market views since 2026-11-29 (owner: the Scanner and Market Data as one page, /dex; /market redirects
+       there): the page checks below are Send Dex's, and the rest of this suite walks its market views as it walked Market Data */
+    check('the page is Send Dex: its title, an indexable head with one canonical at /dex, and a Home → Send Dex breadcrumb',
+      /<title>Send Dex — Robinhood Chain Charts &amp; Swaps — Just Send It<\/title>/.test(H) && (H.match(/<link rel="canonical" href="https:\/\/sendrh\.com\/dex">/g) || []).length === 1
+      && /<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">/.test(H) && /"name":"Send Dex","item":"https:\/\/sendrh\.com\/dex"/.test(H));
     check('  ...its head in the house order: fonts, styles, the cursor, the 18+ question, moderation, token text, market.css, then responsive.css last, then /ga.js',
       order(head, 'href="fonts/fonts.css"', 'href="styles.css"', '<link rel="stylesheet" href="cursor.css">\n<script src="cursor.js"></script>', '<script src="agegate.js"></script>', 'href="moderation.css"', 'href="tokentext.css"', 'href="market.css"', 'href="responsive.css"', '<script src="/ga.js" defer></script>') && /<script src="\/ga\.js" defer><\/script>\n<\/head>/.test(H));
-    check('  ...the shell the other pages share: the compact nav with the sender search first, the hero with h1 + .section-sub (the house drop cap) and the warning, <main id="main">, the footer note',
+    check('  ...the shell the other pages share: the compact nav with the sender search first, the masthead (h1, one line, "Not your keys, not your crypto", the small print folded), <main id="main">, the footer note',
       /<nav class="nav is-compact" aria-label="Main">/.test(H) && /<div class="nav-menu" id="nav-menu">\s*<span id="nav-search-slot"><\/span>/.test(H)
-      && /<header class="np-hero mkt-hero">\s*<h1 class="section-title display green"[^>]*>Market Data 📊<\/h1>\s*<p class="section-sub"/.test(H) && /<p class="np-hero-warn">⚠️[^<]*<b>Do your own research\.<\/b><\/p>/.test(H)
+      && /<header class="dex-hero">\s*<h1 class="section-title display green dex-h1">Send Dex 📈<\/h1>\s*<p class="dex-lede">/.test(H) && /<p class="dex-keys">🔐 <b>Not your keys, not your crypto\.<\/b>/.test(H)
+      && /<details class="dex-more"><summary data-tip="[^"]{8,}">Read more<\/summary>[\s\S]*?<b>Do your own research\.<\/b>/.test(H)
       && /<main id="main"/.test(H) && /<div class="disclaimer">🎉 Entertainment Purposes Only 🎉<\/div>/.test(H) && /Not affiliated with Robinhood Markets, Inc\./.test(H));
-    check('  ...it marks itself current in the nav (after How to Buy) and in the footer',
-      /<a href="\/guide">How&nbsp;to&nbsp;Buy<\/a>\n    <a class="active" href="\/market" aria-current="page">Market&nbsp;Data<\/a>/.test(H) && /<a href="\/guide">How to Buy<\/a>\n    <a href="\/market" aria-current="page">Market Data<\/a>/.test(H));
-    const NAV_PAGES = ['about', 'arcade', 'communities', 'community', 'data', 'index', 'newpairs', 'profile', 'squad', 'support', 'tracker', 'u', 'wall', 'watchlist', 'whitepaper'];
-    const noNav = NAV_PAGES.filter((p) => !/<a href="\/guide">How&nbsp;to&nbsp;Buy<\/a>\n\s*<a href="\/market">Market&nbsp;Data<\/a>\n/.test(read(p + '.html')));
-    const noFoot = NAV_PAGES.filter((p) => !/<a href="\/guide">How to Buy<\/a>\n( {4,5})<a href="\/market">Market Data<\/a>\n/.test(read(p + '.html')));
-    check('every one of the 15 pages links Market Data right after How to Buy, in its nav and in its footer', !noNav.length && !noFoot.length, 'nav: ' + noNav.join(',') + ' footer: ' + noFoot.join(','));
-    const linked = readdirSync(PUB).filter((f) => f.endsWith('.html') && /href="\/market"/.test(read(f)));
-    check('  ...and no page links it by its file name', !readdirSync(PUB).filter((f) => f.endsWith('.html')).some((f) => /href="\/?market\.html"/.test(read(f))) && linked.length >= 16, linked.length + ' pages');
+    check('  ...it marks itself current in the nav and in the footer, where Send Dex falls in the alphabet (before Send Wall)',
+      /<a class="active" href="\/dex" aria-current="page">Send&nbsp;Dex<\/a>\n    <a href="\/wall">Send&nbsp;Wall<\/a>/.test(H) && /<a href="\/dex" aria-current="page">Send Dex<\/a>\n\s*<a href="\/wall">Send Wall<\/a>/.test(H)
+      && !/href="\/(?:market|newpairs)"/.test(H));
+    const NAV_PAGES = ['about', 'arcade', 'communities', 'community', 'data', 'index', 'profile', 'squad', 'support', 'tracker', 'u', 'wall', 'watchlist', 'whitepaper'];
+    const noNav = NAV_PAGES.filter((p) => !/<a href="\/dex">Send&nbsp;Dex<\/a>\n\s*<a [^>]*href="\/wall"/.test(read(p + '.html')));
+    const noFoot = NAV_PAGES.filter((p) => !/<a href="\/dex">Send Dex<\/a>\n\s*<a [^>]*href="\/wall"/.test(read(p + '.html')));
+    check('every one of the 15 pages links Send Dex right before the Send Wall, in its nav and in its footer, and links neither old page', !noNav.length && !noFoot.length && !NAV_PAGES.some((p) => /href="\/(?:market|newpairs)"/.test(read(p + '.html'))), 'nav: ' + noNav.join(',') + ' footer: ' + noFoot.join(','));
+    const linked = readdirSync(PUB).filter((f) => f.endsWith('.html') && /href="\/dex"/.test(read(f)));
+    check('  ...and no page links it by its file name', !readdirSync(PUB).filter((f) => f.endsWith('.html')).some((f) => /href="\/?(?:market|newpairs|dex)\.html"/.test(read(f))) && linked.length >= 16, linked.length + ' pages');
     check('the scripts the Scanner\'s dashboard needs, as watchlist.html loads them: chart.js, newpairs.js, tokenmodal.js, swapkit.js after wallet.js; market.js before block0.js; block0.js then bundlers.js; sendy.js then onboard.js',
       order(H, 'src="app.js"></script>\n<script src="sfx.js"', 'src="tips.js"', 'src="wallet.js"', 'src="watch.js"', 'src="chart.js"', 'src="newpairs.js"', 'src="tokenmodal.js"', 'src="swapkit.js"', 'src="market.js"', 'src="block0.js"></script>\n<script src="bundlers.js"', 'src="sendy.js"></script>\n<script src="onboard.js"')
       && !/<script(?![^>]*\bsrc=)(?![^>]*application\/ld\+json)[^>]*>/.test(H));
     check('  ...the layout\'s parts: the search form, the side column\'s five tabs (a tablist driving one panel: Top chains, Top tokens, RWAs, Watchlist, Calls) and the main view',
       /<form class="mkt-search" id="mkt-search" role="search"/.test(H) && /id="mkt-tab-chains" type="button" role="tab" aria-selected="true" aria-controls="mkt-panel"/.test(H) && /id="mkt-tab-tokens" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel"/.test(H)
-      && /<button class="sc-tab" id="mkt-tab-rwa" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="rwa" data-tip="[^"]{30,}">🏛️ RWAs<\/button>\s*<button class="sc-tab" id="mkt-tab-watch" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="watch" data-tip="[^"]{30,}">⭐ Watchlist<\/button>\s*<button class="sc-tab" id="mkt-tab-calls" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="calls" data-tip="[^"]{30,}">📣 Calls<\/button>\s*<\/div>/.test(H) && (H.match(/role="tab"/g) || []).length === 5
+      && /<button class="sc-tab" id="mkt-tab-rwa" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="rwa" data-tip="[^"]{30,}">🏛️ RWAs<\/button>\s*<button class="sc-tab" id="mkt-tab-watch" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="watch" data-tip="[^"]{30,}">⭐ Watchlist<\/button>\s*<button class="sc-tab" id="mkt-tab-calls" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="calls" data-tip="[^"]{30,}">📣 Calls<\/button>\s*<\/div>/.test(H) && (H.slice(H.indexOf('<aside class="mkt-side"'), H.indexOf('</aside>')).match(/role="tab"/g) || []).length === 5
       && /id="mkt-panel" role="tabpanel" aria-labelledby="mkt-tab-chains"/.test(H) && /<ol class="mkt-list" id="mkt-list"/.test(H) && /<section class="mkt-view" id="mkt-view" tabindex="-1"/.test(H));
     const chainsCtl = H.slice(H.indexOf('id="mkt-ctl-chains"'), H.indexOf('id="mkt-ctl-tokens"')), tokensCtl = H.slice(H.indexOf('id="mkt-ctl-tokens"'), H.indexOf('id="mkt-ctl-rwa"'));
     const rwaCtl = H.slice(H.indexOf('id="mkt-ctl-rwa"'), H.indexOf('id="mkt-ctl-watch"'));
@@ -2099,7 +2124,7 @@ async function runSuite() {
       && /if \(URL_TABS\.includes\(S\.tab\)\) p\.set\('tab', S\.tab\);/.test(code) && /if \(S\.tab === 'rwa'\) for \(const \[k, n\] of \[\['view', 'rview'\], \['sort', 'rsort'\], \['dir', 'rdir'\], \['kind', 'rkind'\], \['issuer', 'rissuer'\]\]\) if \(S\.rwa\[k\] !== RWA_DEF\[k\]\) p\.set\(n, S\.rwa\[k\]\);/.test(code)
       && /if \(S\.tab === 'calls' && S\.calls\.win !== '24h'\) p\.set\('cwin', S\.calls\.win\);/.test(code)
       && /if \(URL_TABS\.includes\(was\) \|\| URL_TABS\.includes\(tab\)\) writeURL\(true\);/.test(code) && /r\[pickd\[0\]\] = pickd\[1\]; S\.shown = pageSize\(\);\s*writeURL\(true\); syncControls\(\); loadList\(\);/.test(code)
-      && /if \(S\.urlTab\) \{ if \(S\.tab !== S\.urlTab\) setTab\(S\.urlTab, false\);/.test(code) && /if \(URL_TABS\.includes\(S\.tab\)\) \{ setTab\(S\.view\.token \|\| S\.tokens\.tchain \? 'tokens' : 'chains', false\); return; \}/.test(code) && /if \(S\.urlTab\) setTab\(S\.urlTab, false\);\s*else if \(S\.view\.token \|\| S\.tokens\.tchain\) \{/.test(code));
+      && /if \(S\.urlTab\) \{ if \(S\.tab !== S\.urlTab\) setTab\(S\.urlTab, false\);/.test(code) && /if \(URL_TABS\.includes\(S\.tab\)\) \{ setTab\(S\.view\.token \|\| S\.tokens\.tchain \? 'tokens' : 'chains', false\); return; \}/.test(code) && /if \(S\.urlTab\) setTab\(S\.urlTab, false\);\s*else if \(DEX && URL_TABS\.includes\(dexView\(\)\)\) setTab\(dexView\(\), false\);[^\n]*\n\s*else if \(S\.view\.token \|\| S\.tokens\.tchain \|\| \(DEX && \['', 'trending'\]\.includes\(dexView\(\)\)\)\) \{/.test(code));
     check('  ...an RWA\'s facts on its token view: when the token answer\'s rwa key is set, a host right after the stats (#mkt-tstats) read from /api/market/rwa/token, in the order a holder needs them — 1 is this the real one, 2 what you hold, 3 the price check, 4 corporate actions, 5 size, 6 the powers its issuer keeps, 7 the tokens paired with it, then the not-affiliated and not-advice foot — each a section card with its own heading id; holders link to the Scanner\'s explorer (NPCard.CHAIN_META), never one typed here',
       /const rwa = chain === 'robinhood' && d\.rwa && typeof d\.rwa === 'object' \? d\.rwa : null;/.test(code) && /'<div class="mkt-tstats" id="mkt-tstats">' \+ stats \+ '<\/div>' \+\s*\(rwa \? rwaHostHTML\(d\.address \|\| S\.view\.token, rwa\) : ''\) \+\s*windowsHTML\(d\)/.test(code)
       && /const rwaCardHTML = \(j\) => rwaLeadHTML\(j\) \+ rwaRealHTML\(j\) \+ rwaHoldHTML\(j\) \+ rwaPriceHTML\(j\) \+ rwaActionsHTML\(j\) \+ rwaSizeHTML\(j\) \+ rwaControlsHTML\(j\) \+ rwaConnHTML\(j\) \+ rwaCardFootHTML\(j\);/.test(code)
@@ -2123,7 +2148,7 @@ async function runSuite() {
       && /\.mkt-cpick-p \{\s*position: absolute;[^}]*z-index: 260;[^}]*overflow-y: auto;/.test(CSS) && /\.mkt-cpick-p\[hidden\] \{ display: none; \}/.test(CSS)
       && /\.mkt-cpick-p\.is-up \{ top: auto; bottom: calc\(100% \+ 0\.4rem\); \}/.test(CSS) && /\.mkt-cpick-p\.is-fixed \{ position: fixed; \}/.test(CSS) && /body:has\(#mkt-tchain-p:not\(\[hidden\]\)\) > \.nav \{ z-index: 300; \}/.test(CSS));
     check('  ...it lives in the address bar (tchain=<key>, absent for every chain; anything but a chain the server reads is every chain), a change is pushed so Back and Forward restore it, and the main view is left where it was',
-      /const tc = \(q\.get\('tchain'\) \|\| ''\)\.toLowerCase\(\), tchain = READS\.includes\(tc\) \? tc : '';/.test(code) && /if \(S\.tokens\.tchain\) p\.set\('tchain', S\.tokens\.tchain\);/.test(code)
+      /const tc = \(q\.get\('tchain'\) \|\| ''\)\.toLowerCase\(\), tchain = READS\.includes\(tc\) \? tc : \(DEX && !q\.has\('tchain'\) && READS\.includes\(DEFAULT_CHAIN\) \? DEFAULT_CHAIN : ''\);/.test(code) && /if \(S\.tokens\.tchain\) p\.set\('tchain', S\.tokens\.tchain\);/.test(code)
       && /S\.tokens\.tchain = t; S\.shown = pageSize\(\);\s*writeURL\(true\); syncControls\(\); loadList\(\);/.test(code) && !/chainChanged/.test(code) && /if \(S\.tchainMoved && S\.tab !== 'tokens'\) setTab\('tokens', false\); else loadList\(\);/.test(code));
     check('  ...the chosen chain says so by more than colour (a tick as well as its fill); the caret is drawn (a clipped square, never a glyph), turns without animating under reduced motion or the nav\'s ⏸, and keeps a system colour in forced colours (so does the all-chains mark); a logo that does not load leaves the initials (the logo hides them only while it is there; three letters grow the disc into a pill)',
       /\.mkt-copt\[aria-pressed="true"\] \.mkt-tick \{ visibility: visible; \}/.test(CSS) && /\.mkt-copt \.mkt-tick \{[^}]*visibility: hidden; \}/.test(CSS)
@@ -2142,7 +2167,7 @@ async function runSuite() {
       && /NPCard\.dashboardHTML\(p, \{ kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!\$\('mkt-rwa-host'\) \}\)/.test(code) && /NPCard\.mountDashboard\(host\)/.test(code) && /new IntersectionObserver\(/.test(code));
     check('  ...a logo is drawn only from this site (the server\'s proxy); anything else, or a logo that fails, is the monogram',
       /\/\^\\\/api\\\/\[\\w\/\.-\]\+\(\\\?\[\^"'<>\\s\]\*\)\?\$\/\.test\(logo\)/.test(code) && /img\.addEventListener\('error', \(\) => img\.remove\(\)\)/.test(code) && /class="mkt-mono"/.test(code));
-    check('  ...page links in it are absolute (/newpairs?scan=…, /market?…)', !/href="(?!['/#]|https:)/.test(code) && /'\/newpairs\?scan=' \+/.test(code) && /return '\/market\?' \+ p\.toString\(\);/.test(code));
+    check('  ...page links in it are absolute (/dex?scan=…, /dex?… — /market?… where it still runs as Market Data)', !/href="(?!['/#]|https:)/.test(code) && /'\/dex\?scan=' \+/.test(code) && /return \(DEX \? location\.pathname : '\/market'\) \+ '\?' \+ p\.toString\(\);/.test(code));
     // the honesty rules
     check('a figure the server could not read is drawn as "Not available" with its reason — never as 0 — and a missing figure sorts last both ways',
       /const NA = '<span class="mkt-na">Not available<\/span>';/.test(code) && /const whyOf = \(f\) => \(f && f\.why \? esc\(f\.why\) : 'The source gave no figure for this'\);/.test(code)
@@ -2155,8 +2180,9 @@ async function runSuite() {
     check('  ...a "lowest first" list says it is lowest among what the source lists, not lowest on the chain; DeFi TVL and TVS are separate figures; the v4 PoolManager and the bridge say what they are and are not',
       /so “lowest” is lowest among those, not lowest on the chain\./.test(code) && /stat\('DeFi TVL', st\.tvl, usd\) \+ stat\('Total value secured', st\.tvs, usd/.test(code)
       && /includes claims and fees — assets held, not pool TVL/.test(code) && /held by the bridge contract on Ethereum — not a net inflow/.test(code) && /pools, not tokens/.test(code));
-    check('  ...nothing tells anyone to buy, promises safety, or claims an affiliation', !/\b(you should buy|buy now|great investment|guaranteed|risk-free|safe investment|to the moon)\b/i.test(H + JS) && /never a tip to buy/.test(H) && /not a recommendation/.test(JS)
-      && !/\b(safe|safest|secure investment|backed by Robinhood|endorsed by Robinhood|Robinhood-approved)\b/i.test(H.replace(/<[^>]+>/g, ' ') + code));
+    check('  ...nothing tells anyone to buy, promises safety, or claims an affiliation', !/\b(you should buy|buy now|great investment|guaranteed|risk-free|safe investment|to the moon)\b/i.test(H + JS) && /we never tell you to buy/.test(H) && /not a recommendation/.test(JS)
+      // Market Data's own words: on Send Dex they are the glance and the market views — the radar's "Safest first" sort is the radar's
+      && !/\b(safe|safest|secure investment|backed by Robinhood|endorsed by Robinhood|Robinhood-approved)\b/i.test(H.slice(H.indexOf('<section class="mkt-glance"'), H.indexOf('<div class="dex-view np-wrap" id="dex-v-new"')).replace(/<[^>]+>/g, ' ') + code));
     check('a chain\'s market cap shows its cross-check (2026-10-28): a chip beside the figure in the list (ranked by market cap) and in the chain view — "✓ 2 sources agree", "⚠ Sources differ" or "1 source", in words, never by colour alone — the caption says what the figure is, and the chain view lists each source\'s figure, price and supply with how recent it is ("As of"), the notes and the token check',
       /agreed: \['✓ 2 sources agree', 'is-ok', '[^']{20,}'\]/.test(code) && /differs: \['⚠ Sources differ', 'is-warn', '[^']{20,}'\]/.test(code) && /single: \['1 source', 'is-one', '[^']{20,}'\]/.test(code)
       && /const MCAP_CAP = 'Market cap of the chain’s own token: CoinGecko’s figure, checked against CoinLore';/.test(code) && /\(sortF === 'mcap' \? '<span class="mkt-cap-n">' \+ esc\(MCAP_CAP\) \+ '\.<\/span>' : ''\)/.test(code)
@@ -2185,9 +2211,10 @@ async function runSuite() {
       && /\.mkt-plot:focus-visible \{ outline: 3px solid var\(--focus\);/.test(CSS) && /\.mkt-row\[aria-current="true"\] \{[^}]*box-shadow: inset 5px 0 0 var\(--green\);/.test(CSS));
 
     /* ═══ the bubble map of the whole crypto market (owner, 2026-10-30) ═══ */
-    const MAPH = H.slice(H.indexOf('<section class="mkt-map"'), H.indexOf('<div class="mkt-layout">'));
-    check('the bubble map (owner, 2026-10-30: "a view like this that shows a 24 quick visual on the top tokens across the whole market"): a full-width section between the search and the two columns, its own heading, a button that folds it away (aria-expanded, aria-controls, a description), the Top 50 / Top 100 chips and "Hide stablecoins" (aria-pressed, a tick), a live caption, the legend\'s list, the map\'s box, a card under it and "Show as a list"',
-      H.indexOf('</form>') < H.indexOf('<section class="mkt-map" id="mkt-map" aria-labelledby="mkt-map-h">') && H.indexOf('id="mkt-map"') < H.indexOf('<div class="mkt-layout">') && /<h2 class="mkt-map-h" id="mkt-map-h">🫧 [^<]{10,}<\/h2>/.test(MAPH)
+    // the map's section, wherever it stands (on Send Dex, in its own view after the lists)
+    const MAPH = H.slice(H.indexOf('<section class="mkt-map"'), H.indexOf('</section>', H.indexOf('<section class="mkt-map"')) + 10);
+    check('the bubble map (owner, 2026-10-30: "a view like this that shows a 24 quick visual on the top tokens across the whole market"): on Send Dex a view of its own (🫧 Map, beside the lists — owner, 2026-11-29), its own heading, a button that folds it away (aria-expanded, aria-controls, a description), the Top 50 / Top 100 chips and "Hide stablecoins" (aria-pressed, a tick), a live caption, the legend\'s list, the map\'s box, a card under it and "Show as a list"',
+      H.indexOf('<div class="dex-view mkt-wrap" id="dex-v-map" role="tabpanel" aria-labelledby="dex-tab-map" hidden>') < H.indexOf('<section class="mkt-map" id="mkt-map" aria-labelledby="mkt-map-h">') && H.indexOf('<div class="mkt-layout">') < H.indexOf('id="mkt-map"') && /<h2 class="mkt-map-h" id="mkt-map-h">🫧 [^<]{10,}<\/h2>/.test(MAPH)
       && /<button class="btn btn-sm btn-ghost mkt-map-tog" id="mkt-map-tog" type="button" aria-expanded="true" aria-controls="mkt-map-body" data-tip="[^"]{30,}">Hide the map<\/button>/.test(MAPH) && /<div class="mkt-map-body" id="mkt-map-body">/.test(MAPH)
       && /aria-pressed="false" data-map-top="50" data-tip="[^"]{20,}"><span class="mkt-tick" aria-hidden="true">✓&nbsp;<\/span>Top 50<\/button>/.test(MAPH) && /aria-pressed="true" data-map-top="100" data-tip="[^"]{20,}"><span class="mkt-tick" aria-hidden="true">✓&nbsp;<\/span>Top 100<\/button>/.test(MAPH)
       && /<button class="np-chip" id="mkt-map-stables" type="button" aria-pressed="false" data-tip="[^"]{30,}"><span class="mkt-tick" aria-hidden="true">✓&nbsp;<\/span>Hide stablecoins<\/button>/.test(MAPH)
@@ -2219,7 +2246,7 @@ async function runSuite() {
       && /href="https:\/\/www\.coingecko\.com\/en\/coins\/' \+ encodeURIComponent\(cgId\) \+ '" target="_blank" rel="noopener">View on CoinGecko ↗<\/a>/.test(code) && /cgId = \/\^\[a-z0-9-\]\{1,80\}\$\/\.test/.test(code)
       && /data-map-coin="' \+ esc\(r\.id\) \+ '" data-tip="Opens /.test(code) && /if \(e\.key === 'Escape' && MAP\.pick\)/.test(code) && /h\.focus\(\{ preventScroll: true \}\)/.test(code));
     check('  ...folded away and back by its button, remembered in this browser (and not read until it is opened); read again every 10 minutes while the page is in view; redrawn when its box changes size (after the change settles) and once the site\'s font has loaded; a short fade on its first drawing only, none under reduced motion or the nav\'s ⏸',
-      /if \(mapEl\.sec\) setMapOpen\(mapPref\.get\(\) !== 'hidden', false\);/.test(code) && /if \(remember\) mapPref\.set\(on \? 'shown' : 'hidden'\);/.test(code) && /mapEl\.tog\.setAttribute\('aria-expanded', String\(on\)\);/.test(code)
+      /if \(mapEl\.sec && !DEX\) setMapOpen\(mapPref\.get\(\) !== 'hidden', false\);/.test(code) && /if \(remember\) mapPref\.set\(on \? 'shown' : 'hidden'\);/.test(code) && /mapEl\.tog\.setAttribute\('aria-expanded', String\(on\)\);/.test(code)
       && /const MAP_EVERY = 10 \* 60e3;/.test(code) && /document\.visibilityState === 'visible' && MAP\.shown/.test(code) && /new ResizeObserver\(reMap\)\.observe\(mapEl\.fig\)/.test(code) && /document\.fonts\.ready\.then/.test(code)
       && /const first = !old && fresh && !reduced\(\);/.test(code) && /@media \(prefers-reduced-motion: reduce\) \{ \.mkt-map-svg\.is-in \{ transition: none; \} \}/.test(CSS) && /html\.motion-off \.mkt-map-svg\.is-in \{ transition: none; \}/.test(CSS));
     const hmTokens = (CSS.match(/\.mkt-map \{\n([\s\S]*?)\n\s*margin:/) || [])[1] || '';
@@ -2246,8 +2273,8 @@ async function runSuite() {
     /* the words about the sizes, everywhere they are said (a review of 2026-10-30: they said only "the smallest" do not compare by size,
        while on a phone coins ranked #9, #50 and #63 were drawn bigger than ETH and USDT; and llms.txt still said "size: market cap") */
     const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8'), DATAH = read('data.html'), LLMS = read('llms.txt'), LEDE = (MAPH.match(/<p class="mkt-map-lede">([\s\S]*?)<\/p>/) || [])[1] || '';
-    const LLMAP = (LLMS.split('\n').find((l) => /^- \[Market Data\]/.test(l)) || '').replace(/^.*bubble map/, 'bubble map').split('), each chain')[0];
-    const MAPREAD = README.split('\n').find((l) => /The whole crypto market on Market Data/.test(l)) || '', DATAMAP = DATAH.slice(DATAH.indexOf('/api/data/v1/heatmap')).split('</details>')[0];
+    const LLMAP = (LLMS.split('\n').find((l) => /^- Send Dex's market views/.test(l)) || '').replace(/^.*bubble map/, 'bubble map').split('), each chain')[0];
+    const MAPREAD = README.split('\n').find((l) => /The whole crypto market on Send Dex/.test(l)) || '', DATAMAP = DATAH.slice(DATAH.indexOf('/api/data/v1/heatmap')).split('</details>')[0];
     const HELDW = (code.match(/const heldWords = \(L\) => [^\n]+/) || [''])[0];   // the count the caption's span and the summary carry
     const sizeWords = { lede: LEDE, caption: (code.match(/' · Bubble size: [^\n]+/) || [''])[0] + ' ' + HELDW, summary: (code.match(/The bubbles’ sizes are on a compressed scale[^\n]+/) || [''])[0] + ' ' + HELDW, definitions: MM.DEFINITIONS.bubble, fixture: FIX('heatmap.json').definitions.bubble, readme: MAPREAD, data: DATAMAP, llms: LLMAP };
     const wordBad = Object.entries(sizeWords).filter(([, t]) => !t || !/never smaller than (its|a) ticker needs|no bubble is smaller than its ticker needs/.test(t) || !/(a coin with a long ticker can be drawn bigger than (larger coins|coins with larger market caps))|sized by their ticker/.test(t) || !/three largest/.test(t)
@@ -2257,9 +2284,9 @@ async function runSuite() {
 
     /* ═══ the site's lists that name pages ═══ */
     const SM = read('sitemap-pages.xml'), LL = read('llms.txt'), RB = read('robots.txt');
-    check('/market is in the static sitemap, in llms.txt\'s pages, and Sendy knows it (its tips, and its links in an answer)',
-      SM.includes('<url><loc>https://sendrh.com/market</loc></url>') && /\n- \[Market Data\]\(https:\/\/sendrh\.com\/market\): /.test(LL)
-      && /'\/market': \{ tips: \[/.test(SENDY) && /\|data\|market\|newpairs\|/.test(SENDY));
+    check('/dex is in the static sitemap (and /market is not: it redirects there), in llms.txt\'s pages, and Sendy knows it (its tips, and its links in an answer, the old names too)',
+      SM.includes('<url><loc>https://sendrh.com/dex</loc></url>') && !SM.includes('https://sendrh.com/market<') && /\n- \[Send Dex\]\(https:\/\/sendrh\.com\/dex\): /.test(LL) && /\n- Send Dex's market views \(Trending, Chains, New Pairs for members, RWAs, Market Map, Watchlist, Calls\), formerly Market Data: /.test(LL)
+      && /'\/dex': \{ tips: \[/.test(SENDY) && /\|data\|dex\|market\|newpairs\|/.test(SENDY));
     check('  ...robots.txt opens exactly the fixed first-view reads (the bubble map\'s among them, at its default address) and keeps every caller-chosen market read (search, a token, a scan, the logo proxy, another chain, the map cut another way) shut',
       /^Allow: \/api\/market\/heatmap\$$/m.test(RB) && /^Allow: \/api\/market\/chains\$$/m.test(RB) && /^Allow: \/api\/market\/chain\?key=robinhood\$$/m.test(RB) && /^Allow: \/api\/market\/tokens\?chain=robinhood\$$/m.test(RB) && /^Disallow: \/api\/$/m.test(RB) && !/^Allow: \/api\/market\/?$/m.test(RB));
 
@@ -2359,7 +2386,7 @@ async function runSuite() {
       send.address === '0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105' && send.symbol === 'SEND' && Array.isArray(send.links.websites) && Array.isArray(send.links.socials) && /dead address/.test(send.supplyBasis)
       && send.mcap.v === null && send.pools.length === 1 && ['5m', '1h', '6h', '24h'].every((k) => send.windows[k] && isFig(send.windows[k].volume, 'send.' + k) && isFig(send.windows[k].txns, 'send.txns.' + k)) && send.windows['24h'].txns.v === 11 && send.windows['1h'].txns.v === null
       && send.candles.rows.length > 30 && send.candles.rows.every((r) => r.length === 6 && r[0] > 1.7e12)
-      && send.scanner.supported === true && send.scanner.href === '/newpairs?scan=0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105&chain=robinhood');
+      && send.scanner.supported === true && send.scanner.href === '/dex?scan=0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105&chain=robinhood');
     const scan = FIX('scan-robinhood-0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105.json');
     check('  ...GET /api/market/scan answers as /api/scan does: { pair (the Scanner\'s profile: token, pair, market, volume, txns, priceChange, holders, risk, brand, links), chain, kind, scan }',
       scan.chain === 'robinhood' && scan.kind === 'token' && ['token', 'pair', 'market', 'volume', 'txns', 'priceChange', 'holders', 'risk', 'brand', 'links'].every((k) => scan.pair[k]) && typeof scan.pair.risk.health === 'number' && scan.scan.readAt > 1.7e12);
@@ -2552,8 +2579,8 @@ async function runSuite() {
     const FB = 'http://127.0.0.1:' + fake.address().port;
     const get = async (p) => { const r = await fetch(FB + p); let j = null; const t = await r.text(); try { j = JSON.parse(t); } catch {} return { status: r.status, j, t, h: (k) => r.headers.get(k) || '' }; };
     try {
-      const page = await get('/market');
-      check('the fake serves the page with the site\'s CSP (no inline script can run; connect-src unchanged)', page.status === 200 && /<title>Market Data — Just Send It<\/title>/.test(page.t) && /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/.test(page.h('content-security-policy')) && /img-src 'self' data: blob:;/.test(page.h('content-security-policy')));
+      const page = await get('/dex');
+      check('the fake serves the page with the site\'s CSP (no inline script can run; connect-src unchanged)', page.status === 200 && /<title>Send Dex — Robinhood Chain Charts &amp; Swaps — Just Send It<\/title>/.test(page.t) && /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/.test(page.h('content-security-policy')) && /img-src 'self' data: blob:;/.test(page.h('content-security-policy')));
       const c0 = await get('/api/market/chains'), cAsc = await get('/api/market/chains?sort=mcap&dir=asc'), cDesc = await get('/api/market/chains?sort=mcap&dir=desc');
       const lastKeys = (r) => r.j.rows.slice(-3).map((x) => x.key);
       check('  ...the chains, highest TVL first by default; by market cap, the chains with none last in both orders', c0.status === 200 && c0.j.rows[0].key === 'ethereum' && c0.j.rows.findIndex((r) => r.key === 'robinhood') === 8

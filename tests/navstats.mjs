@@ -425,7 +425,9 @@ else if (!CHROME) {
       check('the bar never runs past the screen — ' + WIDTHS.join(', ') + ' px, signed out and signed in (' + WIDTHS.length * 2 + ' loads, the numbers painted in each)', bars.length === WIDTHS.length * 2 && bars.every((b) => b.painted) && !over.length, over.join(' | ') || bars.filter((b) => !b.painted).map((b) => b.who + '@' + b.w).join());
       const icons = bars.filter((b) => b.icon), badIcon = icons.filter((b) => !b.pill || !b.ico || b.text !== '📊' || b.more || b.entry || b.ph < b.ctl - 1 || b.pw < b.ctl - 1);
       check('  ...where the open row of links has no room for the count (.is-tight), the pill stays as a 📊 button alone, as tall and as wide as the bar\'s other controls (--nav-ctl) — at ' + (icons.map((b) => b.who + '@' + b.w).join(', ') || 'none of these widths'),
-        icons.length >= 2 && icons.some((b) => b.who === 'out') && icons.some((b) => b.who === 'in') && !badIcon.length && bars.filter((b) => !b.icon && b.ico).length === 0, JSON.stringify(badIcon.concat(icons.length ? [] : bars.filter((b) => b.w >= 1600).map((b) => b.who + '@' + b.w + ' ' + b.cls))).slice(0, 400));
+        // seen signed out at least (with Send Dex one link where Market Data and the Scanner were two, 2026-11-29, the signed-in row goes
+        // from roomy straight to the pop-down at these widths); wherever it is seen, signed in or out, it is right
+        icons.length >= 1 && icons.some((b) => b.who === 'out') && !badIcon.length && bars.filter((b) => !b.icon && b.ico).length === 0, JSON.stringify(badIcon.concat(icons.length ? [] : bars.filter((b) => b.w >= 1600).map((b) => b.who + '@' + b.w + ' ' + b.cls))).slice(0, 400));
       const shown = bars.filter((b) => b.more), snug = bars.filter((b) => b.pill && !b.icon && !b.more && b.w > 700);
       const badShown = shown.filter((b) => b.tiers.includes('is-snug') || !/· ✓ \d+ verified · [\d.]+[KMB]? views$/.test(b.text));
       const badSnug = snug.filter((b) => !b.tiers.includes('is-snug') || b.needed !== true);

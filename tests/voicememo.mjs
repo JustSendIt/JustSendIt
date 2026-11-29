@@ -138,7 +138,7 @@ try {
     ]) check('you can record from ' + where, /VoiceMemo\.wire\(\{/.test(strip(src)) && src.includes(btn));
     check('all three go through the same attach pipeline a photo uses', /window\.attachMedia\(blob, opts\.previewEl/.test(VM_C));
     check('the script is loaded on every page that can post', (() => {
-      const pages = ['wall.html', 'u.html', 'index.html', 'profile.html', 'community.html', 'newpairs.html'];
+      const pages = ['wall.html', 'u.html', 'index.html', 'profile.html', 'community.html', 'dex.html'];
       return pages.every(f => /voicememo\.js/.test(readFileSync(path.join(PUB, f), 'utf8')));
     })());
   }

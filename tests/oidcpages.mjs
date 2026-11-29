@@ -132,12 +132,12 @@ try {
   // where it is linked from: every footer, the Data API page, the settings card, the consent page
   const footers = readdirSync(PUBDIR).filter((f) => f.endsWith('.html') && /class="nav-foot"/.test(PUB(f)));
   const noLink = footers.filter((f) => { const s = PUB(f), i = s.indexOf('class="nav-foot"'); return !/<a href="\/developers"( aria-current="page")?>Developers<\/a>/.test(s.slice(i, s.indexOf('</div>', i))); });
-  check('every page footer links /developers (' + footers.length + ' pages), and the Data API page and the Settings card point to it', footers.length >= 17 && !noLink.length && /<a href="\/developers">Sign in with Send for developers<\/a>/.test(DATA)
+  check('every page footer links /developers (' + footers.length + ' pages), and the Data API page and the Settings card point to it', footers.length >= 16 && !noLink.length && /<a href="\/developers">Sign in with Send for developers<\/a>/.test(DATA)
     && /<a href="\/developers">Sign in with Send for developers<\/a>/.test(PROFILE), noLink.join(','));
   check('  ...and the sitemap, llms.txt and Sendy know it: its page tips and links, the site map he reads, and the pages he reads',
     /<loc>https:\/\/sendrh\.com\/developers<\/loc>/.test(PUB('sitemap-pages.xml')) && /- \[Sign in with Send, for developers\]\(https:\/\/sendrh\.com\/developers\): /.test(PUB('llms.txt'))
     && /'\/developers': \{ tips: \[/.test(PUB('sendy.js')) && /\|community\|developers\|data\|/.test(PUB('sendy.js')) && /\n\/developers — Sign in with Send/.test(SRC)
-    && /'market', 'developers', 'privacy', 'whitepaper'\]\) \{/.test(SRC) && /'market', 'developers', 'privacy', 'whitepaper', 'profile'\]/.test(readFileSync(path.join(ROOT, 'lib', 'sendybrain.js'), 'utf8')));
+    && /'data', 'developers', 'privacy', 'whitepaper'\]\) \{/.test(SRC) && /'data', 'developers', 'privacy', 'whitepaper', 'profile'\]/.test(readFileSync(path.join(ROOT, 'lib', 'sendybrain.js'), 'utf8')));
   check('the Data API page says the me resource carries the apps signed in to and registered (ownDataView\'s signInApps and appsRegistered)', /signInApps: \[ \{ clientId, name, homepage, redirectHosts,/.test(DATA) && /appsRegistered: \[ \{ clientId, name,/.test(DATA)
     && /signInApps: OIDC\.grantsOf\(u\.id\)/.test(SRC) && /appsRegistered: OIDC\.appsOf\(u\.id\)/.test(SRC));
   // Settings → Apps you've signed in to

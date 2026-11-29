@@ -12,7 +12,7 @@ import { ROOT, SERVER_JS } from './_paths.mjs';
 
 const SRC = readFileSync(SERVER_JS, 'utf8');
 const NP = readFileSync(path.join(ROOT, 'public', 'newpairs.js'), 'utf8');
-const HTML = readFileSync(path.join(ROOT, 'public', 'newpairs.html'), 'utf8');
+const HTML = readFileSync(path.join(ROOT, 'public', 'dex.html'), 'utf8');
 const CSS = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
 const WL = readFileSync(path.join(ROOT, 'public', 'watchlist.js'), 'utf8');
 /* newpairs.js with its comments removed. Several fixes here are explained by quoting the code they

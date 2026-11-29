@@ -18,7 +18,7 @@ const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' 
 const PUB = path.join(ROOT, 'public');
 const read = (f) => readFileSync(path.join(PUB, f), 'utf8');
 const SRC = readFileSync(SERVER_JS, 'utf8');
-const HTML = read('newpairs.html'), NP = read('newpairs.js'), SC = read('scanner.js'), CSS = read('styles.css'), APP = read('app.js');
+const HTML = read('dex.html'), NP = read('newpairs.js'), SC = read('scanner.js'), CSS = read('styles.css'), APP = read('app.js');
 const SEND = '0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105', SEND_POOL = '0xf30bb531d0255969be155533abac34b22bd63414';
 const made = [];
 const CF = createRequire(import.meta.url)(path.join(ROOT, 'lib', 'contractfacts.js'));
@@ -132,7 +132,7 @@ async function rwaCardChecks() {
     && /Robinhood's registry deploys every Stock Token from its token-deployer role, so the Scanner does not raise "serial deployer" on a confirmed Stock Token deployed by it\. The token-deployer role \( TOKEN_DEPLOYER_ROLE \) is held by 0x5516…e000/.test(ct)
     && !rwaText(dash(T, {}, { hideRwa: true })).includes('The real-world asset card says more.') && !rwaCardOf(dash(T, {}, { hideRwa: true })));
   check('  ...connected tokens: how many in a line ("7 tokens paired with it in a pool — not one of them is an RWA"), then each "Not an RWA — paired with $TSLA" in a pop-down, opening in the Scanner, with its pool\'s reserve and its source',
-    /🔗 Connected tokens 7 tokens paired with it in a pool — not one of them is an RWA\. Every token paired with it \(7\)/.test(ct) && /\$OPTIMUS Not an RWA — paired with \$TSLA pons-v2-dex pool 0xa177…663a · reserve \$155\.8k · 24h \$36\.9k GeckoTerminal · /.test(ct) && card.includes('href="/newpairs?scan=0x0ff9072a1ead154d92c2d2fef16afba6028ce2b2"')
+    /🔗 Connected tokens 7 tokens paired with it in a pool — not one of them is an RWA\. Every token paired with it \(7\)/.test(ct) && /\$OPTIMUS Not an RWA — paired with \$TSLA pons-v2-dex pool 0xa177…663a · reserve \$155\.8k · 24h \$36\.9k GeckoTerminal · /.test(ct) && card.includes('href="/dex?scan=0x0ff9072a1ead154d92c2d2fef16afba6028ce2b2"')
     && (ct.match(/Not an RWA — paired with \$TSLA/g) || []).length === 7);
   // parts 2–7: what matters in a line, the rest one press down — and what a holder must know stays in sight (review, 2026-10-28)
   const secOf = (id) => { const i = card.indexOf('tkd-rwa-sec--' + id); return i < 0 ? '' : card.slice(i, card.indexOf('<div class="tkd-rwa-sec ', i + 10) > 0 ? card.indexOf('<div class="tkd-rwa-sec ', i + 10) : undefined); };
@@ -217,7 +217,7 @@ async function rwaCardChecks() {
   const lkDash = dash(RWA_FX('rwa-token-gme-memecoin.json'), { token: { address: '0x7e86381a763f0ecca2bdf27c54eac403ddd48123', name: 'GameStop', symbol: 'gme', decimals: 18 } }), lkFull = rwaCardOf(lkDash), lk = rwaText(lkFull);
   check('  ...a lookalike\'s own profile carrying the server\'s 404 says it is not an RWA here, why, and where Robinhood lists its tokens — with both closing lines; a stablecoin\'s or any other token\'s 404, null, another chain or a profile without p.rwa gets no card',
     /🏛️ Real-world asset\? not an RWA/.test(lk) && /⚠️ Not an RWA here — a lookalike\. Same ticker as \$GME, but not issued by Robinhood Assets \(Jersey\) — the registry lists \$GME at 0x1b0e…153e\./.test(lk) && /its contracts page ↗/.test(lk)
-    && /The real \$GME \(Robinhood Assets \(Jersey\) Limited \(RHJ\)\): 0x1b0e…153e ↗ .* 0x1b0e319c6a659f002271b69db8a7df2f911c153e Open it in the Scanner/.test(lk) && lkFull.includes('href="/newpairs?scan=0x1b0e319c6a659f002271b69db8a7df2f911c153e"')
+    && /The real \$GME \(Robinhood Assets \(Jersey\) Limited \(RHJ\)\): 0x1b0e…153e ↗ .* 0x1b0e319c6a659f002271b69db8a7df2f911c153e Open it in the Scanner/.test(lk) && lkFull.includes('href="/dex?scan=0x1b0e319c6a659f002271b69db8a7df2f911c153e"')
     && lkFull.includes('href="https://robinhoodchain.blockscout.com/address/0x1b0e319c6a659f002271b69db8a7df2f911c153e"')
     && /<p class="tkd-verdict-rwa tkd-warn">⚠️ <b>Same ticker as Robinhood’s \$GME — not it\.<\/b>/.test(lkDash) && lkDash.indexOf('tkd-verdict-rwa') < lkDash.indexOf('tkd-stats')
     && /Not affiliated with, endorsed by, or sponsored by Robinhood Markets, Inc\. Not advice, never a tip to buy\. Do your own research\./.test(lk)
@@ -345,8 +345,8 @@ try {
   const pages = readdirSync(PUB).filter((f) => f.endsWith('.html'));
   const stale = pages.filter((f) => /New&nbsp;Pairs<\/a>|>New Pairs<\/a>/.test(read(f)));
   check('the nav tab and the footer link say Scanner on every page', stale.length === 0, stale.join(','));
-  check('  ...and the Scanner page marks itself current', /<a class="active" href=\"\/newpairs" aria-current="page">Scanner<\/a>/.test(HTML));
-  check('the page is titled as the Scanner', /<title>Robinhood Chain Token Scanner &amp; New Pairs — Just Send It<\/title>/.test(HTML) && /<h1 class="section-title display green"[^>]*>Scanner 🔎<\/h1>/.test(HTML));
+  check('  ...and Send Dex, the page the Scanner lives on since 2026-11-29, marks itself current', /<a class="active" href="\/dex" aria-current="page">Send&nbsp;Dex<\/a>/.test(HTML));
+  check('the page is titled as Send Dex (the Scanner and Market Data, one page)', /<title>Send Dex — Robinhood Chain Charts &amp; Swaps — Just Send It<\/title>/.test(HTML) && /<h1 class="section-title display green dex-h1">Send Dex 📈<\/h1>/.test(HTML));
 
   /* ═══ two tabs ═══ */
   check('two tabs: scan an address, and New Pairs', /id="sc-tab-scan" type="button" role="tab" aria-selected="true" aria-controls="sc-scan"/.test(HTML) && /id="sc-tab-new" type="button" role="tab" aria-selected="false" aria-controls="sc-new"/.test(HTML));
@@ -513,7 +513,7 @@ try {
   check('  ...and a call button inside the token popup closes the popup before the composer opens', /row\.closest\('#token-modal, \.token-modal'\) && window\.TokenModal && TokenModal\.close/.test(CMP));
   const WL = read('watchlist.js'), WLH = read('watchlist.html');
   check('  ...the composer\'s "see the full detail" clears the flag only where the popup can really show it; elsewhere it opens the Scanner in a new tab and the call stays flagged',
-    /if \(window\.TokenModal && window\.NPCard\) \{ viewedDetail = true; TokenModal\.open\(/.test(CMP) && /else window\.open\('\/newpairs\?scan=' \+ encodeURIComponent\(callTok\.addr\), '_blank', 'noopener'\);/.test(CMP)
+    /if \(window\.TokenModal && window\.NPCard\) \{ viewedDetail = true; TokenModal\.open\(/.test(CMP) && /else window\.open\('\/dex\?scan=' \+ encodeURIComponent\(callTok\.addr\), '_blank', 'noopener'\);/.test(CMP)
     && !/Open this token from New Pairs to see its full detail/.test(CMP) && /one made from the Scanner is not/.test(CMP));
   check('  ...a Wall button always lands on the public Wall, even with the composer left on a squad', /setCallTarget\(pendingSquad \? pendingSquad\.id : null\);/.test(CMP));
   check('  ...on a squad\'s own page the squad button calls to that squad when the reader is verified there', /const q = \(ctx && list\.find\(\(s\) => s\.id === ctx\)\) \|\| list\[0\]/.test(CMP) && /old\.dataset\.one === String\(one\)/.test(CMP));
@@ -521,8 +521,8 @@ try {
   check('the ☆ at the foot of a scan and of the token popup saves that pair (the watchlist copy tells people to tap it)',
     /lastPair = p;/.test(SC) && /Watchlist\.toggle\(lastPair\)/.test(SC) && /shown = j\.pair;/.test(TMJ) && /window\.Watchlist\.toggle\(shown\)/.test(TMJ));
   check('  ...a long squad name wraps inside its Send Call button wherever the pair sits', /\.call-row \.btn \{ max-width: 100%; min-width: 0; overflow-wrap: anywhere; \}/.test(CSS));
-  check('the watchlist sends people to the token Scanner, not the New Pairs radar', /href=\"\/newpairs" data-tip="Opens the token Scanner/.test(WLH) && !/newpairs\.html\?tab=new/.test(WLH) && /Open the <a class="np-msg-link" href=\"\/newpairs">Scanner<\/a>/.test(WL));
-  check('  ...each saved token opens in the Scanner and carries the Send Call pair (not marked "detail viewed": the card is lighter)', /href=\"\/newpairs\?scan=' \+ encodeURIComponent\(p\.token\.address\)/.test(WL) && /COMPOSE\.callRowHTML\(p\.token\.address, \{ cls: 'np-call-row' \}\)/.test(WL));
+  check('the watchlist sends people to the token Scanner, not the New Pairs radar', /href="\/dex" data-tip="Opens Send Dex — paste any token/.test(WLH) && !/newpairs\.html\?tab=new|\/dex\?view=new/.test(WLH) && /Open <a class="np-msg-link" href="\/dex">Send Dex<\/a>/.test(WL));
+  check('  ...each saved token opens in the Scanner and carries the Send Call pair (not marked "detail viewed": the card is lighter)', /href=\"\/dex\?scan=' \+ encodeURIComponent\(p\.token\.address\)/.test(WL) && /COMPOSE\.callRowHTML\(p\.token\.address, \{ cls: 'np-call-row' \}\)/.test(WL));
   /* ═══ the token dashboard is the default view wherever someone reads more about a token ═══ */
   const SCJ = read('sendcall.js'), TT = read('tokentext.js');
   const dashIdx = NP.indexOf('function dashboardHTML(');
@@ -540,13 +540,13 @@ try {
     && /details > summary/.test(read('app.js')) && /aria-haspopup="dialog"/.test(NP));
   check('  ...the token popup draws it (from a pair the caller already holds, or a live read, or a caller\'s own snapshot)',
     /window\.NPCard\.dashboardHTML\(pair, \{ level: 3 \}\)/.test(TMJ) && /shown = meta\.pair; paint\(meta\.pair\);/.test(TMJ) && /typeof meta\.fallback === 'function'/.test(TMJ)
-    && /fullLink\.href = '\/newpairs\?scan=' \+ encodeURIComponent/.test(TMJ));
+    && /fullLink\.href = '\/dex\?scan=' \+ encodeURIComponent/.test(TMJ));
   check('  ...a radar row, the Hot Feed\'s ℹ️ and "Full dashboard", a call\'s detail and a watchlist row all open it',
     /function openDash\(p\)/.test(NP) && /if \(li && openDash\(pairFor\(li\.dataset\.addr\)\)\)/.test(NP) && /openDash\(slide && state\.byAddr\.get\(slide\.dataset\.addr\)\)/.test(NP)
     && /window\.TokenModal\.open\(w\.dataset\.token, \{ symbol: w\.dataset\.sym, name: w\.dataset\.name, fallback:/.test(SCJ)
     && /function openDash\(p\)/.test(WL) && WLH.indexOf('<script src="newpairs.js">') > 0 && WLH.indexOf('<script src="tokenmodal.js">') > WLH.indexOf('<script src="newpairs.js">'));
   check('  ...a $TICKER chip on a page with no popup opens the dashboard page, and token notifications link to it',
-    /else window\.open\('\/newpairs\?scan=' \+ encodeURIComponent\(addr\), '_blank', 'noopener'\);/.test(TT) && !/Token detail isn’t available on this page/.test(TT)
+    /else window\.open\('\/dex\?scan=' \+ encodeURIComponent\(addr\), '_blank', 'noopener'\);/.test(TT) && !/Token detail isn’t available on this page/.test(TT)
     && (SRC.match(/tokenDashLink\(r\.token_addr\)/g) || []).length === 2 && /'watchlist', null, tokenDashLink\(token\)\);/.test(SRC));
   const popupPages = readdirSync(PUB).filter((f) => f.endsWith('.html') && /<script src="\/?tokenmodal\.js">/.test(read(f)));
   check('  ...and every page with the popup loads the watchlist script, so ☆ Save to watchlist is on the dashboard everywhere',

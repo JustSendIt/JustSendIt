@@ -307,7 +307,7 @@
             ? '<p class="modal-note">✅ You had its full on-chain detail on screen — this call is not flagged as made without looking.</p>'   // said only for the token a full detail card (or the Scanner) handed over
             : (window.TokenModal && window.NPCard)
               ? '<p class="modal-note">📖 <button class="linklike" type="button" id="compose-call-detail" data-tip="Opens the full on-chain detail and records that you looked">See the full on-chain detail first</button> — calls made without looking are flagged on your wall.</p>'
-              : '<p class="modal-note">📖 <button class="linklike" type="button" id="compose-call-detail" data-tip="Opens this token in the Scanner in a new tab. This page cannot see what you read there, so a call made here stays flagged — use the Send Call button on the Scanner instead">Scan it first</button> — calls made without looking are flagged on your wall; one made from the Scanner is not.</p>')
+              : '<p class="modal-note">📖 <button class="linklike" type="button" id="compose-call-detail" data-tip="Opens this token on Send Dex in a new tab. This page cannot see what you read there, so a call made here stays flagged — use the Send Call button on Send Dex instead">Scan it first</button> — calls made without looking are flagged on your wall; one made from the Scanner is not.</p>')
       );
       setCallReady(!thin);
       if (window.decorateTokenCommunities) window.decorateTokenCommunities(modal.querySelector('#compose-call-preview'));
@@ -503,7 +503,7 @@
       /* only a popup that really opened with the full detail clears the flag. A page without one opens the Scanner in a
          new tab — the draft stays put, and the call stays flagged, since this page cannot see what was read there */
       if (window.TokenModal && window.NPCard) { viewedDetail = true; TokenModal.open(callTok.addr, { symbol: callTok.symbol, name: callTok.name }); }
-      else window.open('/newpairs?scan=' + encodeURIComponent(callTok.addr), '_blank', 'noopener');
+      else window.open('/dex?scan=' + encodeURIComponent(callTok.addr), '_blank', 'noopener');
     });
 
     const clearComposeMedia = () => { pendingImg = null; const ci = modal.querySelector('#compose-img'); ci._attachGen = (ci._attachGen || 0) + 1; ci.value = ''; window.setMediaPreview(modal.querySelector('#compose-preview'), null); gate(sendBtn, !modal.querySelector('#compose-text').value.trim()); };

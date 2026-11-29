@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Send Dex — Robinhood Chain Charts &amp; Swaps — Just Send It</title>
+<meta name="description" content="Send Dex: live charts, on-chain token scans, new pairs and the whole market, Robinhood Chain first, with swaps you sign in your own wallet. Entertainment only.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<meta name="theme-color" content="#c6f000">
+<link rel="canonical" href="https://sendrh.com/dex">
+<link rel="manifest" href="/site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Just Send It">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://sendrh.com/dex">
+<meta property="og:title" content="Send Dex 📈 — charts, scans and swaps you sign yourself">
+<meta property="og:description" content="Robinhood Chain first: trending tokens, new pairs, RWAs and a scan of any token, with swaps built for your own wallet to sign. Not your keys, not your crypto.">
+<meta property="og:image" content="https://sendrh.com/assets/logo-og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="$Send — Just Send It logo">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@sendrh_">
+<meta name="twitter:title" content="Send Dex 📈 — charts, scans and swaps you sign yourself">
+<meta name="twitter:description" content="Robinhood Chain first: trending tokens, new pairs, RWAs and a scan of any token, with swaps built for your own wallet to sign. Not your keys, not your crypto.">
+<meta name="twitter:image" content="https://sendrh.com/assets/logo-og.png">
+<meta name="twitter:image:alt" content="$Send — Just Send It logo">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://sendrh.com/dex#webpage","url":"https://sendrh.com/dex","name":"Send Dex — Robinhood Chain Charts & Swaps — Just Send It","description":"Send Dex: live charts, on-chain token scans, new pairs and the whole market, Robinhood Chain first, with swaps you sign in your own wallet. Entertainment only.","inLanguage":"en","isPartOf":{"@type":"WebSite","@id":"https://sendrh.com/#website","name":"Just Send It","url":"https://sendrh.com/"},"breadcrumb":{"@id":"https://sendrh.com/dex#breadcrumb"}},{"@type":"BreadcrumbList","@id":"https://sendrh.com/dex#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sendrh.com/"},{"@type":"ListItem","position":2,"name":"Send Dex","item":"https://sendrh.com/dex"}]}]}</script>
+<link rel="icon" href="assets/logo-128.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/logo-180.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="cursor.css">
+<script src="cursor.js"></script>
+<script src="agegate.js"></script>
+<link rel="stylesheet" href="moderation.css">
+<link rel="stylesheet" href="tokentext.css">
+<link rel="stylesheet" href="market.css">
+<link rel="stylesheet" href="dex.css">
+<link rel="stylesheet" href="responsive.css">
+<script src="/ga.js" defer></script>
+</head>
+<body class="dex">
+<a class="skip-link" href="#dex-tabs">Skip to the Send Dex views</a>
+
+<nav class="nav is-compact" aria-label="Main">
+  <a class="nav-logo" href="/"><img src="assets/logo-mark-sm.png" alt="$Send home" width="42" height="42"><span>$Send</span></a>
+  <div class="nav-menu" id="nav-menu">
+    <span id="nav-search-slot"></span>
+    <a href="/about">About</a>
+    <a href="/arcade">Arcade</a>
+    <a href="/communities">Communities</a>
+    <a href="/guide">How&nbsp;to&nbsp;Buy</a>
+    <a class="active" href="/dex" aria-current="page">Send&nbsp;Dex</a>
+    <a href="/wall">Send&nbsp;Wall</a>
+    <a href="/support">Support</a>
+    <a href="/swap">Swap</a>
+    <a href="/tokens">Tokens</a>
+    <a href="/watchlist">Watchlist</a>
+
+    <a href="/whitepaper">White&nbsp;Paper</a>
+
+  </div>
+  <span id="nav-notif"></span>
+  <span id="nav-auth" class="nav-persist"></span>
+  <button class="nav-toggle" type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu" data-tip="Shows or hides the page links menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+</nav>
+
+<header class="dex-hero">
+  <h1 class="section-title display green dex-h1">Send Dex 📈</h1>
+  <p class="dex-lede">Robinhood Chain first: live charts, a scan of any token and the whole market, with swaps you sign in your own wallet.</p>
+  <p class="dex-keys">🔐 <b>Not your keys, not your crypto.</b> Every swap is built for your own wallet to check and sign. This site never holds your coins or your keys.</p>
+  <details class="dex-more"><summary data-tip="Shows what Send Dex reads and what it is not">Read more</summary>
+    <p>A scan is a reading of public chain data and price feeds, not an audit and not advice. Figures can be late, wrong or missing, and a missing one is shown as missing, never as zero. Most new tokens go to zero. We flag the obvious traps, and we never tell you to buy. <b>Do your own research.</b></p>
+  </details>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="dex-wrap">
+    <!-- Send Dex (owner, 2026-11-29: "combine all the scanner and the market data page into the best Send UI/UX"): the Scanner's search on
+         top (any token or pool on Robinhood Chain, Ethereum or Solana, or a name), the token it finds opening right under it; then the
+         market at a glance; then one row of views — Trending, Chains, New Pairs, RWAs, the Market Map, the Watchlist and Calls — over
+         Market Data's lists and main view, the New Pairs radar and the bubble map. dex.js switches the views and keeps ?view= in the
+         address; market.js and scanner.js run as they did on their own pages. Their own tab rows stay in the page for the scripts,
+         out of sight: the row below is the one people use. -->
+    <div class="dex-search np-wrap" role="search" aria-label="Scan any token">
+    <div class="dex-sctabs" hidden>
+    <div class="sc-tabs" role="tablist" aria-label="Scanner sections">
+      <button class="sc-tab is-on" id="sc-tab-scan" type="button" role="tab" aria-selected="true" aria-controls="sc-scan" data-tip="Scan any single token or pool address on the chain">🔎 Scan an address</button>
+      <button class="sc-tab" id="sc-tab-new" type="button" role="tab" aria-selected="false" aria-controls="sc-new" tabindex="-1" data-tip="The live radar of brand-new pools — for members; sign in to use it">📡 New Pairs <span class="sc-lock" id="sc-lock" aria-hidden="true">🔒</span></button>
+    </div>
+    </div>
+    <section class="sc-panel" id="sc-scan" role="tabpanel" aria-labelledby="sc-tab-scan">
+      <form class="sc-form" id="sc-form" autocomplete="off">
+        <label class="sr-only" for="sc-addr">Token or pool address, or a token's name</label>
+        <div class="sc-field">
+          <input class="sc-addr" id="sc-addr" type="text" inputmode="text" spellcheck="false" autocapitalize="off" maxlength="44" placeholder="Any address, or a token name" aria-describedby="sc-help">
+          <button class="sc-clear" id="sc-clear" type="button" aria-label="Clear the box" data-tip="Clears the box (Esc does too)" hidden>✕</button>
+        </div>
+        <button class="btn btn-primary btn-sm sc-go" id="sc-go" type="submit" data-tip="Looks the address up and shows its profile, or lists every token with that name">Scan 🔎</button>
+      </form>
+      <!-- the chain the address is read on (owner, 2026-10-23): Auto reads it from the address — a Solana address is Solana's, a 0x
+           address is tried on Robinhood Chain and then on Ethereum — or one chain is named. A token read on Ethereum is framed in
+           Ethereum blue, one on Solana in Solana purple, so the chain is never a surprise. -->
+      <div class="sc-chains" role="group" aria-label="Chain">
+        <button class="sc-chain is-on" type="button" aria-pressed="true" data-chain="auto" data-tip="Reads the chain from the address: a Solana address is Solana’s; a 0x address is tried on Robinhood Chain, then on Ethereum">🧭 Auto</button>
+        <button class="sc-chain" type="button" aria-pressed="false" data-chain="robinhood" data-tip="Reads a 0x address on Robinhood Chain only">🏹 Robinhood Chain</button>
+        <button class="sc-chain sc-chain--ethereum" type="button" aria-pressed="false" data-chain="ethereum" data-tip="Reads a 0x address on Ethereum only">Ξ Ethereum</button>
+        <button class="sc-chain sc-chain--solana" type="button" aria-pressed="false" data-chain="solana" data-tip="Reads a Solana token or pool address">◎ Solana</button>
+      </div>
+      <!-- every example names its chain: a chip with none was scanned through the chooser above, so with it left on Ethereum the $SEND chip looked for $SEND on Ethereum -->
+      <p class="sc-try">Try one: <button class="np-chip" type="button" data-scan="0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105" data-scan-chain="robinhood" data-tip="Scans $SEND on Robinhood Chain">$SEND</button> <button class="np-chip" type="button" data-scan="0x61339f11384dde4b2dc3a33e75b4dc23cc620f22" data-scan-chain="robinhood" data-tip="Scans $GWC on Robinhood Chain">$GWC</button></p>
+      <!-- the other chains' examples sit in a row of their own: beside $SEND and $GWC they read as picks, and they are only example reads -->
+      <p class="sc-try">Example reads on other chains: <button class="np-chip" type="button" data-scan="0x6982508145454ce325ddbe47a25d4ec3d2311933" data-scan-chain="ethereum" data-tip="Scans PEPE on Ethereum — a widely traded token used only as an example read, not a pick">PEPE · Ξ</button> <button class="np-chip" type="button" data-scan="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" data-scan-chain="solana" data-tip="Scans BONK on Solana — a widely traded token used only as an example read, not a pick">BONK · ◎</button></p>
+      <p class="sc-status" id="sc-status" role="status" aria-live="polite"></p>
+      <div class="sc-result" id="sc-result"></div>
+      <div class="sc-recent" id="sc-recent" hidden>
+        <span class="sc-recent-lead">Recent scans on this device:</span>
+        <span class="sc-recent-list" id="sc-recent-list"></span>
+      </div>
+      <div class="sc-recent sc-community" id="sc-community" hidden>
+        <span class="sc-recent-lead">🌐 Scanned by the community:</span>
+        <span class="sc-recent-list" id="sc-community-list"></span>
+      </div>
+      <details class="dex-more dex-scan-more"><summary data-tip="Shows what the scan reads, on which chains, and what is kept">How the scan works</summary>
+        <p class="sc-lead">Paste any token or pool address on Robinhood Chain, Ethereum or Solana and read its profile — market cap, liquidity, holders, the contract’s powers, LP lock, block-0 buyers (on Robinhood Chain) and honeypot flags — from public chain data plus third-party price and security feeds. The same detail the site shows for every coin; no sign-in needed. <span class="section-sub-note">🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there.</span></p>
+  <p class="sc-help" id="sc-help">Any token, or any pool, on Robinhood Chain, Ethereum or Solana — a pool address resolves to the token it prices, and on Ethereum and Solana the pools Dexscreener lists for it (up to 30) are listed. Or type a name to list the Robinhood Chain tokens called that — traded or not — with their market cap, volume and holders. Copy an address from the token’s own page or the explorer, never from a chat.</p>
+  <p class="sc-foot-note">Every scan re-reads the chain and is kept for everyone, so a coin someone already scanned pulls up with its latest read — and each new scan updates it. What is kept is the token, the time and the count; never who scanned it.</p>
+        <p class="np-runners-foot">🎉 Entertainment only · nothing here is a recommendation — most new tokens go to zero. DYOR.</p>
+      </details>
+    </section>
+    </div>
+
+    <section class="mkt-glance" id="mkt-glance" aria-labelledby="mkt-glance-h">
+      <h2 class="mkt-glance-h" id="mkt-glance-h">Market at a glance</h2>
+      <div class="mkt-glance-grid" id="mkt-glance-grid"></div>
+    </section>
+
+    <div class="dex-tabs" id="dex-tabs" role="tablist" aria-label="Send Dex views" data-scroll-cue>
+      <button class="dex-tab is-on" id="dex-tab-trending" type="button" role="tab" aria-selected="true" aria-controls="dex-v-markets" data-view="trending" data-tip="Lists the most-traded tokens, Robinhood Chain first, each opening in full beside the list">🔥 Trending</button>
+      <button class="dex-tab" id="dex-tab-chains" type="button" role="tab" aria-selected="false" aria-controls="dex-v-markets" tabindex="-1" data-view="chains" data-tip="Lists the chains, ranked by the figure you pick, each opening in full beside the list">🔗 Chains</button>
+      <button class="dex-tab" id="dex-tab-new" type="button" role="tab" aria-selected="false" aria-controls="dex-v-new" tabindex="-1" data-view="new" data-tip="The live radar of brand-new pools on Robinhood Chain, for members: best runners, a hot feed and the full list">🆕 New Pairs</button>
+      <button class="dex-tab" id="dex-tab-rwa" type="button" role="tab" aria-selected="false" aria-controls="dex-v-markets" tabindex="-1" data-view="rwa" data-tip="Lists the real-world-asset tokens on Robinhood Chain, with the evidence for each">🏛️ RWAs</button>
+      <button class="dex-tab" id="dex-tab-map" type="button" role="tab" aria-selected="false" aria-controls="dex-v-map" tabindex="-1" data-view="map" data-tip="Shows the whole crypto market as bubbles: the 100 largest coins, coloured by their 24 h change">🫧 Map</button>
+      <button class="dex-tab" id="dex-tab-watch" type="button" role="tab" aria-selected="false" aria-controls="dex-v-markets" tabindex="-1" data-view="watch" data-tip="Lists the tokens you saved with ☆, with their latest figures">⭐ Watchlist</button>
+      <button class="dex-tab" id="dex-tab-calls" type="button" role="tab" aria-selected="false" aria-controls="dex-v-markets" tabindex="-1" data-view="calls" data-tip="Lists the Robinhood Chain tokens members called most on this site">📣 Calls</button>
+    </div>
+
+    <div class="dex-view mkt-wrap" id="dex-v-markets" role="tabpanel" aria-labelledby="dex-tab-trending">
+    <form class="mkt-search" id="mkt-search" role="search" action="/dex" method="get" novalidate>
+      <label class="mkt-search-l" for="mkt-q">Find a chain or token in the lists</label>
+      <div class="mkt-search-row">
+        <input class="addr-input mkt-q" id="mkt-q" name="q" type="search" autocomplete="off" spellcheck="false" maxlength="80" placeholder="Chain, token name, symbol or address" aria-describedby="mkt-search-help">
+        <button class="btn btn-sm btn-primary mkt-go" id="mkt-go" type="submit" data-tip="Looks the words up in the chains and tokens this site keeps, then on Dexscreener, and lists what matches">🔎 Search</button>
+      </div>
+      <p class="mkt-help" id="mkt-search-help">Pick a chain or a token on the side, or search: it opens in the main view. Search matches names, symbols and addresses and recommends nothing.</p>
+      <div class="mkt-results" id="mkt-results" hidden></div>
+      <p class="sr-only" id="mkt-search-sr" aria-live="polite"></p>
+    </form>
+
+    <div class="mkt-layout">
+      <!-- the side column: the top lists (chains, tokens) and Robinhood Chain's real-world-asset tokens -->
+      <aside class="mkt-side" id="mkt-side" aria-label="Top chains, top tokens, RWAs, your watchlist and the most-called tokens">
+        <div class="sc-tabs mkt-tabs" role="tablist" aria-label="Top lists">
+          <button class="sc-tab is-on" id="mkt-tab-chains" type="button" role="tab" aria-selected="true" aria-controls="mkt-panel" data-tab="chains" data-tip="Lists the chains, ranked by the figure you pick">🔗 Top chains</button>
+          <button class="sc-tab" id="mkt-tab-tokens" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="tokens" data-tip="Lists the most-traded tokens of every chain this site reads, or of the one chain you pick from its list">🪙 Top tokens</button>
+          <button class="sc-tab" id="mkt-tab-rwa" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="rwa" data-tip="Lists the real-world-asset tokens on Robinhood Chain — tokenised shares, ETFs, bond and commodity funds — each counted only on evidence, with the tokens paired with them and the stablecoins apart">🏛️ RWAs</button>
+          <button class="sc-tab" id="mkt-tab-watch" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="watch" data-tip="Lists the tokens you saved to your watchlist with ☆, with their price and 24 h move — private to you">⭐ Watchlist</button>
+          <button class="sc-tab" id="mkt-tab-calls" type="button" role="tab" aria-selected="false" aria-controls="mkt-panel" tabindex="-1" data-tab="calls" data-tip="Lists the Robinhood Chain tokens members called most on this site, by how many members called each">📣 Calls</button>
+        </div>
+
+        <div class="mkt-panel" id="mkt-panel" role="tabpanel" aria-labelledby="mkt-tab-chains">
+          <!-- the chains list's controls -->
+          <div class="mkt-ctl" id="mkt-ctl-chains">
+            <div class="mkt-group" role="group" aria-labelledby="mkt-cs-l">
+              <p class="mkt-group-l" id="mkt-cs-l">Rank by</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-sort="tvl" data-tip="Ranks by DeFi TVL: what is deposited in the chain’s apps (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>TVL</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="volume" data-tip="Ranks by DEX trading volume over the time frame (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="liquidity" data-tip="Ranks by DEX liquidity: the TVL of the chain’s DEX protocols (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="mcap" data-tip="Ranks by the market cap of the chain’s own token; chains with none come last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Market cap</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="fees" data-tip="Ranks by the gas fees users paid the chain over the time frame (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Fees</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-cd-l">
+              <p class="mkt-group-l" id="mkt-cd-l">Order</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-dir="desc" data-tip="Puts the biggest figure at the top"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↓ Highest</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-dir="asc" data-tip="Puts the smallest figure at the top; a chain with no figure stays last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↑ Lowest</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-cw-l">
+              <p class="mkt-group-l" id="mkt-cw-l">Time frame</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-win="24h" data-tip="Uses the last full UTC day"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>24h</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-win="7d" data-tip="Adds up the last 7 full UTC days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>7d</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-win="30d" data-tip="Adds up the last 30 full UTC days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>30d</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-win="custom" aria-expanded="false" aria-controls="mkt-cc" data-tip="Opens two date boxes to pick your own whole UTC days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Custom…</button>
+              </div>
+              <div class="mkt-custom" id="mkt-cc" hidden>
+                <label class="mkt-date"><span>From</span><input type="date" id="mkt-cc-from" aria-describedby="mkt-cc-note"></label>
+                <label class="mkt-date"><span>To</span><input type="date" id="mkt-cc-to" aria-describedby="mkt-cc-note"></label>
+                <button class="btn btn-sm btn-ghost mkt-apply" id="mkt-cc-go" type="button" data-tip="Reads the chains again over the days you picked">Apply</button>
+                <p class="mkt-note" id="mkt-cc-note">Whole UTC days, both included. Volume and fees are added up over the days; TVL and stablecoins are the value on the last day.</p>
+                <p class="mkt-err" id="mkt-cc-err" role="alert" hidden></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- the tokens list's controls -->
+          <div class="mkt-ctl" id="mkt-ctl-tokens" hidden>
+            <!-- the chain filter: a button that names the chain chosen, and under it the list of every chain the server reads,
+                 each with its logo and its name (market.js draws both) -->
+            <div class="mkt-group" role="group" aria-labelledby="mkt-tf-l">
+              <p class="mkt-group-l" id="mkt-tf-l">Chain</p>
+              <div class="mkt-cpick" id="mkt-tchains">
+                <button class="np-chip mkt-cpick-b" id="mkt-tchain-b" type="button" aria-expanded="false" aria-controls="mkt-tchain-p" data-tip="Opens the list of chains this site reads: pick one to rank only its tokens, or every chain’s together"><span class="mkt-ava mkt-ava-cf mkt-ava-all" aria-hidden="true"></span><span class="sr-only">Chain: </span><span class="mkt-cpick-t">All chains</span><span class="mkt-caret" aria-hidden="true"></span></button>
+                <ul class="mkt-cpick-p" id="mkt-tchain-p" role="list" aria-labelledby="mkt-tf-l" hidden></ul>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-ts-l">
+              <p class="mkt-group-l" id="mkt-ts-l">Rank by</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-sort="volume" data-tip="Ranks by trading volume over the time frame, added up across the token’s pools"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="liquidity" data-tip="Ranks by liquidity: what the token’s listed pools hold, added up"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="mcap" data-tip="Ranks by market cap where the source gives one; tokens without one come last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Market cap</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="fdv" data-tip="Ranks by fully diluted value: total supply times price"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>FDV</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-sort="change" data-tip="Ranks by price change over the time frame"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Change</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-td-l">
+              <p class="mkt-group-l" id="mkt-td-l">Order</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-dir="desc" data-tip="Puts the biggest figure at the top"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↓ Highest</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-dir="asc" data-tip="Puts the smallest figure at the top; a token with no figure stays last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↑ Lowest</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-tw-l">
+              <p class="mkt-group-l" id="mkt-tw-l">Time frame</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="false" data-win="5m" data-tip="Uses the last five minutes of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>5m</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-win="1h" data-tip="Uses the last hour of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>1h</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-win="6h" data-tip="Uses the last six hours of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>6h</button>
+                <button class="np-chip" type="button" aria-pressed="true" data-win="24h" data-tip="Uses the last 24 hours of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>24h</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-win="custom" aria-expanded="false" aria-controls="mkt-tc" data-tip="Opens two date boxes to pick your own whole UTC days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Custom…</button>
+              </div>
+              <div class="mkt-custom" id="mkt-tc" hidden>
+                <label class="mkt-date"><span>From</span><input type="date" id="mkt-tc-from" aria-describedby="mkt-tc-note"></label>
+                <label class="mkt-date"><span>To</span><input type="date" id="mkt-tc-to" aria-describedby="mkt-tc-note"></label>
+                <button class="btn btn-sm btn-ghost mkt-apply" id="mkt-tc-go" type="button" data-tip="Reads the token list again over the days you picked">Apply</button>
+                <p class="mkt-note" id="mkt-tc-note">Whole UTC days, both included — served only where this site’s own pool readings cover them; the list says where they start.</p>
+                <p class="mkt-err" id="mkt-tc-err" role="alert" hidden></p>
+              </div>
+            </div>
+            <div class="mkt-group" id="mkt-wash-g">
+              <button class="np-chip mkt-wash" id="mkt-wash" type="button" aria-pressed="false" data-tip="Also lists tokens whose 24h volume is over 100 times what their pools hold — a sign of wash trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Include flagged volume</button>
+            </div>
+          </div>
+
+          <!-- the RWA list's controls: Robinhood Chain's real-world-asset tokens, decided on evidence by the server (lib/rwa.js) —
+               what is shown, how it is ranked, the order, the kind of asset and the issuer (market.js draws the issuers the answer names) -->
+          <div class="mkt-ctl" id="mkt-ctl-rwa" hidden>
+            <p class="mkt-note mkt-rwa-lede">Robinhood Chain’s real-world-asset tokens — shares, ETFs, bond and commodity funds — counted on evidence, never on a name. Not affiliated with, endorsed by, or sponsored by Robinhood Markets, Inc. Not advice, never a tip to buy.</p>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-rv-l">
+              <p class="mkt-group-l" id="mkt-rv-l">Show</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-rview="assets" data-tip="One row per underlying asset — Tesla, the S&amp;P 500, gold — with every issuer’s token of it added together"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Top RWAs</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rview="tokens" data-tip="One row per token, each with its issuer, how sure this site is that it is the real one, and its own figures"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>All RWA tokens</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rview="connected" data-tip="Lists tokens that trade in a pool against an RWA, such as memecoins paired with TSLA — none of them is an RWA, and none is counted"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Connected tokens</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rview="stables" data-tip="Lists the fiat-backed stablecoins on the chain, which are kept apart and never counted as RWAs here"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Stablecoins</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-rs-l" id="mkt-rs-g">
+              <p class="mkt-group-l" id="mkt-rs-l">Rank by</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-rsort="value" data-tip="Ranks by the supply read on the chain times the DEX price — not the company’s own market value"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Value on chain</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="tvl" data-tip="Ranks by what is deposited in DeFi apps on the chain, such as lending markets (DefiLlama, matched by symbol)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>TVL in DeFi</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="liquidity" data-tip="Ranks by the USD in the DEX pools holding the token (GeckoTerminal)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="mcap" data-tip="Ranks by GeckoTerminal’s market cap; for an issuer on several chains it is every chain’s"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Market cap</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="volume" data-tip="Ranks by DEX trading over the last 24 hours in the pools holding the token"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume 24h</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="premium" data-tip="Ranks by how far the DEX price sits above or below its reference — one token’s price, the share’s × its multiplier (Chainlink, else Robinhood’s quote)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Premium/discount</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-rsc-l" id="mkt-rsc-g" hidden>
+              <p class="mkt-group-l" id="mkt-rsc-l">Rank by</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-rsort="liquidity" data-tip="Ranks the pools pairing a token with an RWA by what the pool holds, both sides"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Pool reserve</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="volume" data-tip="Ranks the pools pairing a token with an RWA by their trading over the last 24 hours"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume 24h</button>
+              </div>
+            </div>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-rss-l" id="mkt-rss-g" hidden>
+              <p class="mkt-group-l" id="mkt-rss-l">Rank by</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-rsort="value" data-tip="Ranks the stablecoins by what circulates on Robinhood Chain (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Circulating</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-rsort="liquidity" data-tip="Ranks the stablecoins by the USD in the DEX pools holding them (GeckoTerminal)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
+              </div>
+            </div>
+            <!-- Order, Kind and Issuer: one pop-down, its summary naming what is chosen (Show and Rank by stay in sight) -->
+            <details class="mkt-filters" id="mkt-rf">
+              <summary class="mkt-filters-s"><span class="mkt-filters-l">Order and filters</span> <span class="mkt-filters-now" id="mkt-rf-now">highest first · every kind · every issuer</span></summary>
+              <div class="mkt-filters-b">
+                <div class="mkt-group" role="group" aria-labelledby="mkt-rd-l">
+                  <p class="mkt-group-l" id="mkt-rd-l">Order</p>
+                  <div class="mkt-chips">
+                    <button class="np-chip" type="button" aria-pressed="true" data-rdir="desc" data-tip="Puts the biggest figure at the top"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↓ Highest first</button>
+                    <button class="np-chip" type="button" aria-pressed="false" data-rdir="asc" data-tip="Puts the smallest figure at the top; a token with no figure stays last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↑ Lowest first</button>
+                  </div>
+                </div>
+                <div class="mkt-group" role="group" aria-labelledby="mkt-rk-l" id="mkt-rk-g">
+                  <p class="mkt-group-l" id="mkt-rk-l">Kind</p>
+                  <div class="mkt-chips">
+                    <button class="np-chip" type="button" aria-pressed="true" data-rkind="all" data-tip="Lists every kind of real-world asset together"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>All</button>
+                    <button class="np-chip" type="button" aria-pressed="false" data-rkind="stock" data-tip="Lists only tokens of company shares, depositary receipts included"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Stocks</button>
+                    <button class="np-chip" type="button" aria-pressed="false" data-rkind="etf" data-tip="Lists only tokens of index and sector funds traded on an exchange"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>ETFs</button>
+                    <button class="np-chip" type="button" aria-pressed="false" data-rkind="bond" data-tip="Lists only tokens of treasury, T-bill and bond funds"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Bonds &amp; T-bills</button>
+                    <button class="np-chip" type="button" aria-pressed="false" data-rkind="commodity" data-tip="Lists only tokens of gold, silver, oil, copper and miners’ funds"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Commodities</button>
+                    <button class="np-chip" type="button" aria-pressed="false" data-rkind="credit" data-tip="Lists only tokens of credit and other fund shares"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Credit &amp; funds</button>
+                  </div>
+                </div>
+                <div class="mkt-group" role="group" aria-labelledby="mkt-ri-l" id="mkt-ri-g">
+                  <p class="mkt-group-l" id="mkt-ri-l">Issuer</p>
+                  <div class="mkt-chips" id="mkt-ri-c">
+                    <button class="np-chip" type="button" aria-pressed="true" data-rissuer="all" data-tip="Lists the tokens of every issuer this site counts"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>All</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- your watchlist: the member's saved tokens (GET /api/watchlist), each opening its on-chain dashboard in the site's popup -->
+          <div class="mkt-ctl" id="mkt-ctl-watch" hidden>
+            <p class="mkt-note">The Robinhood Chain tokens you saved with ☆ — here, in a scan at the top or in any token’s popup — private to you. Press one for its on-chain dashboard.</p>
+          </div>
+
+          <!-- the most-called tokens on this site (GET /api/calls/top-tokens), by how many members called each — Robinhood Chain only -->
+          <div class="mkt-ctl" id="mkt-ctl-calls" hidden>
+            <p class="mkt-note">Send Calls are members’ public picks on Robinhood Chain tokens. Not advice, never a tip to buy.</p>
+            <div class="mkt-group" role="group" aria-labelledby="mkt-kw-l">
+              <p class="mkt-group-l" id="mkt-kw-l">Time frame</p>
+              <div class="mkt-chips">
+                <button class="np-chip" type="button" aria-pressed="true" data-cwin="24h" data-tip="Counts the calls made in the last 24 hours"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>24h</button>
+                <button class="np-chip" type="button" aria-pressed="false" data-cwin="7d" data-tip="Counts the calls made in the last 7 days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>7 days</button>
+              </div>
+            </div>
+          </div>
+
+          <p class="mkt-cap" id="mkt-cap" aria-live="polite"></p>
+          <ol class="mkt-list" id="mkt-list" aria-labelledby="mkt-tab-chains"></ol>
+          <div class="mkt-more" id="mkt-more"></div>
+          <div class="mkt-foot" id="mkt-foot"></div>
+        </div>
+      </aside>
+
+      <!-- the main view: one chain or one token, in full (an RWA's token with its RWA facts) -->
+      <section class="mkt-view" id="mkt-view" tabindex="-1" aria-label="Main view">
+        <p class="tm-loading"><span class="np-live-dot" aria-hidden="true"></span> Reading Robinhood Chain…</p>
+      </section>
+    </div>
+
+    <p class="sr-only" id="mkt-sr" aria-live="polite"></p>
+    </div>
+
+    <div class="dex-view mkt-wrap" id="dex-v-map" role="tabpanel" aria-labelledby="dex-tab-map" hidden>
+    <section class="mkt-map" id="mkt-map" aria-labelledby="mkt-map-h">
+      <div class="mkt-map-head">
+        <h2 class="mkt-map-h" id="mkt-map-h">🫧 The whole crypto market, last 24 h</h2>
+        <button class="btn btn-sm btn-ghost mkt-map-tog" id="mkt-map-tog" type="button" aria-expanded="true" aria-controls="mkt-map-body" data-tip="Folds the bubble map away so the chains and tokens come first; this browser remembers your choice">Hide the map</button>
+      </div>
+      <div class="mkt-map-body" id="mkt-map-body">
+        <p class="mkt-map-lede">The 100 largest coins on every chain, by market cap: one bubble each, bigger for a bigger market cap on a compressed scale but never smaller than its ticker needs — so below the three largest, a coin with a long ticker can be drawn bigger than larger coins, most of all on a phone — and coloured by its price move over the last 24 hours, brighter for a bigger move. Point at a bubble for its figures; press it for its on-chain data — its token’s dashboard where it has a contract the Scanner reads, else a card saying where it lives on-chain (or that it is not known yet). The list under the map has every coin.</p>
+        <div class="mkt-map-ctl">
+          <div class="mkt-group" role="group" aria-labelledby="mkt-map-n-l">
+            <p class="mkt-group-l" id="mkt-map-n-l">Coins</p>
+            <div class="mkt-chips">
+              <button class="np-chip" type="button" aria-pressed="false" data-map-top="50" data-tip="Draws only the 50 largest coins, so each bubble gets more room"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Top 50</button>
+              <button class="np-chip" type="button" aria-pressed="true" data-map-top="100" data-tip="Draws every one of the 100 largest coins"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Top 100</button>
+            </div>
+          </div>
+          <div class="mkt-group" role="group" aria-labelledby="mkt-map-s-l">
+            <p class="mkt-group-l" id="mkt-map-s-l">Stablecoins</p>
+            <div class="mkt-chips">
+              <button class="np-chip" id="mkt-map-stables" type="button" aria-pressed="false" data-tip="Leaves out the coins CoinGecko files as stablecoins, so the coins that move get the room"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Hide stablecoins</button>
+            </div>
+          </div>
+        </div>
+        <p class="mkt-map-cap" id="mkt-map-cap" aria-live="polite"></p>
+        <div class="mkt-map-stage">
+          <div class="mkt-map-key">
+            <p class="mkt-group-l" id="mkt-map-key-l">24 h change</p>
+            <ul class="mkt-map-legend" id="mkt-map-legend" aria-labelledby="mkt-map-key-l"></ul>
+          </div>
+          <div class="mkt-map-fig" id="mkt-map-fig"><p class="tm-loading mkt-loading"><span class="np-live-dot" aria-hidden="true"></span> Reading the whole market…</p></div>
+        </div>
+        <div class="mkt-map-card" id="mkt-map-card" hidden></div>
+        <details class="mkt-tbl mkt-map-list" id="mkt-map-list"><summary>Show as a list</summary><div class="mkt-map-table" id="mkt-map-table"></div></details>
+        <div class="mkt-foot mkt-map-foot" id="mkt-map-foot"></div>
+      </div>
+    </section>
+    </div>
+
+    <div class="dex-view np-wrap" id="dex-v-new" role="tabpanel" aria-labelledby="dex-tab-new" hidden>
+    <section class="sc-panel" id="sc-new" role="tabpanel" aria-labelledby="sc-tab-new" hidden>
+      <div class="sc-locked" id="sc-locked" hidden>
+        <p class="sc-locked-h">🔒 The New Pairs radar is for members</p>
+        <p class="sc-locked-p">A live feed of every new pool on the chain’s main factory, scored and flagged as it lands. Reading the site is free for everyone; the radar takes a free account, which needs no invite code.</p>
+        <div class="inv-actions">
+          <button class="btn btn-primary btn-sm" id="sc-signin" type="button" data-tip="Opens sign-in, where you can make a free account with a wallet or an email">Sign in or create an account</button>
+        </div>
+      </div>
+      <div id="sc-radar" hidden>
+  <!-- The radar reads ONE UniswapV2-style factory. "Every new token on the chain" was a claim the code
+       cannot support: launches on other venues (pools.trade among them) never appear here at all, and a
+       scanner that says it sees everything makes an absence look like a verdict. -->
+  <p class="section-sub" style="margin-bottom:0.5rem;">New pools on Robinhood Chain’s main Uniswap-V2 factory — read straight from the chain, with honest flags on the ones to avoid. <span class="section-sub-note">Not every venue: launches on other DEXes won’t show up here, so a token missing from this list hasn’t been judged — it just hasn’t been seen.</span></p>
+  <p class="np-hero-warn">⚠️ Fresh tokens are dangerous by default. Most go to zero. We flag the obvious traps — but never do we tell you to buy. <b>Do your own research.</b></p>
+
+    <div class="np-chainbar" id="np-chainbar" role="tablist" aria-label="Blockchain"></div>
+    <p class="np-chain-note" id="np-chain-note" role="status" aria-live="polite" hidden></p>
+
+    <div class="np-viewswitch" role="tablist" aria-label="View mode">
+      <!-- Each tab names the panel it drives (aria-controls ↔ role="tabpanel" below); the switch replaces most
+           of the page, and without the pairing a reader had no "jump to panel" target after it. -->
+      <button class="np-vs-btn" id="np-vs-runners" type="button" role="tab" aria-selected="true"  aria-controls="np-runners" data-mode="runners" data-tip="Switches to the biggest gainers over a time window"><span class="np-vs-ico" aria-hidden="true">📈</span><span class="np-vs-txt">Best Runners</span></button>
+      <button class="np-vs-btn" id="np-vs-feed" type="button" role="tab" aria-selected="false" aria-controls="np-feed" data-mode="feed" data-tip="Switches to a swipeable card feed of tokens clearing your bar"><span class="np-vs-ico" aria-hidden="true">🎬</span><span class="np-vs-txt">Hot&nbsp;Feed</span></button>
+      <button class="np-vs-btn" id="np-vs-list" type="button" role="tab" aria-selected="false" aria-controls="np-list-panel" data-mode="list" data-tip="Switches to the scrollable, filterable list of new pairs"><span class="np-vs-ico" aria-hidden="true">📋</span><span class="np-vs-txt">DEX&nbsp;List</span></button>
+    </div>
+
+    <section class="np-controls" aria-label="Filter and sort new pairs">
+      <div class="np-search">
+        <span aria-hidden="true">🔎</span>
+        <input id="np-q" type="search" class="np-search-input" autocomplete="off" placeholder="Name, symbol or 0x address" aria-label="Search pairs">
+        <button id="np-q-clear" class="np-search-clear" type="button" aria-label="Clear search" title="Clear search" data-tip="Empties the search box and brings back every pair" hidden>✕</button>
+      </div>
+      <div class="np-safety" role="radiogroup" aria-label="Safety filter">
+        <button class="np-seg is-on" type="button" role="radio" aria-checked="true" data-safety="safer" data-tip="Hides anything flagged risky or scoring below our safer bar">🛡️ Safer</button>
+        <button class="np-seg" type="button" role="radio" aria-checked="false" data-safety="all" data-tip="Widens the list, still holding back high-risk and thin-liquidity pairs">🌐 All</button>
+        <button class="np-seg" type="button" role="radio" aria-checked="false" data-safety="risky" data-tip="Shows only the pairs the other two views hide">☠️ Risky</button>
+      </div>
+      <label class="np-sort-wrap"><span class="sr-only">Sort by</span>
+        <select id="np-sort" class="np-sort">
+          <option value="new">🆕 Newest</option>
+          <option value="old">🕐 Oldest first</option>
+          <option value="health">🛡️ Safest first</option>
+          <option value="liq">💧 Most liquidity</option>
+          <option value="vol">📊 Most volume 24h</option>
+          <option value="move">🚀 Biggest movers 1h</option>
+          <option value="holders">👥 Most holders</option>
+          <option value="active">🔥 Most active</option>
+        </select>
+      </label>
+      <div class="np-density" role="group" aria-label="Row density">
+        <button type="button" class="np-den is-on" data-density="comfortable" aria-pressed="true" data-tip="Gives each row more breathing room in the list">☰ Comfort</button>
+        <button type="button" class="np-den" data-density="compact" aria-pressed="false" data-tip="Tightens the rows so more fit on screen">≡ Compact</button>
+      </div>
+      <button class="np-more" type="button" id="np-more" aria-expanded="false" aria-controls="np-filters" data-tip="Opens the scanner settings pop-down; the badge counts active filters">⚙️ Filters <span class="np-count-badge" id="np-fcount" hidden>0</span></button>
+      <button class="np-refresh" type="button" id="np-refresh" aria-label="Refresh now" data-tip="Fetches a fresh scan now instead of waiting for the poll">↻</button>
+    </section>
+
+    <!-- Five complete search shapes. Not grades and not recommendations: each one is a saved set of
+         settings, and pressing it REPLACES every setting rather than merging, so nothing left over from a
+         previous shape can quietly narrow the board. The settings panel opens and visibly moves to match,
+         which is the point — the strategy is a starting position to fine-tune from, not a black box. -->
+    <div class="np-strats" id="np-strategies" role="group" aria-label="Scanner strategies">
+      <span class="np-strats-lead">Start from a strategy:</span>
+      <button class="np-strat" type="button" data-strat="first30"  aria-pressed="false" data-tip="Replaces every setting to search the newest pools with early buys">🌱 First 30 Minutes</button>
+      <button class="np-strat" type="button" data-strat="liqfirst" aria-pressed="false" data-tip="Replaces every setting to search for deeper pools that actually trade">💧 Liquidity First</button>
+      <button class="np-strat" type="button" data-strat="crowd"    aria-pressed="false" data-tip="Replaces every setting to search for supply spread across many holders">👥 Crowd Forming</button>
+      <button class="np-strat" type="button" data-strat="momentum" aria-pressed="false" data-tip="Replaces every setting to search for buying and volume this hour">🚀 Moving Right Now</button>
+      <button class="np-strat" type="button" data-strat="smallcap" aria-pressed="false" data-tip="Replaces every setting to search for small caps with real pools">💎 Small Cap, Real Pool</button>
+      <button class="np-strat" type="button" data-strat="cooled"   aria-pressed="false" data-tip="Replaces every setting to search for pairs falling with liquidity intact">📉 Cooled Off</button>
+      <button class="np-strat" type="button" data-strat="strict"   aria-pressed="false" data-tip="Replaces every setting to search only where every check ran clean">🛡️ Strictest Checks</button>
+    </div>
+    <p class="np-strat-note" id="np-strat-note" hidden></p>
+
+    <div class="np-chips" id="np-presets" role="group" aria-label="Quick filters" data-scroll-cue>
+      <button class="np-chip" type="button" data-preset="safest"   aria-pressed="false" data-tip="Toggles a stricter score, liquidity and verification filter">🛡️ Safest</button>
+      <button class="np-chip" type="button" data-preset="verified" aria-pressed="false" data-tip="Toggles hiding tokens whose contract source is not published">✓ Verified</button>
+      <button class="np-chip" type="button" data-preset="liq"      aria-pressed="false" data-tip="Toggles a floor on pool size, hiding the thinnest pairs">💧 Real liquidity</button>
+      <button class="np-chip" type="button" data-preset="community" aria-pressed="false" data-tip="Toggles a holder-count floor and a cap on the top wallet">👥 Community</button>
+      <button class="np-chip" type="button" data-preset="fresh"    aria-pressed="false" data-tip="Toggles limiting the list to pools opened minutes ago">🕐 Brand new</button>
+      <button class="np-chip" type="button" data-preset="trading"  aria-pressed="false" data-tip="Toggles requiring recent volume and hides the no-volume pairs">📊 Actually trading</button>
+      <button class="np-chip" type="button" data-preset="nowhale"  aria-pressed="false" data-tip="Toggles hiding pairs flagged for concentrated supply">🐋 Hide whales</button>
+      <button class="np-chip" type="button" data-preset="nohoney"  aria-pressed="false" data-tip="Toggles hiding pairs our checks flag as maybe unsellable">🍯 Hide honeypots</button>
+    </div>
+
+    <!-- A pop-down anchored under the controls row, not a block that shoves the list down the page.
+         Closing it is a first-class action: the ✕ here, Escape, a tap outside, or the Filters button
+         again — four ways, because a panel this tall is easy to get stuck behind. -->
+    <div class="np-sheet-backdrop" id="np-sheet-backdrop" hidden></div>
+    <div class="np-filters" id="np-filters" role="dialog" aria-modal="false" aria-labelledby="np-fhead-title" hidden>
+      <div class="np-fhead">
+        <h2 class="np-fhead-title" id="np-fhead-title">⚙️ Scanner settings</h2>
+        <p class="np-fhead-sub" id="np-fhead-sub">Everything here narrows the DEX List <b>and</b> the Hot Feed.</p>
+        <div class="np-fhead-acts">
+          <button class="btn btn-sm btn-ghost" type="button" id="np-savenow-top" data-tip="Opens a name box to store these settings as a view">💾 Save view</button>
+          <button class="btn btn-sm btn-ghost" type="button" id="np-reset-top" data-tip="Puts every setting back to default and clears the search">↺ Reset</button>
+        </div>
+        <button class="np-fclose" type="button" id="np-fclose" aria-label="Close scanner settings" data-tip="Closes the settings panel, keeping the filters you set">✕</button>
+      </div>
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">Quote &amp; code</legend>
+        <label class="np-f"><input type="checkbox" id="f-weth" checked> Ξ WETH</label>
+        <label class="np-f"><input type="checkbox" id="f-usdg" checked> 💵 USDG</label>
+        <label class="np-f"><input type="checkbox" id="f-other" checked> ❔ Other</label>
+        <label class="np-f"><input type="checkbox" id="f-verified"> 📄 Verified only</label>
+        <label class="np-f"><input type="checkbox" id="f-indexed"> 📈 Indexed only</label>
+      </fieldset>
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">Age &amp; size</legend>
+        <label class="np-f-range">Max age <input type="range" id="f-maxage" min="5" max="1440" step="5" value="1440"><output id="f-maxage-out">All-time</output></label>
+        <label class="np-f-range">Min age <input type="range" id="f-minage" min="0" max="720" step="5" value="0"><output id="f-minage-out">any</output></label>
+        <label class="np-f-range">Min liquidity <input type="range" id="f-minliq" min="0" max="250000" step="1000" value="0"><output id="f-minliq-out">$0</output></label>
+        <label class="np-f-range">Min vol 24h <input type="range" id="f-minvol" min="0" max="500000" step="500" value="0"><output id="f-minvol-out">$0</output></label>
+        <label class="np-f-range">Min health <input type="range" id="f-minhealth" min="0" max="100" step="5" value="0"><output id="f-minhealth-out">0</output></label>
+      </fieldset>
+      <!-- Market cap uses marketCap where the feed gives one and FDV where it does not; the card labels
+           which, because dividing one by the other would be two different questions with one answer. -->
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">Market cap</legend>
+        <label class="np-f-range">Min cap <input type="range" id="f-mcapmin" min="0" max="100000000" step="5000" value="0"><output id="f-mcapmin-out">$0</output></label>
+        <label class="np-f-range">Max cap <input type="range" id="f-mcapmax" min="0" max="100000000" step="5000" value="100000000"><output id="f-mcapmax-out">any</output></label>
+      </fieldset>
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">Holders &amp; concentration</legend>
+        <label class="np-f-range">Min holders <input type="range" id="f-minholders" min="0" max="500" step="10" value="0"><output id="f-minholders-out">0</output></label>
+        <label class="np-f-range">Max top wallet <input type="range" id="f-maxtop" min="5" max="100" step="5" value="100"><output id="f-maxtop-out">any</output></label>
+        <label class="np-f-range">Max top 10 <input type="range" id="f-maxtop10" min="5" max="100" step="5" value="100"><output id="f-maxtop10-out">any</output></label>
+      </fieldset>
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">The launch</legend>
+        <label class="np-f-range">Max block-0 share <input type="range" id="f-maxsniped" min="0" max="100" step="1" value="100"><output id="f-maxsniped-out">any</output></label>
+        <label class="np-f"><input type="checkbox" id="f-sniperok"> 🎯 Block-0 must be clean</label>
+      </fieldset>
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">Activity</legend>
+        <label class="np-f">Price 1h
+          <select id="f-price1h"><option value="any">Any</option><option value="up">Up only</option><option value="down">Down only</option><option value="m20">∣move∣ ≥ 20%</option><option value="m50">≥ 50%</option></select></label>
+        <label class="np-f">Flow
+          <select id="f-flow"><option value="any">Any</option><option value="buys">More buys</option><option value="sells">More sells</option><option value="bal">Balanced</option></select></label>
+        <label class="np-f">Flow window
+          <select id="f-flowwin"><option value="h24">24 hours</option><option value="h1">1 hour</option></select></label>
+        <label class="np-f-range">Min vol 1h <input type="range" id="f-minvolh1" min="0" max="100000" step="500" value="0"><output id="f-minvolh1-out">$0</output></label>
+        <label class="np-f-range">Min buys 1h <input type="range" id="f-minbuysh1" min="0" max="200" step="1" value="0"><output id="f-minbuysh1-out">any</output></label>
+        <label class="np-f-range">Volume ÷ liquidity <input type="range" id="f-volliq" min="0" max="20" step="0.1" value="0"><output id="f-volliq-out">any</output></label>
+      </fieldset>
+      <!-- The honest counterweight to every filter that lets an unreadable signal through. Tick one and a
+           token the site could NOT check is excluded, instead of quietly counting as fine. -->
+      <fieldset class="np-fgroup"><legend class="np-fgroup-h">Must actually have been checked</legend>
+        <label class="np-f"><input type="checkbox" data-req="liquidity"> 💧 Liquidity</label>
+        <label class="np-f"><input type="checkbox" data-req="holders"> 👥 Holder count</label>
+        <label class="np-f"><input type="checkbox" data-req="concentration"> 🐋 Concentration</label>
+        <label class="np-f"><input type="checkbox" data-req="verified"> 📄 Verification</label>
+        <label class="np-f"><input type="checkbox" data-req="snipers"> 🎯 Block-0 scan</label>
+        <label class="np-f"><input type="checkbox" data-req="indexed"> 📈 Indexed</label>
+      </fieldset>
+      <fieldset class="np-fgroup np-fgroup--hide"><legend class="np-fgroup-h">Hide risk flags</legend>
+        <label class="np-f"><input type="checkbox" data-hide="honeypotSuspect"> 🍯 Honeypots</label>
+        <label class="np-f"><input type="checkbox" data-hide="dumping"> 📉 Dumping</label>
+        <label class="np-f"><input type="checkbox" data-hide="serialDeployer"> 🔁 Serial deployers</label>
+        <label class="np-f"><input type="checkbox" data-hide="lowLiquidity"> 💧 Thin liquidity</label>
+        <label class="np-f"><input type="checkbox" data-hide="concentrated"> 🐋 Whale-heavy</label>
+        <label class="np-f"><input type="checkbox" data-hide="unverified"> 📄 Unverified</label>
+        <label class="np-f"><input type="checkbox" data-hide="lowHolders"> 👥 Few holders</label>
+        <label class="np-f"><input type="checkbox" data-hide="sellPressure"> 🔻 Heavy selling</label>
+        <label class="np-f"><input type="checkbox" data-hide="deadVolume"> 💤 No volume</label>
+        <label class="np-f"><input type="checkbox" data-hide="sniperDump"> 🎯 Block-0 sold out</label>
+        <label class="np-f"><input type="checkbox" data-hide="sniperHeavy"> 🎯 Block-0 took a lot</label>
+      </fieldset>
+      <div class="np-savedviews" id="np-saved" aria-label="Saved views"></div>
+      <div class="np-filters-foot">
+        <button class="btn btn-sm btn-ghost" type="button" id="np-savenow" data-tip="Stores the current filters under a name you type">💾 Save current view</button>
+        <button class="btn btn-sm btn-ghost" type="button" id="np-reset" data-tip="Clears every filter and the search box back to defaults">↺ Reset filters</button>
+      </div>
+    </div>
+
+    <p class="np-status" id="np-status"><span class="np-live-dot" aria-hidden="true"></span> Scanning the chain…</p>
+    <button class="np-newbar" id="np-newbar" type="button" data-tip="Rebuilds the list with the changes held back while you read" hidden></button>
+
+    <!-- The tabpanel wraps the <ul> rather than being it: role="tabpanel" on the list itself would strip its
+         list semantics. newpairs.js toggles `hidden` here in step with the view mode. -->
+    <div id="np-list-panel" role="tabpanel" aria-labelledby="np-vs-list" hidden>
+      <ul class="np-list" id="np-list" aria-label="New token pairs"></ul>
+    </div>
+    <div class="sr-only" id="np-sr" aria-live="polite"></div>
+
+    <!-- Named by its tab, so the reader hears "Hot Feed, tab panel"; the bar it follows is spoken by the intro slide. -->
+    <section class="np-feed" id="np-feed" hidden tabindex="0" role="tabpanel" aria-labelledby="np-vs-feed">
+      <div class="np-feed-chrome">
+        <span class="np-feed-live" id="np-feed-live"><span class="np-live-dot"></span> live</span>
+        <button class="np-feed-fresh" id="np-feed-fresh" type="button" data-tip="Jumps down to the newest card in the feed" hidden></button>
+      </div>
+      <span class="np-feed-dyor" aria-hidden="true">🎉 Entertainment only · DYOR</span>
+      <div class="np-feed-nav">
+        <button class="np-rail-btn" id="np-feed-up"   type="button" aria-label="Previous token" data-tip="Flips back to the previous token card">▲</button>
+        <button class="np-rail-btn" id="np-feed-down" type="button" aria-label="Next token" data-tip="Flips forward to the next token card">▼</button>
+      </div>
+      <div class="np-feed-hint" id="np-feed-hint">Swipe up ▲ for the next</div>
+      <div class="np-feed-track" id="np-feed-track"></div>
+      <div class="sr-only" id="np-feed-sr" aria-live="polite"></div>
+    </section>
+
+    <section class="np-runners" id="np-runners" hidden role="tabpanel" aria-labelledby="np-vs-runners">
+      <div class="np-runners-bar">
+        <div class="np-runwin" role="radiogroup" aria-label="Time window">
+          <button class="np-seg is-on" type="button" role="radio" aria-checked="true"  data-win="24h" data-tip="Ranks the biggest gainers over the past day">24h</button>
+          <button class="np-seg" type="button" role="radio" aria-checked="false" data-win="week" data-tip="Ranks the biggest gainers over the past week">1W</button>
+          <button class="np-seg" type="button" role="radio" aria-checked="false" data-win="month" data-tip="Ranks the biggest gainers over the past month">1M</button>
+          <button class="np-seg" type="button" role="radio" aria-checked="false" data-win="year" data-tip="Ranks the biggest gainers over the past year">1Y</button>
+          <button class="np-seg" type="button" role="radio" aria-checked="false" data-win="all" data-tip="Ranks the biggest gainers with no time limit">All</button>
+        </div>
+      </div>
+      <p class="np-runners-note">📈 Biggest gains in the window — a past run says nothing about the next one. 🔎 is how far it has run <b>since our scanner first priced it</b> — the same maths as a Send Call (+100% = 1x). Tap any token to see its risk scan before you even think about buying.</p>
+      <p class="np-runners-status" id="np-runners-status" role="status" aria-live="polite">Loading best runners…</p>
+      <ol class="np-runners-list" id="np-runners-list" aria-label="Top gaining tokens"></ol>
+      <p class="np-runners-foot">🎉 Entertainment only · a big run is not a recommendation — most tokens round-trip to zero. DYOR.</p>
+    </section>
+
+    <!-- HIDDEN — the Telegram scanner offer. Rendered by newpairs.js from /api/telegram/info, but only
+         when TG_UI is true there; it is false, so this section never unhides and nothing here is reachable.
+         Left in place so turning the feature back on is one constant, not a rebuild. -->
+    <section class="np-tg" id="np-tg" aria-labelledby="np-tg-h" hidden>
+      <h2 class="np-tg-h" id="np-tg-h">📡 Take the scanner to Telegram</h2>
+      <p class="np-tg-sub" id="np-tg-sub"></p>
+      <div class="np-tg-actions" id="np-tg-actions"></div>
+      <p class="np-tg-fine">It runs the same scan as this page — same checks, same verdict rule, and the same habit of telling you what it <b>couldn't</b> read instead of counting it as a pass. Entertainment only, never a signal to buy.</p>
+    </section>
+      </div><!-- /sc-radar -->
+    </section><!-- /sc-new -->
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="disclaimer">🎉 Entertainment Purposes Only 🎉</div>
+  <p class="fine">
+    Market figures come from DefiLlama, L2BEAT, growthepie (CC BY 4.0), CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood’s Stock Token API, Chainlink’s feed directory and Robinhood Chain’s public node, read by this site’s server — your browser contacts none of them. Scans and flags are automatic heuristics from public on-chain data, not an endorsement of any token; most new tokens go to zero. Data is best-effort from public sources — not a guarantee, not an audit, not advice. Not affiliated with Robinhood Markets, Inc.<br>
+    Powered by <a href="https://GenerationalWealthCoin.com" target="_blank" rel="noopener">Generational Wealth Coin $GWC</a> · <a class="foot-social" href="https://t.me/generationalwealthcoin" target="_blank" rel="noopener nofollow">Telegram 💬</a> · <a class="foot-social" href="https://x.com/sendrh_" target="_blank" rel="me noopener">X 🐦</a> 💸
+  </p>
+  <div class="nav-foot">
+    <a href="/about">About</a>
+    <a href="/arcade">Arcade</a>
+    <a href="/communities">Communities</a>
+    <a href="/developers">Developers</a>
+    <a href="/">Home</a>
+    <a href="/guide">How to Buy</a>
+    <a href="/profile">My Profile</a>
+    <a href="/dex" aria-current="page">Send Dex</a>
+    <a href="/wall">Send Wall</a>
+    <a href="/support">Support</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/tracker">Wallet Tracker</a>
+    <a href="/swap">Swap</a>
+    <a href="/tokens">Tokens</a>
+    <a href="/watchlist">Watchlist</a>
+    <a href="/whitepaper">White Paper</a>
+  </div>
+</footer>
+
+<script src="prefs.js"></script>
+<script src="app.js"></script>
+<script src="sfx.js"></script>
+<script src="eggs.js"></script>
+<script src="matrix.js"></script>
+<script src="tips.js"></script>
+<script src="livex.js"></script>
+<script src="tokentext.js"></script>
+<script src="nav.js"></script>
+<script src="movers-strip.js"></script>
+<script src="wallet.js"></script>
+<script src="auth.js"></script>
+<script src="moderation.js"></script>
+<script src="search.js"></script>
+<script src="player.js"></script>
+<script src="notifications.js"></script>
+<script src="watch.js"></script>
+<script src="chart.js"></script>
+<script src="newpairs.js"></script>
+<script src="tokenmodal.js"></script>
+<script src="swapkit.js"></script>
+<script src="market.js"></script>
+<script src="scanner.js"></script>
+<script src="dex.js"></script>
+<script src="block0.js"></script>
+<script src="bundlers.js"></script>
+<script src="voicememo.js"></script>
+<script src="compose.js"></script>
+<script src="sendy.js"></script>
+<script src="onboard.js"></script>
+</body>
+</html>

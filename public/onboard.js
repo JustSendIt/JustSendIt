@@ -63,14 +63,14 @@
       body: 'Share wins, memes and cope, with a picture if you like. Everyone on the site can see it.' },
     { id: 'feed', page: '/wall', chapter: 'The Send Wall', sel: ['#tab-following', '#tab-all', '#feed-panel'], act: 'giggle', title: 'React, reply, follow 🔥',
       body: 'React to posts, reply, and follow the people you like. The Following tab shows just them.' },
-    { id: 'scan', page: '/newpairs', chapter: 'The Scanner', sel: ['#sc-form'], act: 'peek', title: 'Scan any token 🔎',
+    { id: 'scan', page: '/dex', chapter: 'Send Dex', sel: ['#sc-form'], act: 'peek', title: 'Scan any token 🔎',
       body: 'Paste a token or pool address — Robinhood Chain, Ethereum or Solana — or type a name. You get its full on-chain read: risk, holders, liquidity, the contract.' },
-    { id: 'call', page: '/newpairs', chapter: 'The Scanner', sel: ['#sc-form'], act: 'point', title: 'Make a Send Call 📣',
+    { id: 'call', page: '/dex', chapter: 'Send Dex', sel: ['#sc-form'], act: 'point', title: 'Make a Send Call 📣',
       body: 'From a scan of a Robinhood Chain token you can post a Send Call: a public scorecard of your pick that earns Send Power as it moves. Tap ☆ to keep a token on your Watchlist.' },
-    { id: 'swap', page: '/newpairs', chapter: 'The Scanner', sel: ['#sc-form'], act: 'vee', title: 'Swap in your own wallet 💱',
+    { id: 'swap', page: '/dex', chapter: 'Send Dex', sel: ['#sc-form'], act: 'vee', title: 'Swap in your own wallet 💱',
       body: 'Each token’s detail has a Swap button that builds the trade for your wallet to check and sign. We never hold your funds — and never tell you to buy.' },
-    { id: 'radar', page: '/newpairs', chapter: 'The Scanner', sel: ['#sc-tab-new'], act: 'point', title: 'The New Pairs radar 📡',
-      body: 'Brand-new tokens on Robinhood Chain, found and scored for risk as they launch — a members’ tab.' },
+    { id: 'radar', page: '/dex', chapter: 'Send Dex', sel: ['#dex-tab-new'], act: 'point', title: 'The New Pairs radar 📡',
+      body: 'Brand-new tokens on Robinhood Chain, found and scored for risk as they launch — a members’ view, beside Trending, RWAs and the rest of the market.' },
     { id: 'comms', page: '/communities', chapter: 'Communities', sel: ['#comm-officials-h', '#comm-start', '#comm-officials'], act: 'hug', title: 'Token communities 👥',
       body: 'Any Robinhood Chain token with a priced pool of $500 or more can have one. It goes live at 10 verified holders; members get a holders-only wall, proposals and, while they’re in a live one, a flat 10× Send Power boost.' },
     { id: 'squads', page: '/communities', chapter: 'Communities', sel: ['[data-cstatus="squads"]', '#sq-h'], act: 'wink', title: 'Send Squads 🛡️',
@@ -98,7 +98,7 @@
   const pageOf = (s) => val(s.page);
   const onPage = (s) => { const p = pageOf(s); return p === '*' || p === here() || (p === '/' && here() === '/index'); };
   const chapters = [...new Set(STEPS.map((s) => s.chapter))];
-  const PAGE_NAMES = { '/': 'the home page', '/wall': 'the Send Wall', '/newpairs': 'the Scanner', '/communities': 'Communities', '/tracker': 'the wallet tracker', '/arcade': 'the Arcade', '/profile': 'your profile' };
+  const PAGE_NAMES = { '/': 'the home page', '/wall': 'the Send Wall', '/dex': 'Send Dex', '/communities': 'Communities', '/tracker': 'the wallet tracker', '/arcade': 'the Arcade', '/profile': 'your profile' };
   const pageName = (p) => PAGE_NAMES[p] || (/^\/u\//.test(p) ? 'your wall' : 'the next page');
 
   /* ---------- the server's record ---------- */

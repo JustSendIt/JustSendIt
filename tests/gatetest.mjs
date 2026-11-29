@@ -44,7 +44,7 @@ try {
      The gate used to redirect every signed-out visitor — and every crawler — to gate.html, which closed
      the landing page and made every canonical, sitemap entry and og: tag unreachable. Reading is now
      open to everyone; the invite is enforced at the three doors that create an account. */
-  for (const open of ['/', '/about', '/wall', '/newpairs', '/arcade', '/tracker', '/terms', '/robots.txt', '/sitemap.xml', '/healthz']) {
+  for (const open of ['/', '/about', '/wall', '/dex', '/arcade', '/tracker', '/terms', '/robots.txt', '/sitemap.xml', '/healthz']) {
     const r = await fetch(BASE + open, { redirect: 'manual' });
     check('open to anyone: ' + open, r.status === 200, r.status + (r.headers.get('location') ? ' -> ' + r.headers.get('location') : ''));
   }

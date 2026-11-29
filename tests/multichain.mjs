@@ -43,7 +43,7 @@ const PEPE_V3 = '0x11950d141ecb863f01007add7d1a342041227b58';   // a real PEPE p
 
 /* ═══ 1. the shape of it ═══ */
 {
-  const NP = PUB('newpairs.js'), CH = PUB('chart.js'), SC = PUB('scanner.js'), HTML = PUB('newpairs.html'), CSS = PUB('styles.css'), PRIV = PUB('privacy.html'), README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'), ENV = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
+  const NP = PUB('newpairs.js'), CH = PUB('chart.js'), SC = PUB('scanner.js'), HTML = PUB('dex.html'), CSS = PUB('styles.css'), PRIV = PUB('privacy.html'), README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'), ENV = fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8');
   // the address classifier
   check('a 0x address is the home chain\'s unless Ethereum is named; a Solana address (32 bytes of base58) is only ever Solana\'s; junk and a mismatched hint are refused',
     JSON.stringify(MC.parseAddress(PEPE.toUpperCase().replace('0X', '0x'))) === JSON.stringify({ chain: 'robinhood', addr: PEPE, evm: true })

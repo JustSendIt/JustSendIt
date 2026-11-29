@@ -709,9 +709,9 @@ try {
   const stale = R({ status: 'failed', lastFailed: 'the node refused', supply: '1000', quote: { symbol: 'WETH', decimals: 18 }, buyTxs: 1, transfers: 1, bundlers: [], totals: { bundlers: 0 }, scannedAt: 1e12 });
   check('  ...a newer read that failed is named, and the older read it shows is dated', /latest read could not finish \(the node refused\)/.test(stale));
   // every surface that shows a token's details shows this panel: the same pages and renderers as block 0
-  const pages = ['community', 'squad', 'newpairs', 'u', 'support', 'watchlist', 'wall'];
+  const pages = ['community', 'squad', 'dex', 'u', 'support', 'watchlist', 'wall'];
   check('every page that loads block0.js loads bundlers.js right after it', pages.every((p) => /<script src="\/?block0\.js"><\/script>\n<script src="\/?bundlers\.js"><\/script>/.test(PUB(p + '.html'))) &&
-    readFileSync(path.join(ROOT, 'public', 'newpairs.html'), 'utf8').length > 0);
+    readFileSync(path.join(ROOT, 'public', 'dex.html'), 'utf8').length > 0);
   const others = (await import('node:fs')).readdirSync(path.join(ROOT, 'public')).filter((f) => f.endsWith('.html') && /block0\.js/.test(PUB(f)));
   check('  ...and no page loads block0.js without it', others.every((f) => /bundlers\.js/.test(PUB(f))), others.join(','));
   const NP = PUB('newpairs.js'), WL = PUB('watchlist.js');

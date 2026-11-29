@@ -29,11 +29,15 @@
     },
     'send call': {
       keywords: ['send call', 'call', 'how to call', 'make a call'],
-      answer: 'A Send Call is a public, permanent scorecard on a token you picked. Scan a token in the Scanner (/newpairs), then tap "Send Call to the Wall". If you are in a Send Squad you can make the call private to the squad instead. Calls stay on record even if the account is deleted.'
+      answer: 'A Send Call is a public, permanent scorecard on a token you picked. Scan a token on Send Dex (/dex), then tap "Send Call to the Wall". If you are in a Send Squad you can make the call private to the squad instead. Calls stay on record even if the account is deleted.'
     },
     'scanner': {
       keywords: ['scanner', 'scan', 'token address', 'on-chain', 'new pairs', 'radar'],
-      answer: 'The Scanner (/newpairs) reads any token or pool address on Robinhood Chain: holders, market, price history, the contract. Paste the address and tap Scan. It is a reading of public chain data, not an audit — nothing on it is a promise.'
+      answer: 'The Scanner, at the top of Send Dex (/dex), reads any token or pool address on Robinhood Chain, Ethereum or Solana: holders, market, price history, the contract. Paste the address and tap Scan. It is a reading of public chain data, not an audit — nothing on it is a promise.'
+    },
+    'send dex': {
+      keywords: ['send dex', 'dex', 'trending', 'charts', 'dexscreener', 'dextools', 'trade', 'trading', 'swap in my wallet'],
+      answer: 'Send Dex (/dex) is the Scanner and Market Data in one page, Robinhood Chain first. The search at the top reads any token or pool on Robinhood Chain, Ethereum or Solana, or a token name; under it are Trending, Chains, New Pairs, RWAs, the Map, your Watchlist and Calls. A token\'s full read has a 🚀 Swap in my wallet button that builds the trade for your own wallet to check and sign — not your keys, not your crypto. Nothing on it tells you to buy.'
     },
     'wallet': {
       keywords: ['wallet', 'link wallet', 'track', 'holdings', 'pnl', 'tracker', 'cost basis'],
@@ -61,7 +65,7 @@
     },
     'safety': {
       keywords: ['safe', 'security', 'risk', 'dyor', 'research', 'rug', 'scam', 'should i buy', 'should i sell', 'go up', 'moon', 'price prediction'],
-      answer: 'Nothing here will ever tell you to buy — that is not what the site does. Read the token in the Scanner (/newpairs), look at the liquidity, the holders and the contract, and decide for yourself. Everything on this site is entertainment, not financial advice, and it is not affiliated with Robinhood.'
+      answer: 'Nothing here will ever tell you to buy — that is not what the site does. Read the token on Send Dex (/dex), look at the liquidity, the holders and the contract, and decide for yourself. Everything on this site is entertainment, not financial advice, and it is not affiliated with Robinhood.'
     },
     'how to buy': {
       keywords: ['how to buy', 'how do i buy', 'where to buy', 'where can i buy', 'get send', 'get gwc', 'swap', 'bridge', 'robinhood wallet'],
@@ -69,7 +73,7 @@
     },
     'market data': {
       keywords: ['market data', 'tvl', 'market cap', 'top tokens', 'top chains', 'chain stats', 'liquidity', 'volume', 'fees'],
-      answer: 'Market Data (/market) has the figures for Robinhood Chain and the other chains — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps (a chain\'s is CoinGecko\'s when it has one, cross-checked against CoinLore\'s) — the 🫧 bubble map of the whole crypto market, the top tokens of a chain or of every chain, sortable over a time frame, and the 🏛️ RWAs tab for Robinhood Chain\'s real-world-asset tokens. Every figure names its source (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood\'s Stock Token API, Chainlink\'s feed directory, the chain itself) and when it was read; one nobody could read says why instead of showing a zero.'
+      answer: 'Send Dex (/dex) has the market figures for Robinhood Chain and the other chains — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps (a chain\'s is CoinGecko\'s when it has one, cross-checked against CoinLore\'s) — the 🫧 bubble map of the whole crypto market, the top tokens of a chain or of every chain, sortable over a time frame, and the 🏛️ RWAs tab for Robinhood Chain\'s real-world-asset tokens. Every figure names its source (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood\'s Stock Token API, Chainlink\'s feed directory, the chain itself) and when it was read; one nobody could read says why instead of showing a zero.'
     },
     'arcade': {
       keywords: ['arcade', 'competition', 'biggest sender', 'rocket run', 'prize', 'weekly', 'leaderboard'],
@@ -107,7 +111,7 @@
   const pageTips = {
     '/': { tips: ['New here? The How to Buy guide is on this page, under the hero.', 'Drag me anywhere on a desktop — I stay where you put me.', 'Anything you cannot find: ask me, or the Support board.'] },
     '/about': { tips: ['Everything about Send Power and the leaderboard is on this page.', 'Send Calls are permanent — they outlive the account that made them.', 'Strikes never expire on their own, but an appeal by email is free.'] },
-    '/newpairs': { tips: ['Paste any token or pool address to read its market, holders, contract and first buyers.', 'Tap the ☆ on a scan to save the token to your Watchlist.', 'The buttons under a scan open a Send Call — to the Wall, or to your Squad.', 'A scan is public chain data, not an audit. Nothing here is a promise.'] },
+    '/dex': { tips: ['Paste any token or pool address to read its market, holders, contract and first buyers.', 'The row of views under the glance — Trending, Chains, New Pairs, RWAs, the Market Map — each opens right here; a token from any list opens in full beside it.', 'Swaps are built for your own wallet to check and sign. Not your keys, not your crypto.', 'Tap the ☆ on a scan to save the token to your Watchlist.', 'The buttons under a scan open a Send Call — to the Wall, or to your Squad.', 'A scan is public chain data, not an audit. Nothing here is a promise.', 'Every figure names its source and when it was read. A figure nobody could read says why — it is never shown as zero.'] },
     '/wall': { tips: ['The Send Wall is every Send Call, live, as a permanent scorecard.', 'Tap a name to open that person\'s own Send Wall.', 'Deep liquidity and steady price make a call easier to read — never a guarantee.'] },
     '/support': { tips: ['Ask in public here; answers that solve it get voted up.', 'Prefer private? Email ' + EMAIL + ' — a person reads it.', 'Answering someone else\'s question counts too.'] },
     '/profile': { tips: ['Link a wallet here — it is how the site checks what you hold.', 'Two-factor keeps the account yours; nobody here asks for passwords.', 'Deleting the account is permanent; Send Calls stay under a placeholder.'] },
@@ -117,7 +121,6 @@
     '/squad': { tips: ['Squad calls are private to the squad and score for it.', 'Only verified members count toward the gate.', 'The 🛡️ button on any token scan calls it to this squad.'] },
     '/tracker': { tips: ['Track any wallet: holdings, every token transaction, a value chart, cost basis, PNL — read from the chain.', 'On the public node a first read can take an hour or more — leave the page: it keeps its place in line, keeps reading, is saved, and you get a notification when it is ready (or when the node refuses it for so long that it stops; it goes on from where it stopped when you come back). Later refreshes take seconds.', 'The explorer never learns which wallets you look at; this site reads them.', 'A wallet you track reopens from its saved report; a refresh reads only what is new.'] },
     '/arcade': { tips: ['The weekly competitions live here, with their boards.', 'Biggest Sender resets every week.', 'Tap any name on a board to open their Send Wall.'] },
-    '/market': { tips: ['Pick a chain or a token in the side list, or search for one: the main view shows everything we could read about it.', 'Every figure names its source and when it was read. A figure nobody could read says why — it is never shown as zero.', 'A list sorted lowest-first is lowest among what the source lists, not lowest on the whole chain.'] },
     '/data': { tips: ['The Data API is read-only public data behind a key.', 'Keys are the burn kind — the docs on this page say how.', 'Limits are per key; the page lists them.'] },
     '/developers': { tips: ['Building an app or a game? Members can sign in to it with their Send account here: standard OpenID Connect.', 'An app only ever gets what each member ticks: never an email, a wallet or a sign-in history.', 'Register an app at the bottom of this page: you get its client ID at once.'] }
   };
@@ -532,7 +535,7 @@
     function linkify(text, into) {
       // site paths and the email become links; everything else stays text (an answer is never markup)
       // a page by its name (/about, /newpairs?scan=…, /terms#s12), an old .html path, a wall, a home section, the email
-      const re = /((?<![\w/.])\/(?:about|arcade|communities|community|developers|data|market|newpairs|privacy|profile|squad|support|terms|tracker|wall|watchlist|whitepaper|guide|swap|tokens|beta|rocketize)(?:\?[\w=&%-]+(?:\.[\w=&%-]+)*)?(?:#[\w-]+)?(?![\w/])|\/(?:[a-z0-9._-]+\/)*[a-z0-9._-]*\.html(?:#[\w-]+)?|\/u\/[A-Za-z0-9._-]+|\/#[\w-]+|SendRH@Atomicmail\.io)/g;
+      const re = /((?<![\w/.])\/(?:about|arcade|communities|community|developers|data|dex|market|newpairs|privacy|profile|squad|support|terms|tracker|wall|watchlist|whitepaper|guide|swap|tokens|beta|rocketize)(?:\?[\w=&%-]+(?:\.[\w=&%-]+)*)?(?:#[\w-]+)?(?![\w/])|\/(?:[a-z0-9._-]+\/)*[a-z0-9._-]*\.html(?:#[\w-]+)?|\/u\/[A-Za-z0-9._-]+|\/#[\w-]+|SendRH@Atomicmail\.io)/g;
       let last = 0, m;
       while ((m = re.exec(text))) {
         if (m.index > last) into.appendChild(document.createTextNode(text.slice(last, m.index)));

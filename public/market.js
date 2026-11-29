@@ -153,6 +153,11 @@
   // the tabs the address names (tab=…): the RWAs, the member's watchlist and the calls (owner, 2026-11-17: "integrate it with the user's
   // watchlist and call system across the platform"); Top chains and Top tokens are the page's own default lists and are not in it
   const URL_TABS = ['rwa', 'watch', 'calls'];
+  /* Send Dex (owner, 2026-11-29: the Scanner and Market Data become one page, /dex): there the page's own view tabs (dex.js) pick
+     this tablist's tab, hold the bubble map in a view of its own and own ?view=. Market Data's address keeps its keys otherwise. */
+  const DEX = !!document.getElementById('dex-tabs');
+  // the view Send Dex shows now (dex.js), else the one the address names (before dex.js has run)
+  const dexView = () => { if (window.SendDexView) return SendDexView() || ''; try { return new URLSearchParams(location.search).get('view') || ''; } catch { return ''; } };
   const CALL_WINS = ['24h', '7d'];
   const ISSUER_KEY = /^[a-z0-9]{2,16}$/;   // the server names its issuers (rhj, ondo, …) and falls back to all for one it does not know
 
@@ -178,9 +183,10 @@
   /* ---------- the address bar ---------- */
   function readURL() {
     const q = new URLSearchParams(location.search);
-    const c = (q.get('chain') || '').toLowerCase(), t = q.get('token') || '', w = q.get('window') || '', f = q.get('from') || '', to = q.get('to') || '';
+    const c = (DEX && q.get('scan') ? '' : (q.get('chain') || '')).toLowerCase(), t = q.get('token') || '', w = q.get('window') || '', f = q.get('from') || '', to = q.get('to') || '';
     // Top tokens' chain filter: one of the chains the server reads, or every chain (absent, or anything else)
-    const tc = (q.get('tchain') || '').toLowerCase(), tchain = READS.includes(tc) ? tc : '';
+    // on Send Dex, Trending opens on Robinhood Chain (tchain=all is every chain there, said in the address so a reload keeps it)
+    const tc = (q.get('tchain') || '').toLowerCase(), tchain = READS.includes(tc) ? tc : (DEX && !q.has('tchain') && READS.includes(DEFAULT_CHAIN) ? DEFAULT_CHAIN : '');
     S.tchainMoved = tchain !== S.tokens.tchain; S.tokens.tchain = tchain;
     S.view = { chain: CHAIN_KEY.test(c) ? c : DEFAULT_CHAIN, token: TOKEN_ADDR.test(t) ? (/^0x/i.test(t) ? t.toLowerCase() : t) : null };
     const k = S.view.token ? S.tokens : S.chains, wins = S.view.token ? TOKEN_WINS : CHAIN_WINS;
@@ -205,11 +211,12 @@
     if (v.token) p.set('token', v.token);
     const k = v.token ? S.tokens : S.chains;
     if (k.win !== '24h') { p.set('window', k.win); if (k.win === 'custom') { p.set('from', k.from); p.set('to', k.to); } }
-    if (S.tokens.tchain) p.set('tchain', S.tokens.tchain);
+    if (S.tokens.tchain) p.set('tchain', S.tokens.tchain); else if (DEX) p.set('tchain', 'all');
     if (URL_TABS.includes(S.tab)) p.set('tab', S.tab);
     if (S.tab === 'rwa') for (const [k, n] of [['view', 'rview'], ['sort', 'rsort'], ['dir', 'rdir'], ['kind', 'rkind'], ['issuer', 'rissuer']]) if (S.rwa[k] !== RWA_DEF[k]) p.set(n, S.rwa[k]);
     if (S.tab === 'calls' && S.calls.win !== '24h') p.set('cwin', S.calls.win);
-    return '/market?' + p.toString();
+    if (DEX && dexView()) p.set('view', dexView());   // the Send Dex view this list sits in
+    return (DEX ? location.pathname : '/market') + '?' + p.toString();
   }
   function writeURL(push) {
     const u = urlFor(S.view);
@@ -588,6 +595,7 @@
     for (const k of Object.keys(ctl)) if (ctl[k]) ctl[k].hidden = tab !== k;
     S.shown = pageSize();
     loadList();
+    document.dispatchEvent(new CustomEvent('market:tab', { detail: { tab } }));   // Send Dex follows a tab picked from inside (a glance tile, Back)
   }
   // a tab the reader picks: the RWA, Watchlist and Calls tabs are in the address (tab=…), so going to one or leaving it is pushed —
   // Back returns to the tab before; Top chains and Top tokens are not in it (a chain filter is), so moving between those two writes nothing
@@ -748,7 +756,7 @@
 
   /* ---------- the Watchlist and Calls tabs: Robinhood Chain tokens, each opening its on-chain dashboard in the site's popup ---------- */
   const SIGNIN_BTN = '<button class="btn btn-sm btn-primary" type="button" data-mkt-signin="1" data-tip="Opens the sign-in panel: a watchlist and your calls are kept with your account">Sign in</button>';
-  const WATCH_FOOT = 'Save a token with ☆ on its on-chain dashboard — here, in the Scanner, or in any token’s popup. Your watchlist is private to you; the <a href="/watchlist">Watchlist page</a> has it in full.';
+  const WATCH_FOOT = 'Save a token with ☆ on its on-chain dashboard — here, in a scan at the top, or in any token’s popup. Your watchlist is private to you; the <a href="/watchlist">Watchlist page</a> has it in full.';
   const CALLS_FOOT = 'A Send Call is a member’s public pick on a Robinhood Chain token, with its price at the time. Calls are members’ picks, never advice and never a tip to buy. Make one from a token’s on-chain dashboard.';
   const STAR = ' <span class="mkt-star" title="In your watchlist">★<span class="sr-only"> in your watchlist</span></span>';
   const watching = (addr) => !!(window.Watchlist && Watchlist.hasToken && Watchlist.hasToken(addr));
@@ -1173,11 +1181,11 @@
   }
   // the main view when its read failed: what went wrong, a way to ask again, and the ways out
   function failHTML(v, nm, text, act, scanner) {
-    const scanHref = scanner && typeof scanner.href === 'string' && /^\/newpairs\?/.test(scanner.href) ? scanner.href
-      : v.token && SCANS.includes(v.chain) ? '/newpairs?scan=' + encodeURIComponent(v.token) + '&chain=' + encodeURIComponent(v.chain) : null;
+    const scanHref = scanner && typeof scanner.href === 'string' && /^\/(?:dex|newpairs)\?/.test(scanner.href) ? scanner.href
+      : v.token && SCANS.includes(v.chain) ? '/dex?scan=' + encodeURIComponent(v.token) + '&chain=' + encodeURIComponent(v.chain) : null;
     return '<div class="mkt-card mkt-fail"><h2 class="mkt-h" id="mkt-vh" tabindex="-1">' + esc(nm) + '</h2><p class="mkt-err-t">⏳ ' + esc(text) + '</p>' +
       '<p class="mkt-acts">' + act + (v.chain !== DEFAULT_CHAIN || v.token ? ' <button class="btn btn-sm btn-ghost" type="button" data-open-chain="' + DEFAULT_CHAIN + '" data-tip="Goes back to Robinhood Chain, the default view">← Robinhood Chain</button>' : '') +
-      (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Opens this address in the Scanner, which reads it straight from the chain">🔎 Open it in the Scanner</a>' : '') + '</p></div>';
+      (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this address at the top of Send Dex, which reads it straight from the chain">🔎 Scan it</a>' : '') + '</p></div>';
   }
   // a 200 that says it could not read the thing (a token GeckoTerminal could not be asked about, a chain not read yet) is a
   // failed read, not a token with no pools or a chain with no figures
@@ -1461,7 +1469,7 @@
     const links = d.links || {};
     const webs = (links.websites || []).filter((x) => x && /^https:\/\//.test(x.url || ''));
     const socs = (links.socials || []).filter((x) => x && /^https:\/\//.test(x.url || ''));
-    const scanHref = d.scanner && typeof d.scanner.href === 'string' && /^\/newpairs\?/.test(d.scanner.href) ? d.scanner.href : (SCANS.includes(chain) ? '/newpairs?scan=' + encodeURIComponent(d.address || S.view.token) + '&chain=' + encodeURIComponent(chain) : null);
+    const scanHref = d.scanner && typeof d.scanner.href === 'string' && /^\/(?:dex|newpairs)\?/.test(d.scanner.href) ? d.scanner.href : (SCANS.includes(chain) ? '/dex?scan=' + encodeURIComponent(d.address || S.view.token) + '&chain=' + encodeURIComponent(chain) : null);
     const liqPools = Array.isArray(d.pools) ? d.pools.length : 0;
     const w = S.tokens.win;
     // an RWA here (the server's word: the token answer's rwa key, Robinhood Chain only) gets its RWA facts under the stats
@@ -1489,7 +1497,7 @@
           socs.map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener nofollow">' + esc((x.type || 'link').replace(/^./, (c) => c.toUpperCase())) + ' ↗</a></li>').join('') + '</ul><p class="mkt-note">Listed on Dexscreener by whoever runs the token — not checked by this site.</p>'
           : links.why ? '<p class="mkt-empty">' + esc(cap1(String(links.why).replace(/\.$/, ''))) + ', so this token’s website and socials can’t be shown just now — that does not mean it has none.</p>'
           : '<p class="mkt-empty">No website or socials are listed for this token on Dexscreener.</p>') +
-        (scanHref ? '<p class="mkt-acts"><a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Opens this token in the Scanner page, with its own address bar and history">🔎 Open it in the Scanner</a></p>' : '') +
+        (scanHref ? '<p class="mkt-acts"><a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this token at the top of Send Dex, with an address you can share">🔎 Scan it</a></p>' : '') +
       '</section>' +
       (SCANS.includes(chain) && !(d.scanner && d.scanner.supported === false)
         ? '<section class="mkt-card mkt-scan" aria-labelledby="mkt-sc-h"><h3 class="mkt-h3" id="mkt-sc-h">🛡️ The Scanner’s full read</h3><p class="mkt-s">The same read the Scanner shows: market, holders, contract powers, pools and more — automated checks, not an audit.</p><div id="mkt-scan-host" data-chain="' + esc(chain) + '" data-token="' + esc(d.address || S.view.token) + '">' + loadingHTML('Waiting until you scroll here…') + '</div></section>'
@@ -2008,7 +2016,7 @@
       const sc = j.scan || {};
       const meta = '<p class="sc-hit-s">' + (sc.readAt ? (sc.stale ? 'Last read ' : 'Read ') + agoEl(sc.readAt) : 'Read just now') + ' · this read is not added to the Scanner’s public “recently scanned” list.' +
         (sc.stale ? ' <span class="sc-stale">⏳ This is the last snapshot — the chain could not be reached just now. Nothing on it is live.</span>' : '') + '</p>';
-      if (!(window.NPCard && NPCard.dashboardHTML)) { host.innerHTML = '<p class="mkt-empty">The Scanner’s dashboard did not load on this page — open it in the Scanner instead.</p>'; return; }
+      if (!(window.NPCard && NPCard.dashboardHTML)) { host.innerHTML = '<p class="mkt-empty">The Scanner’s dashboard did not load on this page — paste the address into the search at the top instead.</p>'; return; }
       // its real-world-asset card is left out where this view already shows the RWA's facts, under its stats (hideRwa)
       host.innerHTML = NPCard.dashboardHTML(p, { kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!$('mkt-rwa-host') });
       if (NPCard.mountDashboard) NPCard.mountDashboard(host);
@@ -2668,6 +2676,7 @@
   function openCoin(r, id) {
     if (r && scannable(r.onchain) && openCoinScan(r)) return;
     const cid = (r && r.id) || id; if (!cid) return;
+    if (DEX) document.dispatchEvent(new CustomEvent('market:want-map'));   // on Send Dex the card is in the Map view: it comes along
     const wasShown = MAP.shown;
     if (!MAP.shown) setMapOpen(true, false);
     if (MAP.ans && MAP.ans.rows.some((x) => x.id === cid)) { openMapCard(cid, true); return; }
@@ -2832,7 +2841,8 @@
     if (k === 'coin') { openCoin(coinRow(arg), arg); return; }
     if (k === 'chain') { open({ chain: arg, token: null }, true); return; }
     if (k === 'tab') { if (S.tab !== arg) pickTab(arg, true); else { const t = $('mkt-tab-' + arg); if (t) t.focus(); } const side = $('mkt-side'); if (side) { try { side.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch { side.scrollIntoView(); } } return; }
-    // the map: opened if it was folded (not remembered), and brought into view
+    // the map: opened if it was folded (not remembered), and brought into view — on Send Dex, in its own view
+    if (DEX) document.dispatchEvent(new CustomEvent('market:want-map'));
     if (mapEl.sec) { if (!MAP.shown) setMapOpen(true, false); try { mapEl.sec.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch { mapEl.sec.scrollIntoView(); } if (mapEl.tog) mapEl.tog.focus({ preventScroll: true }); }
   });
 
@@ -2852,13 +2862,20 @@
   // the logos come with the chains list, which that tab does not read, so it is asked for them quietly (the same read the first
   // view makes, kept a minute)
   if (S.urlTab) setTab(S.urlTab, false);
-  else if (S.view.token || S.tokens.tchain) {
+  else if (DEX && URL_TABS.includes(dexView())) setTab(dexView(), false);   // Send Dex's ?view=rwa|watch|calls
+  else if (S.view.token || S.tokens.tchain || (DEX && ['', 'trending'].includes(dexView()))) {   // Send Dex opens on Trending: the most-traded tokens
     setTab('tokens', false);
     getJSON('/api/market/chains').then((j) => { if (learnChains(j && j.rows, (r) => r.key)) paintFilter(); }).catch(() => {});
   } else { syncControls(); loadList(); }
   loadView(false);
-  // the bubble map: open unless this browser folded it away (then it is read only when it is opened)
-  if (mapEl.sec) setMapOpen(mapPref.get() !== 'hidden', false);
+  // the bubble map: open unless this browser folded it away (then it is read only when it is opened). On Send Dex it has a view of
+  // its own and is read the first time that view opens (dex.js, through window.MarketDex)
+  if (mapEl.sec && !DEX) setMapOpen(mapPref.get() !== 'hidden', false);
+  if (DEX) window.MarketDex = {
+    tab: () => S.tab,
+    pickTab: (t) => { if (S.tab !== t) pickTab(t, false); },
+    openMap: () => { if (mapEl.sec && !MAP.shown) setMapOpen(true, false); else if (MAP.ans) drawMap(); },   // drawn again at the box's size when its view comes back
+  };
   // the movers banner and the tiles: always (the movers answer is small and is the server's own work, no vendor asked for it)
   /* ?coin=<CoinGecko id>: a coin pressed in the strip on another page. Taken out of the address at once (it is a press, not a place
      to come back to), and opened as soon as the movers are read — the map's own row when the map has it (openCoin reads it) */
@@ -2872,7 +2889,7 @@
     const r = coinRow(askedCoin) || (askedMap && askedMap.find((x) => x.id === askedCoin)) || null;
     if (r) { askedOpen = true; openCoin(r, askedCoin); return; }
     const rows = (MAP.ans && MAP.ans.rows) || askedMap;
-    if (rows) { askedOpen = true; if (window.sendToast) sendToast('That coin is not among the 100 largest coins just now, so Market Data has no reading of it.', 6000); return; }
+    if (rows) { askedOpen = true; if (window.sendToast) sendToast('That coin is not among the 100 largest coins just now, so Send Dex has no reading of it.', 6000); return; }
     if (askedMap === null && !MAP.shown) {   // an open map's own read is on its way (loadMap calls this when it lands)
       askedMap = false;   // asked once
       getJSON('/api/market/heatmap').then((j) => { askedMap = j && Array.isArray(j.rows) && j.rows.length ? j.rows : false; if (askedMap) openAskedCoin(); }).catch(() => {});

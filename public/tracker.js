@@ -817,7 +817,7 @@ function trkTokenDetail(r, t, P, money, exp, priceHtml, shareTxt) {
     (t.fromOthers ? '<p class="modal-note">' + trkPlural(t.fromOthers, 'transfer') + ' in came from a swap in someone else\'s transaction (a reward, a gift, or a bridge or solver fill) — counted at zero cost, like any transfer in.</p>' : '') +
     (t.legsUnread ? '<p class="modal-note">' + trkPlural(t.legsUnread, 'transaction') + ' of this token could not be read (or lie beyond the newest ' + trkN(r.legsRead) + ' read) — listed as transfers, not valued.</p>' : '') +
     (t.trades && t.trades.length ? trkTradeTable(t, exp) : '') +
-    '<p class="modal-note"><a href="/newpairs?scan=' + trkSeg(t.address) + '">📊 token dashboard</a> · <a href="' + exp + '/token/' + trkSeg(t.address) + '" target="_blank" rel="noopener">token on explorer ↗</a>' +
+    '<p class="modal-note"><a href="/dex?scan=' + trkSeg(t.address) + '">📊 token dashboard</a> · <a href="' + exp + '/token/' + trkSeg(t.address) + '" target="_blank" rel="noopener">token on explorer ↗</a>' +
     (t.pair ? ' · <a href="https://dexscreener.com/robinhood/' + trkSeg(t.pair) + '" target="_blank" rel="noopener">chart ↗</a>' : '') + '</p>';
 }
 function trkTradeTable(t, exp) {

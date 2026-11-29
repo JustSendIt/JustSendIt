@@ -20,6 +20,10 @@
   const $ = (id) => document.getElementById(id);
   const tabScan = $('sc-tab-scan'), tabNew = $('sc-tab-new'), panScan = $('sc-scan'), panNew = $('sc-new');
   if (!tabScan || !tabNew || !panScan || !panNew) return;
+  /* Send Dex (owner, 2026-11-29: the Scanner and Market Data become one page, /dex): the search stays at the top whatever view is
+     open, dex.js shows and hides the radar's view and owns ?view=, and this only gates the radar for members and parks it when
+     its view closes. ?tab=new still opens it (an old /newpairs?tab=new link lands here). */
+  const DEX = !!document.getElementById('dex-tabs');
   const form = $('sc-form'), input = $('sc-addr'), go = $('sc-go'), status = $('sc-status'), result = $('sc-result');
   const recentBox = $('sc-recent'), recentList = $('sc-recent-list'), locked = $('sc-locked'), radar = $('sc-radar'), lock = $('sc-lock');
   /* An address on one of the chains the Scanner reads (owner, 2026-10-23: Ethereum and Solana too): 0x and 40 hex on the EVM
@@ -56,6 +60,7 @@
     opts = opts || {};
     const toNew = which === 'new';
     current = toNew ? 'new' : 'scan';
+    if (DEX) { if (toNew) gateRadar(); else if (window.NPRadar) NPRadar.suspend(); return; }
     tabScan.classList.toggle('is-on', !toNew); tabNew.classList.toggle('is-on', toNew);
     tabScan.setAttribute('aria-selected', String(!toNew)); tabNew.setAttribute('aria-selected', String(toNew));
     tabScan.tabIndex = toNew ? -1 : 0; tabNew.tabIndex = toNew ? 0 : -1;
@@ -269,7 +274,7 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-scan]');
     if (!b || !panScan.contains(b)) return;
-    show('scan', { quiet: true });
+    if (!DEX) show('scan', { quiet: true });
     scan(b.getAttribute('data-scan'), true, b.getAttribute('data-scan-chain') || null);   // a chip carries its chain (a recent scan, a community scan, an example)
   });
   // a pasted address scans straight away — nobody pastes one to look at it
@@ -282,7 +287,8 @@
   // ?chain= names the chain a shared scan was read on; a link without one is read as Auto (the address decides) — never through
   // this device's chooser, which the person who shared the link knows nothing about
   const wantChain = ['robinhood', 'ethereum', 'solana'].includes(q.get('chain')) ? q.get('chain') : 'auto';
-  if (q.get('tab') === 'new') show('new', { quiet: true }); else show('scan', { quiet: true });
+  if (!DEX) { if (q.get('tab') === 'new') show('new', { quiet: true }); else show('scan', { quiet: true }); }
+  if (DEX) window.SendScanner = { show: (w) => show(w, { quiet: true }), scan: (addr, chain) => scan(addr, true, chain || 'auto') };
   if (want && want.trim().length >= 2) scan(want, false, wantChain);   // an address scans; a name lists the tokens called that
   // the sign-in state arrives after the page (AUTH.ready): re-run the gate once it is known
   if (window.AUTH && AUTH.ready && AUTH.ready.then) AUTH.ready.then(() => { if (lock) lock.hidden = signedIn(); if (current === 'new') gateRadar(); }).catch(() => {});

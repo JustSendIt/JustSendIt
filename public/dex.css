@@ -1,0 +1,75 @@
+/* ===== Send Dex (/dex): the Scanner and Market Data in one page (owner, 2026-11-29) =====
+   The parts keep their own styles (styles.css for the scan console and the radar, market.css for the glance, the lists, the main
+   view and the bubble map); this file lays them out as one page: a short masthead, the scan console, the market at a glance, one
+   row of views that stays under the nav while the page scrolls, and the view below it. */
+
+body.dex #main { padding-top: 0; }
+.dex-wrap { max-width: var(--dash-max, 1280px); margin: 0 auto; box-sizing: border-box; }   /* #main gives the sides their 1rem */
+
+/* ---------- the masthead: a name, one line, the self-custody promise, the small print folded ---------- */
+.dex-hero { max-width: var(--dash-max, 1280px); margin: 0 auto; padding: 1.2rem 1rem 0.4rem; box-sizing: border-box; text-align: left; }
+.dex-h1 { margin: 0 0 0.3rem; text-align: left; }
+.dex-lede { margin: 0 0 0.45rem; max-width: 70ch; color: var(--text); font-size: max(var(--text-floor), 1.02rem); line-height: 1.45; }
+.dex-keys {
+  margin: 0 0 0.45rem; max-width: 76ch; padding: 0.55rem 0.8rem; border-radius: var(--r-1, 10px);
+  border: 1px solid color-mix(in srgb, var(--green, #c6f000) 35%, transparent); background: color-mix(in srgb, var(--green, #c6f000) 7%, transparent);
+  color: var(--text-dim); font-size: max(var(--text-floor), 0.92rem); line-height: 1.45;
+}
+.dex-keys b { color: var(--green-bright, #d8ff3a); }
+.dex-more { max-width: 76ch; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); }
+.dex-more > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; color: var(--text); }
+.dex-more > p { margin: 0 0 0.6rem; line-height: 1.5; }
+
+/* ---------- the scan console: the page's first control, in a frame of its own ---------- */
+.dex-search {
+  max-width: none; margin: 0.4rem 0 0.2rem; padding: 0.9rem 1rem 0.4rem; box-sizing: border-box; border-radius: var(--r-2, 14px);
+  border: 1px solid var(--hair, rgba(255,255,255,0.12)); background: var(--ink-2, rgba(255,255,255,0.03));
+}
+.dex-search > #sc-scan { padding-top: 0; }
+.dex-search .sc-foot-note, .dex-search .np-runners-foot { font-size: max(var(--text-floor), 0.82rem); }
+/* the console's long notes (what it reads, what is kept, the small print) fold under "How the scan works", so the views sit near the top */
+#sc-scan > .dex-scan-more { margin: 0.5rem 0 0; }
+.dex-scan-more > .sc-lead, .dex-scan-more > .sc-help, .dex-scan-more > .sc-foot-note, .dex-scan-more > .np-runners-foot { max-width: 76ch; margin: 0 0 0.6rem; text-align: left; }
+.dex-scan-more > .sc-lead { color: var(--text); font-size: max(var(--text-floor), 0.95rem); line-height: 1.5; }
+@media (min-width: 1280px) {
+  /* the old Scanner page's wide console (responsive.css: .np-wrap > #sc-scan), inside the frame here rather than at the page's edge */
+  body:not(.np-mode-feed) .dex-search.np-wrap:has(> #sc-scan) { width: auto; }
+  .dex-search > #sc-scan { padding: 0 0 0.6rem; }
+  /* one column: the Scanner page's second column held its help note, which folds under "How the scan works" here */
+  body.dex .np-wrap > #sc-scan { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  body.dex #sc-scan > .sc-form { max-width: 56rem; }
+}
+
+/* ---------- the views: one row, under the nav while the page scrolls (not on a short landscape phone, where it would take the room) ---------- */
+.dex-tabs {
+  display: flex; gap: 0.35rem; margin: 0.3rem 0 0.9rem; padding: 0.45rem 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
+  background: var(--ink, #050604); z-index: 40;
+}
+/* a desktop shows every view: the row wraps rather than hiding one past its edge (the text floor is large there) */
+@media (min-width: 1024px) { .dex-tabs { flex-wrap: wrap; overflow-x: visible; } }
+@media (min-height: 600px) {
+  .dex-tabs { position: sticky; top: var(--nav-h, 58px); }   /* under the nav and the movers strip (nav.js counts both in --nav-h) */
+}
+.dex-tab {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.35rem; min-height: 44px; padding: 0 0.85rem; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--hair, rgba(255,255,255,0.14)); background: transparent; color: var(--text-dim);
+  font: inherit; font-weight: 700; font-size: max(var(--text-floor), 0.95rem); white-space: nowrap;
+}
+.dex-tab:hover { color: var(--text); border-color: color-mix(in srgb, var(--green, #c6f000) 55%, transparent); }
+.dex-tab.is-on { background: var(--green, #c6f000); border-color: var(--green, #c6f000); color: var(--on-green, #0b0d0a); }
+.dex-tab:focus-visible { outline: 3px solid var(--green-bright, #d8ff3a); outline-offset: 2px; }
+/* what is scrolled to (a card, a view, a heading, a #link) lands below the nav, the movers strip and this row — dex.js publishes the
+   row's height as --dex-tabs-h while it is sticky, as the profile's tab bar does (--dtabs-h) */
+body.dex [id], body.dex .mkt-view, body.dex .mkt-map-card { scroll-margin-top: calc(var(--nav-h, 58px) + var(--dex-tabs-h, 0px) + 0.75rem); }
+
+/* Market Data's own tab row and the map's fold button: the row above does their work here (the scripts still read them) */
+body.dex .mkt-tabs { display: none; }
+body.dex #mkt-map-tog { display: none; }
+.dex-view { max-width: none; }
+body.dex .mkt-search { margin-top: 0; }
+
+/* the radar's Hot Feed fills the screen under the nav, as it did on the Scanner page: what sits above it steps aside */
+body.np-mode-feed .dex-hero, body.np-mode-feed .dex-search, body.np-mode-feed #mkt-glance, body.np-mode-feed .dex-tabs { display: none !important; }
+
+@media (forced-colors: active) { .dex-tab.is-on { outline: 2px solid CanvasText; } }
+@media (prefers-reduced-motion: reduce) { .dex-tab { transition: none; } }

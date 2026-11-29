@@ -25,11 +25,11 @@ const pages = readdirSync(PUB).filter((f) => f.endsWith('.html'));
 const withNav = pages.filter((f) => /<nav class="nav/.test(readFileSync(path.join(PUB, f), 'utf8')));
 const loads = (f) => { const s = readFileSync(path.join(PUB, f), 'utf8'); const m = s.match(/<script src="(\/?)nav\.js"><\/script>\n<script src="\1movers-strip\.js"><\/script>/); return !!m; };
 check('every page with the nav (' + withNav.length + ') loads movers-strip.js right after nav.js, the same way it loads nav.js (absolute where the page is served below a path, like /u/<name>); no page without the nav does',
-  withNav.length >= 18 && withNav.every(loads) && pages.filter((f) => !withNav.includes(f)).every((f) => !/movers-strip\.js/.test(readFileSync(path.join(PUB, f), 'utf8'))) && /src="\/movers-strip\.js"/.test(readFileSync(path.join(PUB, 'u.html'), 'utf8')),
+  withNav.length >= 17 && withNav.every(loads) && pages.filter((f) => !withNav.includes(f)).every((f) => !/movers-strip\.js/.test(readFileSync(path.join(PUB, f), 'utf8'))) && /src="\/movers-strip\.js"/.test(readFileSync(path.join(PUB, 'u.html'), 'utf8')),
   withNav.filter((f) => !loads(f)).join(', '));
 const JS = readFileSync(path.join(PUB, 'movers-strip.js'), 'utf8'), NAVJS = readFileSync(path.join(PUB, 'nav.js'), 'utf8'), CSS = readFileSync(path.join(PUB, 'styles.css'), 'utf8');
-check('  ...it reads only /api/market/movers, shows only rises (a row with a change at or under 0 is never drawn), links each coin to /market?coin=<id>, and on Market Data opens the coin in place (movers:open) instead of leaving the page',
-  (JS.match(/fetch\(/g) || []).length === 1 && /fetch\('\/api\/market\/movers'/.test(JS) && /val\(r\.change24h\) > 0/.test(JS) && /'\/market\?coin=' \+ encodeURIComponent\(r\.id\)/.test(JS) && /new CustomEvent\('movers:open'/.test(JS));
+check('  ...it reads only /api/market/movers, shows only rises (a row with a change at or under 0 is never drawn), links each coin to /dex?coin=<id>, and on Send Dex (Market Data until 2026-11-29) opens the coin in place (movers:open) instead of leaving the page',
+  (JS.match(/fetch\(/g) || []).length === 1 && /fetch\('\/api\/market\/movers'/.test(JS) && /val\(r\.change24h\) > 0/.test(JS) && /'\/dex\?coin=' \+ encodeURIComponent\(r\.id\)/.test(JS) && /new CustomEvent\('movers:open'/.test(JS));
 check('  ...nav.js publishes --nav-bar-h (the nav alone, where the strip sticks) and --nav-h (the nav and the strip), and watches the strip from the start and on its own word (mvstrip:change)',
   /setProperty\('--nav-bar-h'/.test(NAVJS) && /setProperty\('--nav-h', Math\.round\(h \+ sh\)/.test(NAVJS) && /addEventListener\('mvstrip:change', watchStrip\)/.test(NAVJS) && /\n    watchStrip\(\);/.test(NAVJS)
   && /\.mv-strip \{ position: sticky; top: var\(--nav-bar-h, 58px\);/.test(CSS) && /margin: 0; padding: 0;/.test(CSS.slice(CSS.indexOf('.mv-strip {'), CSS.indexOf('.mv-strip {') + 400)));
@@ -101,9 +101,9 @@ const STATE = `(() => { const s = document.getElementById('mv-strip'), nav = doc
 if (!CHROME) check('the browser part (no Chrome on this machine to run it)', false, 'set CHROME_PATH');
 else try {
   await startChrome();
-  const want = MOVERS.rows.map((r) => '/market?coin=' + r.id);
+  const want = MOVERS.rows.map((r) => '/dex?coin=' + r.id);
   const seen = {};
-  for (const p of ['/', '/about', '/newpairs', '/communities', '/whitepaper', '/data']) {
+  for (const p of ['/', '/about', '/dex', '/communities', '/whitepaper', '/data']) {
     await open(p); await until(READY);
     seen[p] = await ev(STATE);
   }
@@ -111,7 +111,7 @@ else try {
   check('on the home page, About, the Scanner, Communities, the White Paper and the Data API page the strip sits right under the nav, sticky at its height, one row tall, and --nav-h counts the nav and the strip; it shows the server\'s rises in order (only rises), each a link to /market?coin=<id>, with no sideways scroll',
     Object.keys(seen).length === 6 && !bad.length, JSON.stringify(bad.length ? bad : seen).slice(0, 900));
   // scrolled: still under the nav; a page's own sticky bar (Market Data's side column, sticky from 1280 px) stops below the strip, not under it
-  await open('/market'); await until(READY);
+  await open('/dex'); await until(READY);
   await ev('window.scrollTo(0, Math.min(document.documentElement.scrollHeight, 2400)), true'); await sleep(300);
   const scrolled = await ev(`(() => { const s = document.getElementById('mv-strip').getBoundingClientRect(), n = document.querySelector('body > nav.nav').getBoundingClientRect(), c = [...document.querySelectorAll('#mkt-side, .np-viewswitch, .np-controls, .dtabs')].find((e) => e.getClientRects().length && getComputedStyle(e).position === 'sticky' && e.getBoundingClientRect().height > 0); const cr = c ? c.getBoundingClientRect() : null; return { y: scrollY, sTop: Math.round(s.top), sBottom: Math.round(s.bottom), nBottom: Math.round(n.bottom), ctl: cr ? Math.round(cr.top) : null, ctlSticky: c ? getComputedStyle(c).position : null }; })()`);
   check('  ...scrolled down a page the strip is still right under the nav, and a page\'s own sticky bar (Market Data\'s side column) stops below the strip, never under it',
@@ -131,9 +131,9 @@ else try {
   await open('/about'); await until(READY);
   const first = MOVERS.rows[0].id;
   await ev('document.querySelector("#mv-strip-win .mv-list:not(.mv-dup) [data-mover]").click(), true');
-  const asked = await until('location.pathname === "/market" ? location.pathname + location.search : null', 8000);
-  const went = await until('location.pathname === "/market" && location.search === "" ? location.pathname : null', 8000);
-  check('  ...a coin pressed on another page goes to /market?coin=<id>, and Market Data takes ?coin= out of the address once it has it', (asked === '/market?coin=' + first || asked === '/market') && went === '/market', JSON.stringify({ asked, went }));
+  const asked = await until('location.pathname === "/dex" ? location.pathname + location.search : null', 8000);
+  const went = await until('location.pathname === "/dex" && !/[?&]coin=/.test(location.search) ? location.pathname : null', 8000);   // Send Dex keeps its own ?view=
+  check('  ...a coin pressed on another page goes to /dex?coin=<id> (Send Dex, which holds Market Data), and it takes ?coin= out of the address once it has it', (asked === '/dex?coin=' + first || asked === '/dex') && went === '/dex', JSON.stringify({ asked, went }));
   // two coins on a wide screen: every coin fits, so the row stands still and each coin shows once (never the loop's copy beside it)
   BODY = Object.assign({}, MOVERS, { rows: MOVERS.rows.slice(0, 2) });
   await open('/about', 1280); await until(READY);

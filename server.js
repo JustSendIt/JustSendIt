@@ -5221,8 +5221,8 @@ const NOTIF_KEEP_SYSTEM = 200; // level-ups / OG / calls / wallet events are bou
    public/notifications.js renders rows with innerHTML, so a value carrying a scheme, a protocol-relative
    '//evil.example', a quote or an angle bracket would be an open redirect and an injection in one row.
    A site-relative path with a conservative character set is the whole of what a notification may link to. */
-// a token's dashboard (the Scanner page, newpairs.html?scan=…) — the link a notification about a token carries
-const tokenDashLink = (addr) => /^0x[0-9a-fA-F]{40}$/.test(String(addr || '')) ? '/newpairs?scan=' + String(addr).toLowerCase() : null;
+// a token's dashboard (Send Dex, /dex?scan=… — the Scanner's search lives there since 2026-11-29) — the link a notification about a token carries
+const tokenDashLink = (addr) => /^0x[0-9a-fA-F]{40}$/.test(String(addr || '')) ? '/dex?scan=' + String(addr).toLowerCase() : null;
 function notifyLink(href) {
   const h = String(href == null ? '' : href);
   if (!h) return null;
@@ -12579,7 +12579,7 @@ const sendyHtmlToText = (h) => h.replace(/<script[\s\S]*?<\/script>/gi, '').repl
 const SENDY_SITE_MAP = `PAGES — point people to these by path:
 / — home, about $SEND: an OG banner over the top while the open OG window needs only $SEND (its name, what it pays, its countdown, a link to the OG rules), then Mission Control (a dashboard: the live $SEND market cap across the top, then one tile per section or page with a one-line glance or a live reading and a button in), what $Send is, the How to Buy guide (/guide), the swap (/swap: ETH to $SEND), the $SEND card and its live chart (/tokens), the beta board (/beta), Rocketize your pic (/rocketize: add rockets to a picture, in the browser, and make it your profile pic), the feature video, and the Send Wall, JustSendItCoin.com and X links
 /about — how everything works: Send Power, Send Calls, the holder boost, the rules
-/newpairs — the Scanner: paste any token or pool address on Robinhood Chain, Ethereum or Solana for its on-chain profile (the pools Dexscreener lists for it, up to 30; Ethereum tokens are framed blue, Solana purple); every token's detail has a 🚀 Swap in my wallet button that quotes a buy with ETH or SOL and builds it for the person's own wallet to review and sign (the site never holds funds; it is a tool, not a tip); the New Pairs radar is a tab of it
+/dex — Send Dex: the Scanner and Market Data as one page (owner, 2026-11-29; /newpairs and /market redirect here). At the top, the Scanner: paste any token or pool address on Robinhood Chain, Ethereum or Solana for its on-chain profile (the pools Dexscreener lists for it, up to 30; Ethereum tokens are framed blue, Solana purple); every token's detail has a 🚀 Swap in my wallet button that quotes a buy with ETH or SOL and builds it for the person's own wallet to review and sign (the site never holds funds; it is a tool, not a tip); under it the market at a glance, then one row of views: 🔥 Trending (the most-traded tokens, Robinhood Chain first), 🔗 Chains, 🆕 New Pairs (the members' radar), 🏛️ RWAs, 🫧 Market Map, ⭐ Watchlist and 📣 Calls — Market Data's lists, each opening a chain or a token in full beside the list. Not your keys, not your crypto: every swap is signed in the person's own wallet
 /wall — the Send Wall: every Send Call, live
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
@@ -12587,7 +12587,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /arcade — the Arcade: first, its featured game, Send: Diamond Forge (Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money); then Rocket Run, the Just Spin It slot machine, and the weekly competitions and boards
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
-/market — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
+/dex (its market views, formerly /market) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
 /profile — the account: link wallets, username, two-factor, the apps you signed in to with Send (and Revoke), delete the account
 /support — the Support board: ask in public, answer others, vote answers up
 /whitepaper — the white paper · /terms — the Terms · /privacy — the Privacy Policy
@@ -12596,7 +12596,7 @@ Private help from a person: ${'SendRH@Atomicmail.io'}. The site is not affiliate
 const SENDY_SYSTEM = `You are Sendy, the rocket mascot and helper of $Send (sendrh.com), a fan-built community site about the $SEND and $GWC memecoins on Robinhood Chain. You float in the corner of every page and answer questions in chat.
 
 How to answer:
-- Answer from the site text below. Be specific: name the page (by its path, like /newpairs) or the control the person needs. Keep it short: two to five sentences of plain text. No markdown, no headings, no bold; number the steps only when there are steps.
+- Answer from the site text below. Be specific: name the page (by its path, like /dex) or the control the person needs. Keep it short: two to five sentences of plain text. No markdown, no headings, no bold; number the steps only when there are steps.
 - If the answer is not in the site text, say so plainly and point to the Support board (/support) for a public question or ${'SendRH@Atomicmail.io'} for a private one. Never guess at how the site works and never invent a number, a rule, a date, a price or a feature.
 - General crypto questions (what a liquidity pool is, what slippage means, what a rug pull looks like) are fine to explain in plain words, as education.
 
@@ -12621,7 +12621,7 @@ function sendyKnowledge() {
   if (sendyKnowledgeCache) return sendyKnowledgeCache;
   const parts = [SENDY_SITE_MAP];
   try { const r = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8'); const i = r.indexOf('\n## 5.'); parts.push('=== README — how the site works ===\n' + (i > 0 ? r.slice(0, i) : r)); } catch {}
-  for (const f of ['index', 'support', 'communities', 'newpairs', 'wall', 'watchlist', 'tracker', 'arcade', 'data', 'market', 'developers', 'privacy', 'whitepaper']) {
+  for (const f of ['index', 'support', 'communities', 'dex', 'wall', 'watchlist', 'tracker', 'arcade', 'data', 'developers', 'privacy', 'whitepaper']) {
     try { parts.push('=== the page ' + ROUTES.cleanPath(f + '.html') + (f === 'whitepaper' ? ' — the white paper, in full' : '') + ' ===\n' + sendyHtmlToText(fs.readFileSync(path.join(__dirname, 'public', f + '.html'), 'utf8'))); } catch {}
   }
   // the Terms are long and legal: Sendy gets the section index and points people to the section, never paraphrasing what it cannot see
@@ -22823,8 +22823,8 @@ function tgScanMessage(p) {
   const site = BASE_URL.replace(/\/+$/, '');
   /* the token's own scan page (Robinhood Chain pinned: the bot reads that chain only), not the radar list — the page with its full
      scan, and for a real-world asset the RWA card its note points to */
-  const scanHref = site + '/newpairs?scan=' + String(p.token.address).toLowerCase() + '&chain=robinhood';
-  L.push('🔎 <a href="' + tgEsc(scanHref) + '">' + (v.noScore ? 'Its real-world-asset card' : 'Full scan on the Scanner') + '</a> · <a href="' + tgEsc(BLOCKSCOUT + '/token/' + p.token.address) + '">Explorer</a>');
+  const scanHref = site + '/dex?scan=' + String(p.token.address).toLowerCase() + '&chain=robinhood';
+  L.push('🔎 <a href="' + tgEsc(scanHref) + '">' + (v.noScore ? 'Its real-world-asset card' : 'Full scan on Send Dex') + '</a> · <a href="' + tgEsc(BLOCKSCOUT + '/token/' + p.token.address) + '">Explorer</a>');
   L.push('');
   L.push('<i>🎉 Entertainment only — not financial advice, and never a signal to buy. Most new tokens go to zero. Do your own research.</i>');
   return L.join('\n');
@@ -23207,7 +23207,7 @@ function productionChecks() {
 
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => { console.log(`🚀 JustSendIt running at ${BASE_URL}`); console.log('🔐 Encryption key: ' + DATA_KEY_SOURCE + (KEY_RING_FILE ? ' (keyring: data key ' + KEYS.current + ', index epoch ' + KEYS.epoch + (!KEY_OWNER ? ', READ ONLY: ' + KEY_NOT_OWNER_WHY : (KEY_ROTATE_HOURS ? ', rotates every ' + KEY_ROTATE_HOURS + ' h' : ', data key rotation off') + (IDX_ROTATE_DAYS ? ', index every ' + IDX_ROTATE_DAYS + ' d' : '') + (keyEscrowOk() ? '' : ', PAUSED: no escrow')) + ')' : ' (single key, no rotation)') + ' · backups: ' + BACKUP_DIR + (BACKUP_OFF_VOLUME ? ' (separate volume)' : ' (same volume as the data)') + ' · admins: ' + ADMIN_USER_IDS.size + ' · Node ' + process.version); for (const x of KEY_ROT.boot) console.log('🔐 ' + x); if (KEY_ROT.lastError) console.error('🔴 ' + KEY_ROT.lastError); productionChecks(); tgStart().catch(() => {}); setTimeout(() => { seedOfficialCommunities().then(seedDemoCommunity).catch(() => {}).then(() => seedOfficialSquadLater()); }, 2500).unref(); });
 
-// The New Pairs Radar is a members' tab on the Scanner page (newpairs.html) — no background refresher runs, so
+// The New Pairs Radar is a members' view on Send Dex (dex.html; it was the Scanner page's tab) — no background refresher runs, so
 // the RPC/Blockscout/Dexscreener are not hit every 90s while nobody is looking. The /api/pairs/new endpoint
 // still lazy-builds on the first signed-in request, and the page only polls while that tab is showing.
 // To re-enable continuous background refresh, restore:
