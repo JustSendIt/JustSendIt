@@ -93,7 +93,7 @@ const settle = (anim, ms) => Promise.race([anim && anim.finished ? anim.finished
 
 // =================================================================== BLACKJACK
 const blackjack = {
-  key: "blackjack", icon: "🃏", tag: "3:2", blurb: "Beat the dealer. No hidden card exists.", rtp: "RTP 97.8% (perfect play)",
+  key: "blackjack", icon: "🃏", tag: "3:2", blurb: "Beat the dealer. No hidden card exists.", rtp: "97.8% back (perfect play)",
   mount({ ctl, board, api, meta }) {
     let action = 0, pend = null, holeEl = null, suitSeed = 0, beat = 0, gen = 0, cleaned = false, pillMode = "", hushed = false, lastDir = "player";
     const fresh = () => ({ active: false, orphan: false, done: false, pc: [], dc: [], dealChips: "", dealWei: 0n, dblWei: 0n, doubled: false, noDouble: false, player: null });
@@ -109,7 +109,7 @@ const blackjack = {
           <div class="bj-hand" data-h="d"></div>
         </section>
         <div class="bj-mid">
-          <svg class="bj-print" viewBox="0 0 600 104" aria-hidden="true"><defs><path id="gbjArc" d="M 34 14 Q 300 124 566 14"></path></defs><text><textPath href="#gbjArc" startOffset="50%" text-anchor="middle">BLACKJACK PAYS 3 TO 2</textPath></text></svg>
+          <svg class="bj-print" viewBox="0 0 600 104" aria-hidden="true"><defs><path id="gbjArc" d="M 34 14 Q 300 124 566 14"></path></defs><text><textPath href="#gbjArc" startOffset="50%" text-anchor="middle">BLACKJACK SENDS BACK 3 TO 2</textPath></text></svg>
           <div class="bj-rules">Dealer stands on all 17s · infinite shoe · no hidden card</div>
           <div class="bj-pill" role="status" aria-live="polite"><i></i><span></span></div>
         </div>
@@ -497,7 +497,7 @@ const blackjack = {
       btn[0].disabled = busy;
       btn[1].disabled = btn[2].disabled = busy;
       btn[3].disabled = busy || !canDouble();
-      btn[3].title = live && !dblBlocked() && !dblOk() ? "This stake is below the minimum to double" : "";
+      btn[3].title = live && !dblBlocked() && !dblOk() ? "This play is below the minimum to double" : "";
       if (!busy) btn.forEach((b) => b.classList.remove("bj-chosen"));
       shell.playBtn.disabled = live || busy;
       dnote.hidden = !(live && holeEl && holeEl.isConnected);
@@ -808,13 +808,13 @@ const blackjack = {
         const amt = api.chips(paid);
         const capped = paid < gamePay;
         const vs = `${Pt} vs ${Dt}`;
-        const title = { bj: "BLACKJACK!", win: "YOU WIN", dbust: "DEALER BUSTS", push: "PUSH", lose: "DEALER WINS", dealerbj: "DEALER BLACKJACK", bust: "BUST" }[kind];
+        const title = { bj: "BLACKJACK!", win: "NICE SEND", dbust: "DEALER BUSTS", push: "PUSH", lose: "DEALER TAKES IT", dealerbj: "DEALER BLACKJACK", bust: "BUST" }[kind];
         let sub = {
-          bj: "Pays 3 to 2", win: vs, dbust: `Dealer ${Dt}`,
+          bj: "3 to 2 back", win: vs, dbust: `Dealer ${Dt}`,
           push: Pt === 21 && Dt === 21 && a === 0 ? "Blackjack vs blackjack" : vs,
           lose: vs, dealerbj: `${Pt} vs blackjack`, bust: `${Pt} is over 21`,
         }[kind];
-        if (capped) sub += ` · paid ${amt} (capped)`;
+        if (capped) sub += ` · ${amt} back`;
         else if (win && !bannerShows) sub += ` · +${amt}`;
         else if (kind === "push") sub += ` · ${amt} back`;
 

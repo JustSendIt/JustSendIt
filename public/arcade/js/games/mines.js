@@ -102,7 +102,7 @@ const ORBIT = ["198,240,0", "69,229,255", "255,179,64"];
 
 // =================================================================== MINES
 const mines = {
-  key: "mines", icon: "💣", tag: "Cash out anytime", blurb: "Find gems, dodge mines, cash out before it blows.", rtp: "RTP up to 99%",
+  key: "mines", icon: "💣", tag: "Lock in anytime", blurb: "Find gems, dodge mines, lock it in before it blows.", rtp: "up to 99% back",
   mount({ ctl, board, api }) {
     // ---- state (everything shown after a reveal comes from the MinesStep event)
     let m = loadM();         // mines for the next / current round
@@ -141,7 +141,7 @@ const mines = {
         <div class="g-mines-now"><small>Multiplier</small><b>1.00×</b><span class="g-mines-sub"></span><i class="g-mines-flare" aria-hidden="true"></i></div>
         <div class="g-mines-next"><small>Next <span aria-hidden="true">💎</span></small><b>1.13×</b><span class="g-mines-gain"></span></div>
         <div class="g-mines-odds" title="Chance the next tile is a gem: face-down gems ÷ face-down tiles"><span class="g-mines-ring"><b>88%</b></span><small>safe</small></div>
-        <button class="g-mines-cashbtn" type="button" disabled><span>Cash out</span><small></small></button>
+        <button class="g-mines-cashbtn" type="button" disabled><span>Lock in</span><small></small></button>
       </div>
       <div class="g-mines-main">
         <div class="g-mines-stage">
@@ -401,7 +401,7 @@ const mines = {
       const d = s.match(/drand round (\d+)(?: \(~(\d+)s\))?/);
       if (d) return /is out/.test(s) ? "settling…" : `drawing${d[2] ? ` · ~${d[2]}s` : ""}`;
       if (/locking/i.test(s)) return "drawing…";
-      return pend?.tile != null ? "revealing…" : "cashing out…";
+      return pend?.tile != null ? "revealing…" : "locking in…";
     };
     const sync = () => {
       if (cleaned) return;
@@ -421,13 +421,13 @@ const mines = {
       const pay = active ? payPreview() : null;
       subEl.textContent = pend
         ? waitText()
-        : note1 || (active ? (pay != null ? `profit ≈ ${pay >= roundStake ? "+" + api.chips(pay - roundStake) : "−" + api.chips(roundStake - pay)}` : `${revealed} gem${revealed === 1 ? "" : "s"}`)
-          : last?.kind === "bust" ? (last.lost != null ? `lost ${api.chips(last.lost)} chips` : "round lost")
-          : last?.kind === "cash" ? `paid ${api.chips(last.pay)} chips`
+        : note1 || (active ? (pay != null ? `gain ≈ ${pay >= roundStake ? "+" + api.chips(pay - roundStake) : "−" + api.chips(roundStake - pay)}` : `${revealed} gem${revealed === 1 ? "" : "s"}`)
+          : last?.kind === "bust" ? (last.lost != null ? `${api.chips(last.lost)} Send Power gone` : "round over")
+          : last?.kind === "cash" ? `${api.chips(last.pay)} Send Power back`
           : orphan ? "a round is open" : "pick any tile");
       const canCash = (active || orphan) && !busyNow();
-      const cashText = pend && pend.tile == null ? "Cashing out…" : orphan && !active ? "Cash out open round" : "Cash out";
-      const cashAmt = canCash && active && pay != null ? `≈ ${api.chips(pay)} chips` : "";
+      const cashText = pend && pend.tile == null ? "Locking in…" : orphan && !active ? "Lock in the open round" : "Lock in";
+      const cashAmt = canCash && active && pay != null ? `≈ ${api.chips(pay)} Send Power` : "";
       cashBtn.disabled = !canCash;
       cashBtn.classList.toggle("is-live", canCash);
       cashBtn.firstElementChild.textContent = cashText;
@@ -443,7 +443,7 @@ const mines = {
         const pb = shell.playBtn;
         pb.disabled = !canCash;
         pb.classList.toggle("g-mines-live", canCash);
-        pb.textContent = pend ? (pend.tile != null ? "Revealing…" : "Cashing out…") : cashAmt ? `${cashText} · ≈ ${api.chips(pay)}` : canCash ? cashText : "Pick a tile ▦";
+        pb.textContent = pend ? (pend.tile != null ? "Revealing…" : "Locking in…") : cashAmt ? `${cashText} · ≈ ${api.chips(pay)}` : canCash ? cashText : "Pick a tile ▦";
         // also locked while a result animates: a new mines count mid-cash-out would redraw the ladder for the wrong round
         const lock = active || orphan || busyNow();
         shell.stake.disabled = lock;
@@ -648,7 +648,7 @@ const mines = {
       field.classList.add("is-bust");
       restart(nowEl, "is-crash");
       sync();
-      const lost = last?.lost != null ? `lost ${api.chips(last.lost)} chips` : "round lost";
+      const lost = last?.lost != null ? `${api.chips(last.lost)} Send Power gone` : "round over";
       showPlaque("is-bust", `<b>BOOM</b><span class="g-mines-pv">💥</span><small>${gems ? `${gems} gem${gems === 1 ? "" : "s"} found · ` : ""}${lost}</small>`, k);
       say(`Mine. ${lost}.`);
       later(900 * k, () => {
@@ -667,9 +667,9 @@ const mines = {
       restart(cashBtn, "is-paid");
       flash("is-cash");
       sync();
-      const paid = `paid ${api.chips(pay)} chips${capped ? " (capped)" : ""}`;
-      showPlaque(center ? "is-win" : "is-win is-settled", `<b>${cleared ? "BOARD CLEARED" : "CASHED OUT"}</b><span class="g-mines-pv">${fmtX(mult)}</span><small>${paid}</small>`, k);
-      say(`${cleared ? "Board cleared" : "Cashed out"} at ${fmtX(mult)}, ${paid}.`);
+      const paid = `${api.chips(pay)} Send Power back`;
+      showPlaque(center ? "is-win" : "is-win is-settled", `<b>${cleared ? "BOARD CLEARED" : "LOCKED IN"}</b><span class="g-mines-pv">${fmtX(mult)}</span><small>${paid}</small>`, k);
+      say(`${cleared ? "Board cleared" : "Locked in"} at ${fmtX(mult)}, ${paid}.`);
       await sleep(160 * k);
     };
 
@@ -698,7 +698,7 @@ const mines = {
       maxMult: () => Number(multAt(m, TILES - m)) / 1e18,
       // params = abi.encode(uint256 action, uint256 mines, uint256 tile); 0 start, 1 reveal, 2 cash out
       params: () => {
-        if (!queued) throw new Error(active || orphan ? "Pick a tile or cash out" : "Pick a tile to start a round");
+        if (!queued) throw new Error(active || orphan ? "Pick a tile or lock in" : "Pick a tile to start a round");
         return E(api, ["uint256", "uint256", "uint256"], [queued.action, m, queued.tile ?? 0]);
       },
       // only the opening bet carries a stake; reveals and cash-outs must send zero
@@ -751,11 +751,11 @@ const mines = {
               active = false;
               orphan = true;
               roundStake = null;
-              note1 = `a round was already open: ${api.chips(pay)} chips returned`;
+              note1 = `a round was already open: ${api.chips(pay)} Send Power returned`;
             } else if (action === 1 && (orphan || unseen())) {
               // a recovered round: the tile was opened on an earlier visit (or the round ended elsewhere)
               if (Pn?.tile != null) taken.add(Pn.tile);
-              note1 = "that tile was opened earlier: try another or cash out";
+              note1 = "that tile was opened earlier: try another or lock in";
             } else {
               active = false;
               orphan = false;
@@ -839,12 +839,12 @@ const mines = {
           active = false;
           orphan = true;
           roundStake = null;
-          note1 = "a round is open: cash out or keep picking";
+          note1 = "a round is open: lock in or keep picking";
         } else if (refused && a === 1 && (orphan || unseen())) {
           // a recovered round: the contract refuses a tile it already revealed on an earlier visit.
           // (Before, a refusal after the first adopted gem wrongly closed a round that was still open.)
           if (Pn?.tile != null) taken.add(Pn.tile);
-          note1 = "that tile was opened earlier: try another or cash out";
+          note1 = "that tile was opened earlier: try another or lock in";
         } else if (refused && (a === 1 || a === 2)) {
           active = false;
           orphan = false;
@@ -864,7 +864,7 @@ const mines = {
           <input id="mc" type="range" min="1" max="${TILES - 1}" step="1" value="${m}" aria-label="Number of mines">
           <div class="seg" id="gmq">${PRESETS.map((v) => `<button type="button" data-v="${v}">${v}</button>`).join("")}</div>
           <p class="g-mines-ctl-info" id="mm"></p>
-          <div class="g-mines-ctl-row"><button class="btn ghost sm" id="gmr" type="button" title="Pick a random face-down tile (R)">🎲 Random tile</button><span class="g-mines-ctl-keys"><kbd>R</kbd> random · <kbd>C</kbd> cash out</span></div>
+          <div class="g-mines-ctl-row"><button class="btn ghost sm" id="gmr" type="button" title="Pick a random face-down tile (R)">🎲 Random tile</button><span class="g-mines-ctl-keys"><kbd>R</kbd> random · <kbd>C</kbd> lock in</span></div>
           <p class="g-mines-ctl-note">No hidden layout: every tile is its own play, decided by its own random draw.</p>
         </div>`,
     });

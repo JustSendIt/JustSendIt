@@ -155,7 +155,7 @@ function drawDie(g, x, y, size, q, col, alpha, sx, sy, glow) {
 
 // =================================================================== DICE
 const dice = {
-  key: "dice", icon: "🎲", tag: "1%–98%", blurb: "Pick your odds. Roll under or over.", rtp: "RTP 99%",
+  key: "dice", icon: "🎲", tag: "1%–98%", blurb: "Pick your chance. Roll under or over.", rtp: "99% back",
   mount({ ctl, board, api }) {
     let chance = 4950, over = false;
     // set by dispose(): going back to the lobby only hides the stage, so the board stays connected
@@ -165,10 +165,10 @@ const dice = {
         <div class="g-dice-scene"></div>
         <div class="g-dice-streak" hidden></div>
         <div class="g-dice-hud">
-          <label class="g-dice-tile g-dice-t-mult"><span class="g-dice-k">Multiplier</span><span class="g-dice-v"><input class="g-dice-in" data-k="mult" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Payout multiplier"><i>×</i></span></label>
+          <label class="g-dice-tile g-dice-t-mult"><span class="g-dice-k">Multiplier</span><span class="g-dice-v"><input class="g-dice-in" data-k="mult" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Multiplier"><i>×</i></span></label>
           <button type="button" class="g-dice-tile g-dice-t-dir" aria-label="Swap roll under and roll over"><span class="g-dice-k"><span class="g-dice-dirk">Roll under</span><i class="g-dice-swap" aria-hidden="true">⇄</i></span><span class="g-dice-v g-dice-tgt"></span></button>
-          <label class="g-dice-tile g-dice-t-ch"><span class="g-dice-k">Win chance</span><span class="g-dice-v"><input class="g-dice-in" data-k="chance" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Win chance in percent"><i>%</i></span></label>
-          <div class="g-dice-tile g-dice-t-pr"><span class="g-dice-k">Profit on win</span><span class="g-dice-v g-dice-profit">–</span></div>
+          <label class="g-dice-tile g-dice-t-ch"><span class="g-dice-k">Chance</span><span class="g-dice-v"><input class="g-dice-in" data-k="chance" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Win chance in percent"><i>%</i></span></label>
+          <div class="g-dice-tile g-dice-t-pr"><span class="g-dice-k">Gain on a hit</span><span class="g-dice-v g-dice-profit">–</span></div>
         </div>
         <span class="g-dice-sr" aria-live="polite"></span>
       </div>`);
@@ -186,7 +186,7 @@ const dice = {
     const shell = new Shell({
       ctl, board, api, game, label: "Roll 🎲",
       extra: `<div class="g-dice-ctl">
-          <label class="g-dice-chl"><span class="g-dice-row"><span>Win chance</span><b id="chv"></b></span>
+          <label class="g-dice-chl"><span class="g-dice-row"><span>Chance</span><b id="chv"></b></span>
             <input id="chance" type="range" min="${MIN_C}" max="${MAX_C}" value="4950" step="${STEP}"></label>
           <div class="seg g-dice-pre" id="gdPre">${PRESETS.map(([c, t]) => `<button type="button" data-c="${c}">${t}</button>`).join("")}</div>
           <div class="seg" id="dir"><button type="button" data-v="0" class="on">Roll under</button><button type="button" data-v="1">Roll over</button></div>
@@ -232,8 +232,8 @@ const dice = {
       if (slider.value !== String(chance)) slider.value = String(chance);
       slider.style.setProperty("--p", (((chance - MIN_C) / (MAX_C - MIN_C)) * 100).toFixed(2) + "%");
       chv.textContent = (chance / 100).toFixed(2) + "%";
-      pays.textContent = `Pays ${fmtMult(m)}×`;
-      winIf.textContent = `win if roll ${targetTxt(chance, over)}`;
+      pays.textContent = `${fmtMult(m)}× back`;
+      winIf.textContent = `hits if you roll ${targetTxt(chance, over)}`;
       if (force || document.activeElement !== inMult) inMult.value = fmtMult(m);
       if (force || document.activeElement !== inCh) inCh.value = (chance / 100).toFixed(2);
       fit(inMult);
@@ -280,7 +280,7 @@ const dice = {
     const s = surface(scene, () => { L = null; force = true; });
     const cv = s.cv, g = s.g;
     cv.setAttribute("role", "img");
-    cv.setAttribute("aria-label", "Result bar. Drag along it to set your win chance.");
+    cv.setAttribute("aria-label", "Result bar. Drag along it to set your chance.");
     document.fonts?.ready.then(() => { force = true; }).catch(() => {}); // re-measure once the display font is in
 
     function layout() {
@@ -388,7 +388,7 @@ const dice = {
         S.lock = null;
         S.streak = won ? S.streak + 1 : 0;
         streakBadge(still);
-        sr.textContent = won ? "Win." : "No win.";
+        sr.textContent = won ? "Win." : "No hit.";
       } else {
         const F = (still ? 240 : 640) * k;
         Object.assign(d, { state: "fly", t0: now, F, k, fx: d.x, fy: d.y, roll, won, quiet });
@@ -427,7 +427,7 @@ const dice = {
       }
       streakBadge(still);
       if (won && !quiet && (S.streak === 3 || S.streak === 5 || (S.streak >= 10 && S.streak % 5 === 0))) sfx("streak");
-      sr.textContent = `Rolled ${bp2(roll)}: ${won ? "win" : "no win"} (needed ${targetTxt(snap.chance, snap.over)}).`;
+      sr.textContent = `Rolled ${bp2(roll)}: ${won ? "a hit" : "a miss"} (needed ${targetTxt(snap.chance, snap.over)}).`;
     }
 
     function streakBadge(still) {
@@ -726,12 +726,12 @@ const dice = {
       // caption (left out when the scene is too short to fit it under the number)
       if (!L.cap) return;
       g.font = `700 ${L.cfs}px ${BODY}`;
-      let txt = "Set your odds, then roll", col = "#949c8a";
+      let txt = "Set your chance, then roll", col = "#949c8a";
       if (S.mode === "spin") { txt = S.air > 1 ? `Rolling · ${S.air} dice in the air` : `Rolling${".".repeat(1 + (Math.floor(now / 320) % 3))}`; col = "#b6beac"; }
       else if (S.mode === "lock") { txt = "Revealing…"; col = "#f2f6ec"; }
       else if (S.mode === "final" && S.final) {
         const fz = S.final, tt = targetTxt(fz.snap.chance, fz.snap.over);
-        txt = fz.roll == null ? (fz.won ? "✓ WIN" : "✗ NO WIN") : fz.won ? `✓ ${bp2(fz.roll)} ${tt}` : `✗ needed ${tt}`;
+        txt = fz.roll == null ? (fz.won ? "✓ HIT" : "✗ MISS") : fz.won ? `✓ ${bp2(fz.roll)} ${tt}` : `✗ needed ${tt}`;
         col = fz.won ? "#c6f000" : "#ff8a8a";
       }
       g.fillStyle = col;
@@ -882,7 +882,7 @@ const dice = {
         if (y < H - 4) {
           g.font = `600 ${lf * 0.92}px ${BODY}`;
           g.fillStyle = `rgba(182,190,172,${0.45 + (still ? 0 : 0.25 * Math.sin(now / 420))})`;
-          g.fillText("◀  drag the bar to set your odds  ▶", w / 2, y);
+          g.fillText("◀  drag the bar to set your chance  ▶", w / 2, y);
         }
       }
     }

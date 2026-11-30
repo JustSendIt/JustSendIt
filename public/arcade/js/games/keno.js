@@ -128,7 +128,7 @@ register("keno.tension", () => [{ v: "rattle", count: 16, gap: 0.034, f: 1000, g
 
 // =================================================================== KENO
 const keno = {
-  key: "keno", icon: "🔢", tag: "Pick 1–10", blurb: "10 of 40 drawn. Hit them all for 1,432×.", rtp: "RTP ~98%",
+  key: "keno", icon: "🔢", tag: "Pick 1–10", blurb: "10 of 40 drawn. Hit them all for 1,432×.", rtp: "~98% back",
   mount({ ctl, board, api }) {
     const picks = new Set(loadPicks());
     const pending = new Map(); // bet n -> picks at the moment it was placed
@@ -150,7 +150,7 @@ const keno = {
           <p class="g-keno-sr" aria-live="polite"></p>
         </section>
         <div class="g-keno-gridbox"><div class="g-keno-grid" role="group" aria-label="Numbers 1 to 40">${cellsHtml}</div></div>
-        <aside class="g-keno-pay" aria-label="Paytable"></aside>
+        <aside class="g-keno-pay" aria-label="Multipliers"></aside>
       </div>
       <div class="g-keno-fx" aria-hidden="true"></div>
     </div>`);
@@ -197,7 +197,7 @@ const keno = {
       try {
         const p = BigInt(r?.payout ?? 0);
         if (p <= 0n) return none;
-        return typeof api.chips === "function" ? `paid ${api.chips(p)} chips` : "paid out";
+        return typeof api.chips === "function" ? `${api.chips(p)} Send Power back` : "Send Power back";
       } catch {
         return "settled";
       }
@@ -214,7 +214,7 @@ const keno = {
       pay.dataset.k = String(k);
       pay.classList.toggle("is-tops", !k);
       if (!k) {
-        pay.innerHTML = `<div class="g-keno-pay-h">Top prizes</div>
+        pay.innerHTML = `<div class="g-keno-pay-h">Top multipliers</div>
           <ol class="g-keno-pay-list">${range(1, MAX_PICKS).map((p) => `<li><span class="g-keno-pay-n">${p}</span><span class="g-keno-pay-l">pick${p > 1 ? "s" : ""}</span><b>${fmtX(KENO[p][p])}</b></li>`).join("")}</ol>
           <p class="g-keno-pay-foot">Hit every number you pick</p>
           <p class="g-keno-pay-sum">Pick 1–10 numbers · up to <b>${fmtX(KENO[10][10])}</b></p>`;
@@ -224,9 +224,9 @@ const keno = {
       const rows = [];
       KENO[k].forEach((m, hh) => m > 0 && rows.push([hh, m]));
       const zeroTo = rows[0][0] - 1;
-      pay.innerHTML = `<div class="g-keno-pay-h">Paytable <span>${k} pick${k > 1 ? "s" : ""}</span></div>
+      pay.innerHTML = `<div class="g-keno-pay-h">Multipliers <span>${k} pick${k > 1 ? "s" : ""}</span></div>
         <ol class="g-keno-pay-list">${rows.map(([hh, m]) => `<li data-h="${hh}"><span class="g-keno-pay-n">${hh}</span><span class="g-keno-pay-l">hit${hh > 1 ? "s" : ""}</span><b>${fmtX(m)}</b></li>`).join("")}</ol>
-        <p class="g-keno-pay-foot">${zeroTo > 0 ? `0–${zeroTo}` : "0"} hits pay 0</p>`;
+        <p class="g-keno-pay-foot">${zeroTo > 0 ? `0–${zeroTo}` : "0"} hits send back 0</p>`;
       payRows = [...pay.querySelectorAll("li")];
     };
     const scrollPay = () => {
@@ -657,7 +657,7 @@ const keno = {
     };
     const refresh = () => {
       const k = picks.size;
-      if (kinfo) kinfo.innerHTML = k ? `<b>${k}</b>/10 picked · top prize <b>${fmtX(KENO[k][k])}</b>` : `Tap or drag across the grid to pick up to 10 numbers`;
+      if (kinfo) kinfo.innerHTML = k ? `<b>${k}</b>/10 picked · top multiplier <b>${fmtX(KENO[k][k])}</b>` : `Tap or drag across the grid to pick up to 10 numbers`;
       savePicks(picks);
       if (busy()) return;
       renderPay(k);
@@ -818,7 +818,7 @@ const keno = {
         // a paying tier is reached: the multiplier itself pops out of the cell
         labelAt(at.x, at.y, fmtX(m), "#ffb340", ls * 1.2, T.label * 1.15);
         score.classList.add("is-winning");
-        nowEl.textContent = `Pays ${fmtX(m)}`;
+        nowEl.textContent = `${fmtX(m)} back`;
         flash(nowEl, "gk-bump", 450);
         play("keno.tier", st.hits);
         ringAt(at.x, at.y, at.s * 0.5, at.s * 2.2, "#ffb340", 0.8, 700, 3);
@@ -913,8 +913,8 @@ const keno = {
           // a win the pool or daily limit cut short pays less than the table: say so
           let capped = false;
           try { capped = multC > 0 && BigInt(r.payout) * 10000n < BigInt(r.stake) * BigInt(multC) * 95n; } catch {}
-          nowEl.textContent = multC > 0 ? fmtX(multC) + (capped ? " · capped" : "") : "No win";
-          const msg = `${hitsC} of ${k} hit · ${paidText(r, "no win this round")}${capped ? " (capped by the pool limit)" : ""}`;
+          nowEl.textContent = multC > 0 ? fmtX(multC) + (capped ? " · capped" : "") : "No hits";
+          const msg = `${hitsC} of ${k} hit · ${paidText(r, "nothing back this round")}`;
           status(msg);
           srEl.textContent = `Drawn: ${order.join(", ")}. ${msg}.`;
           if (k > 1 && hitsC === k && T.fly) {
@@ -929,7 +929,7 @@ const keno = {
         } catch (e) {
           // never let a display problem jam the Shell's reveal queue; still show the settled result
           console.error("keno: reveal failed", e);
-          if (alive()) showBare(r, "no win this round");
+          if (alive()) showBare(r, "nothing back this round");
           lastDoneAt = performance.now();
         } finally {
           revealing = false;

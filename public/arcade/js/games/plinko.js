@@ -84,7 +84,7 @@ const MAX_PARTS = 260, MAX_RIPPLES = 90, SLOTS = [0, -1, 1, -2, 2, -3, 3];
 
 // =================================================================== PLINKO
 const plinko = {
-  key: "plinko", icon: "🔻", tag: "Up to 647×", blurb: "Drop balls. Stream them in auto mode.", rtp: "RTP up to 97.7%",
+  key: "plinko", icon: "🔻", tag: "Up to 647×", blurb: "Drop balls. Stream them in auto mode.", rtp: "up to 97.7% back",
   mount({ ctl, board, api }) {
     const root = h(`<div class="surface g-plinko" role="img" aria-label="Plinko board"><div class="g-plinko-tip" hidden></div></div>`);
     board.append(root);

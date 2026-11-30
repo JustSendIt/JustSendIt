@@ -59,7 +59,7 @@ export class Shell {
     ctl.innerHTML = `
       ${extra}
       <div class="stake-row">
-        <label class="grow">Stake (${unitName}) <span class="muted small" id="stakeEth"></span><input id="stake" type="text" value="${this.plain(defWei)}" inputmode="decimal" autocomplete="off" spellcheck="false"></label>
+        <label class="grow">Send Power to play <span class="muted small" id="stakeEth"></span><input id="stake" type="text" value="${this.plain(defWei)}" inputmode="decimal" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="seg" id="quick"><button data-m="half">½</button><button data-m="double">2×</button><button data-m="min">Min</button><button data-m="max">Max</button></div>
       <button class="btn go big play" id="play">${label}</button>
@@ -69,8 +69,8 @@ export class Shell {
       </div>
       ${game.auto ? `<div class="auto" id="autoBox" hidden>
         <label>Plays <input id="autoN" type="number" min="1" max="500" value="25"></label>
-        <label>Stop if profit ≥ (${unitName}, 0 = off) <input id="autoWin" type="text" inputmode="decimal" value="0"></label>
-        <label>Stop if loss ≥ (${unitName}, 0 = off) <input id="autoLoss" type="text" inputmode="decimal" value="0"></label>
+        <label>Stop when up ≥ (${unitName}, 0 = off) <input id="autoWin" type="text" inputmode="decimal" value="0"></label>
+        <label>Stop when down ≥ (${unitName}, 0 = off) <input id="autoLoss" type="text" inputmode="decimal" value="0"></label>
         <button class="btn gold" id="autoGo">Start auto</button>
       </div>` : ""}
       <p class="status" id="st"></p>`;
@@ -235,7 +235,7 @@ export class Shell {
     this.$("#autoBox").hidden = true;
     play("open");
     while (this.auto && this.auto.left > 0) {
-      if (this.api.limits?.lossLimitHit()) return this.stopAuto("session loss limit reached");
+      if (this.api.limits?.lossLimitHit()) return this.stopAuto("session limit reached");
       if (this.inflight >= 3) {
         await sleep(80);
         continue;
@@ -247,8 +247,8 @@ export class Shell {
         if (!r || !this.auto) return;
         this.auto.net += BigInt(r.payout) - BigInt(r.stake);
         const net = this.auto.net;
-        if (winStop > 0n && net >= winStop) this.stopAuto(`profit target hit (+${this.api.chips(net)})`);
-        else if (lossStop > 0n && -net >= lossStop) this.stopAuto(`loss limit hit (-${this.api.chips(-net)})`);
+        if (winStop > 0n && net >= winStop) this.stopAuto(`goal reached (+${this.api.chips(net)})`);
+        else if (lossStop > 0n && -net >= lossStop) this.stopAuto(`limit reached (-${this.api.chips(-net)})`);
       });
       await sleep(this.turbo ? 120 : 350);
     }

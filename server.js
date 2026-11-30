@@ -12667,7 +12667,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% house edge, results from the server's random number generator); a win adds Send Power, a loss takes it, so levels and the leaderboard move with them; no coin, wallet or money; a banner to Sendy.GG at the top
+/arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; a banner to Sendy.GG at the top
 /sendygg — Sendy.GG: Send: Diamond Forge, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
@@ -20043,7 +20043,7 @@ const server = http.createServer(async (req, res) => {
         if (!rateLimit('arcade:' + me.id, 600, 6e4)) return bad(res, 'slow down — that is a lot of plays in a minute', 429);
         const b = await readBody(req);
         const stake = String(b.stake == null ? '0' : b.stake);
-        if (!/^\d{1,12}$/.test(stake)) return bad(res, 'a stake is a whole number of Send Power');
+        if (!/^\d{1,12}$/.test(stake)) return bad(res, 'a play is a whole number of Send Power');
         if (typeof b.params !== 'string' || b.params.length > 4000) return bad(res, 'that play is not one this game takes');
         return send(res, 200, arcadePlayTx(me.id, String(b.game || ''), Number(stake), b.params), { 'Cache-Control': 'no-store' });
       }

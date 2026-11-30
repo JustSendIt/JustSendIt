@@ -121,9 +121,9 @@ export function countUp(el, to, fmt, ms = 900) {
 }
 
 const TIERS = [
-  { min: 100, name: "EPIC WIN", cls: "epic", sound: "megawin" },
-  { min: 25, name: "MEGA WIN", cls: "mega", sound: "megawin" },
-  { min: 5, name: "BIG WIN", cls: "big", sound: "bigwin" },
+  { min: 100, name: "EPIC SEND", cls: "epic", sound: "megawin" },
+  { min: 25, name: "MEGA SEND", cls: "mega", sound: "megawin" },
+  { min: 5, name: "BIG SEND", cls: "big", sound: "bigwin" },
   { min: 1.0001, name: "WIN", cls: "win", sound: "win" },
 ];
 

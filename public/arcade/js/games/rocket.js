@@ -403,7 +403,7 @@ function drawRocket(g, x, y, ang, L, thrust, still) {
 
 // =================================================================== ROCKET RIDE
 const rocket = {
-  key: "rocket", icon: "🚀", tag: "Up to 100×", blurb: "Rocket Ride. Set your cash-out, ride the curve.", rtp: "RTP 99% · up to 100×",
+  key: "rocket", icon: "🚀", tag: "Up to 100×", blurb: "Rocket Ride. Set your lock-in, ride the curve.", rtp: "99% back · up to 100×",
   mount({ ctl, board, api }) {
     let target = 2;
     const tgtX100 = () => Math.round(target * 100);
@@ -428,7 +428,7 @@ const rocket = {
       maxMult: () => (Number.isFinite(target) ? clamp(tgtX100(), MIN_T, MAX_T) / 100 : 2),
       params: () => {
         // same rounding as the encoding below and the HUD, so what is shown is exactly what is bet
-        if (!validTarget()) throw new Error("cash-out must be 1.01× to 100×");
+        if (!validTarget()) throw new Error("lock-in must be 1.01× to 100×");
         return E(api, ["uint256"], [Math.round(target * 100)]);
       },
       anticipate: (n, turbo) => anticipate(n, turbo),
@@ -438,14 +438,14 @@ const rocket = {
     const shell = new Shell({
       ctl, board, api, game, label: "Launch 🚀",
       extra: `<div class="g-rocket-ctl">
-          <div class="g-rocket-row"><label for="tgt">Auto cash-out</label><b id="grChance"></b></div>
+          <div class="g-rocket-row"><label for="tgt">Lock-in point</label><b id="grChance"></b></div>
           <div class="g-rocket-in">
-            <button type="button" class="g-rocket-step" data-d="-1" aria-label="Lower the cash-out">−</button>
-            <input id="tgt" type="number" min="1.01" max="100" step="0.01" value="2.00" inputmode="decimal" aria-label="Auto cash-out multiplier">
-            <button type="button" class="g-rocket-step" data-d="1" aria-label="Raise the cash-out">+</button>
+            <button type="button" class="g-rocket-step" data-d="-1" aria-label="Lower the lock-in point">−</button>
+            <input id="tgt" type="number" min="1.01" max="100" step="0.01" value="2.00" inputmode="decimal" aria-label="Lock-in multiplier">
+            <button type="button" class="g-rocket-step" data-d="1" aria-label="Raise the lock-in point">+</button>
           </div>
           <div class="seg g-rocket-pre" id="tq">${PRESETS.map((v) => `<button type="button" data-v="${v}"${v === 2 ? ' class="on"' : ""}>${v}×</button>`).join("")}</div>
-          <div class="g-rocket-note">🚀 Every play launches its own rocket. Your cash-out is locked before launch: if the rocket reaches it, you're paid.</div>
+          <div class="g-rocket-note">🚀 Every play launches its own rocket. Your lock-in point is set before launch: if the rocket reaches it, it's yours.</div>
         </div>`,
     });
 
@@ -502,7 +502,7 @@ const rocket = {
     function hudIdle() {
       mode("idle");
       setVar("--g-rocket-s", "1");
-      txt(H.k, "Auto cash-out");
+      txt(H.k, "Lock-in point");
       big(validTarget() ? fmtX(tgtX100()) : "—");
       sub(validTarget() ? `${chanceTxt(tgtX100())} to reach it` : "Pick 1.01× to 100×");
     }
@@ -519,12 +519,12 @@ const rocket = {
       setVar("--g-rocket-s", "1");
       txt(H.k, "Hold · launching");
       big("1.00×");
-      sub(tgtX ? `Cash-out locked at ${fmtX(tgtX)}` : "");
+      sub(tgtX ? `Locked in at ${fmtX(tgtX)}` : "");
     }
     function hudFlight() {
       mode("flight");
       txt(H.k, "Multiplier");
-      sub(`Cash-out at ${fmtX(S.fl.tgtX)}`);
+      sub(`Lock-in at ${fmtX(S.fl.tgtX)}`);
     }
     function hudCrash() {
       const fl = S.fl;
@@ -534,9 +534,9 @@ const rocket = {
       H.cap.classList.remove("g-rocket-on");
       txt(H.k, "💥 Crashed at");
       big(fmtX(fl.crashX));
-      if (fl.won) sub(`✔ Cashed out at ${fmtX(fl.tgtX)}${fl.pay ? " · +" + fl.pay : ""}`, "ok");
+      if (fl.won) sub(`✔ Locked in at ${fmtX(fl.tgtX)}${fl.pay ? " · +" + fl.pay : ""}`, "ok");
       else sub(`Needed ${fmtX(fl.tgtX)}`, "bad");
-      say(`Crashed at ${fmtX(fl.crashX)}. ${fl.won ? `You cashed out at ${fmtX(fl.tgtX)}.` : `Your cash-out was ${fmtX(fl.tgtX)}.`}`);
+      say(`Crashed at ${fmtX(fl.crashX)}. ${fl.won ? `You locked in at ${fmtX(fl.tgtX)}.` : `Your lock-in point was ${fmtX(fl.tgtX)}.`}`);
       anim([{ transform: "scale(1.35) rotate(-4deg)" }, { transform: "scale(1)" }], 420, "cubic-bezier(.2,1.8,.4,1)");
     }
     function hudScrub() {
@@ -734,7 +734,7 @@ const rocket = {
       S.pt = 0;
       txt(H.k, "Same rocket · same round");
       if (res.won) {
-        sub(`✔ Cashed out at ${fmtX(res.tgtX)}${res.pay ? " · +" + res.pay : ""}`, "ok");
+        sub(`✔ Locked in at ${fmtX(res.tgtX)}${res.pay ? " · +" + res.pay : ""}`, "ok");
         play("rocket.flag");
         const P = S.P, ln = Math.log(res.tgtX / 100), fx = xOf(P, tOfLn(ln)), fy = yOf(P, ln);
         ring(fx, fy, C.lime, P.L * 0.1, P.L * 1.4, 0.6, 3);
@@ -745,7 +745,7 @@ const rocket = {
         play("rocket.miss");
       }
       bump();
-      say(`Same round, crashed at ${fmtX(S.fl.crashX)}. ${res.won ? `Cashed out at ${fmtX(res.tgtX)}.` : `Your cash-out was ${fmtX(res.tgtX)}.`}`);
+      say(`Same round, crashed at ${fmtX(S.fl.crashX)}. ${res.won ? `Locked in at ${fmtX(res.tgtX)}.` : `Your lock-in point was ${fmtX(res.tgtX)}.`}`);
       await waitMs(turbo ? 320 : 820);
     }
     async function settleOnly(res, turbo) { // no crash point in the result: show only what was settled
@@ -755,9 +755,9 @@ const rocket = {
       S.pt = 0;
       mode("scrub");
       txt(H.k, "Settled");
-      big(res.won ? "WIN" : "NO WIN");
+      big(res.won ? "WIN" : "MISSED");
       sub(res.won && res.pay ? `+${res.pay}` : "", res.won ? "ok" : "");
-      say(res.won ? `Settled: win${res.pay ? ", +" + res.pay : ""}.` : "Settled: no win.");
+      say(res.won ? `Settled: locked in${res.pay ? ", +" + res.pay : ""}.` : "Settled: missed.");
       await waitMs(turbo ? 250 : 700);
       if (!alive || S.phase !== "scrub") return;
       if (S.pending.size) toHold(firstPending()?.tgtX); // more bets waiting: back on the pad
@@ -837,8 +837,8 @@ const rocket = {
       ring(fx, fy, C.lime, P.L * 0.1, P.L * 1.6, 0.7, 3);
       const [vx, vy] = toView(fx, fy);
       burst(vx, vy, "spark", 22, 0.6);
-      sub(`✔ Cashed out at ${fmtX(fl.tgtX)}${fl.pay ? " · +" + fl.pay : ""}`, "ok");
-      say(`Cashed out at ${fmtX(fl.tgtX)}.`);
+      sub(`✔ Locked in at ${fmtX(fl.tgtX)}${fl.pay ? " · +" + fl.pay : ""}`, "ok");
+      say(`Locked in at ${fmtX(fl.tgtX)}.`);
     }
 
     function explode(P) {
@@ -1341,7 +1341,7 @@ const rocket = {
       for (const mk of list) {
         const ln = Math.log(mk.view ?? mk.x100 / 100), y = yOf(P, ln);
         const col = mk.state === "won" ? C.lime : mk.state === "lost" ? C.red : C.gold;
-        let label = mk.state === "won" ? `✔ ${fmtX(mk.x100)}` : mk.state === "lost" ? `✕ needed ${fmtX(mk.x100)}` : `cash-out ${fmtX(mk.x100)}`;
+        let label = mk.state === "won" ? `✔ ${fmtX(mk.x100)}` : mk.state === "lost" ? `✕ needed ${fmtX(mk.x100)}` : `lock-in ${fmtX(mk.x100)}`;
         if (mk.cnt > 1 && mk.state === "lost") label += ` ×${mk.cnt}`;
         if (y < P.Y1 - 2) { // above the visible scale: point at it from the top
           const yy = topY + fs * 0.9 + used.length * fs * 1.8;

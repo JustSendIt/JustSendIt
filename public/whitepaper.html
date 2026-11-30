@@ -1141,22 +1141,22 @@ what you earn = base points &times; ( 1
       <!-- 12 -->
       <section id="s12">
         <div class="sec-head"><span class="sec-num">12</span><h2>The Arcade</h2></div>
-        <p>Nine games, played with <strong>Send Power</strong>: Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno and Coinflip. They are SendArcade&rsquo;s games &mdash; its screens, its sounds and its payout tables &mdash; with one change: the stake is your Send Power, never a coin.</p>
-        <p>You choose a stake, any whole number of Send Power up to all you have, and play. The stake leaves your Send Power as you play and whatever the game pays comes straight back, in the same moment. A win adds to your Send Power and a loss takes from it, so your level, your title and your place on the leaderboard rise and fall with the games.</p>
+        <p>Nine games, played with <strong>Send Power</strong>: Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno and Coinflip. They are SendArcade&rsquo;s games &mdash; its screens, its sounds and its tables of what comes back &mdash; with one change: you play with your Send Power, never a coin.</p>
+        <p>You choose how much Send Power to play, any whole number up to all you have, and send it. It leaves your Send Power as you play and whatever the game sends back comes straight in, in the same moment. A good send adds to your Send Power and a miss takes from it, so your level, your title and your place on the leaderboard rise and fall with the games.</p>
         <div class="figure">
-house edge      =  1% of every stake (the rest is what the game plays)
+the Arcade keeps  1% of every play (the rest is what the game plays)
 
-   Coinflip      a win pays  2&times; the 99%        return 99%
-   Dice          a win pays  1 / chance              return 99%
-   Rocket Ride   your cash-out &times; the 99%, if the rocket reaches it
-   Plinko, Keno, Just Spin It, Roulette, Mines, Blackjack: each game&rsquo;s own table, returning at most 99%
-          <div class="cap">Over many plays you get back a little less than you stake. Each game&rsquo;s card shows its return.</div>
+   Coinflip      a right call sends back  2&times; the 99%     99% back
+   Dice          a hit sends back  1 / chance              99% back
+   Rocket Ride   your lock-in point &times; the 99%, if the rocket reaches it
+   Plinko, Keno, Just Spin It, Roulette, Mines, Blackjack: each game&rsquo;s own table, at most 99% back
+          <div class="cap">Over many plays a little less comes back than you put in. Each game&rsquo;s card shows how much comes back on average.</div>
         </div>
         <h3>Where the results come from</h3>
         <p>For every play the server draws 32 random bytes from its cryptographic random number generator, plays the game on them and keeps them with the play. Mines and Blackjack draw again for every tile and every card, so no board or deck exists ahead of time to be read.</p>
         <div class="note">
           <span class="lbl">The honest limits of that</span>
-          <p>This is fair but not provably fair: you are trusting the server&rsquo;s generator. SendArcade&rsquo;s own version settles on a blockchain with a public randomness beacon; this one does not. Send Power has no monetary value, so nothing here can win or lose money.</p>
+          <p>This is fair but not provably fair: you are trusting the server&rsquo;s generator. SendArcade&rsquo;s own version settles on a blockchain with a public randomness beacon; this one does not. Send Power has no monetary value, so no money is ever involved here.</p>
         </div>
         <p>A Mines board or a Blackjack hand left unfinished is settled as it stands when you start the next one: the board cashes out, the hand stands. Until 29 November 2026 the Arcade held Rocket Run, a free daily flight for a temporary boost, a free slot machine and a hub of the site&rsquo;s competitions; they left the page that day, and the competitions&rsquo; boards still show on your dashboard and on every Send Wall.</p>
         <h3>Send: Diamond Forge, on Sendy.GG</h3>
@@ -1389,7 +1389,7 @@ house edge      =  1% of every stake (the rest is what the game plays)
           <li><strong>Encryption protects a stolen database, not a stolen server.</strong> If an attacker took the key as well as the data, the scrambling would not save you.</li>
           <li><strong>Sign in with Send rests on this site.</strong> It is one server, not a network: if the site is down, nobody can sign in to an app with it, and an app has to trust this site&rsquo;s word about who you are. An app that was handed your details can keep what it was handed; Revoke stops it getting more.</li>
           <li><strong>A wall&rsquo;s song is not copy-protected.</strong> Its player offers no Download item (<code>controlslist=nodownload</code>), but that only tidies the menu: the file is served from a public address like every upload, and anyone who wants a copy can save it from there. Share only music you are happy for anyone to keep.</li>
-          <li><strong>The Arcade is fair but not provably fair.</strong> You are trusting the server's random number generator. The stake is Send Power, which has no monetary value.</li>
+          <li><strong>The Arcade is fair but not provably fair.</strong> You are trusting the server's random number generator. You play with Send Power, which has no monetary value.</li>
           <li><strong>Points are not money.</strong> They cannot be cashed out, sold or transferred, and they never will be.</li>
           <li><strong>Nothing here is advice.</strong> The site shows what the blockchain says. What you do about it is yours to decide, and most new coins go to zero.</li>
         </ul>

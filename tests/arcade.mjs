@@ -161,7 +161,7 @@ try {
   check('  ...and every other page still frames nothing of ours and may not be framed', !/frame-src 'self'/.test(cspOf(other)) && /frame-ancestors 'none'/.test(cspOf(other)) && other.headers.get('x-frame-options') === 'DENY');
   check('the Arcade page is the frame (described, fullscreen allowed) and its sign-in glue, with Rocket Run, the slot machine and the competitions gone', /<iframe class="arc-frame" id="arc-frame" src="\/arcade\/play" title="[^"]{20,}" allow="fullscreen" allowfullscreen><\/iframe>/.test(ARC)
     && /<script src="arcadepage\.js"><\/script>/.test(ARC) && !/arcade\.js"|slots\.js|compete\.js|slots\.css|compete\.css|id="arc-game"|id="slots"|id="cmp"/.test(ARC) && ['arcade.js', 'slots.js', 'compete.js', 'slots.css', 'compete.css'].every((f) => !existsSync(path.join(ROOT, 'public', f))));
-  check('  ...and it says what the stake is: Send Power only, no monetary value, no coin, wallet or money, 18+', /Send Power only/.test(ARC) && /no monetary value/.test(ARC) && /no coin, wallet or money is involved in any play/.test(ARC) && /18\+/.test(ARC) && /1% house edge/.test(ARC));
+  check('  ...and it says what is played: Send Power only, no monetary value, no coin, wallet or money, 18+', /Send Power only/.test(ARC) && /no monetary value/.test(ARC) && /no coin, wallet or money is involved in any play/.test(ARC) && /18\+/.test(ARC) && /1% of every play stays with the Arcade/.test(ARC));
   const PAGEJS = read('arcadepage.js'), MAIN = read('arcade/js/main.js'), SFXA = read('arcade/js/sfx.js'), PLAY = read('arcade/play.html');
   check('the frame asks the page to sign in, and the page takes that only from its own frame on this origin, then reloads it as the new member', /postMessage\(\{ type: "arcade:signin" \}, location\.origin\)/.test(MAIN) && /e\.origin !== location\.origin \|\| e\.source !== frame\.contentWindow/.test(PAGEJS) && /AUTH\.open\(\)/.test(PAGEJS) && /'auth:change'/.test(PAGEJS));
   check('  ...the games page loads only this site\'s files (its own scripts as modules, no inline script) and SendArcade\'s nine game screens', /<script type="module" src="\/arcade\/js\/main\.js"><\/script>/.test(PLAY) && !/<script>(?!\s*<\/script>)/.test(PLAY) && !/(src|href)="https?:\/\//.test(PLAY)
@@ -171,6 +171,21 @@ try {
   const GAMEJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack'].map((g) => read('arcade/js/games/' + g + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
   const said = [...GAMEJS.matchAll(/(["'`])((?:(?!\1).){0,200}?)\1/g)].map((m) => m[2]).filter((t) => /drand|on-chain|pool cap|another wallet|Multiplayer|rides the same rocket/i.test(t) && !/^\/|\\|^[\w.]+$/.test(t));
   check('  ...and nothing the game screens say is about a chain, drand, a pool or a wallet any more (none of it is true here)', said.length === 0, said.slice(0, 4).join(' | '));
+  /* owner, 2026-11-30: "On the arcade tab do not use any gambling terms, use more play send type words" — every word the Arcade shows
+     (the page, the frame, every game's screen, the result banners, Sendy's notes and tips for it) is a play or a send */
+  const GAMBLE = /\b(?:stakes?|staked|bets?|betting|wager\w*|gambl\w*|odds|payouts?|pays|paid|jackpots?|cash[- ]?outs?|cashing|cashed|casino|house edge|rtp|chips?|profit|loss(?:es)?|winnings|prizes?|wins?|won|lose|lost)\b/i;
+  const visible = (h) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, ' ').replace(/<head>[\s\S]*?<\/head>/, ' ').replace(/<[^>]*>/g, ' ');
+  const shown = [];
+  for (const [n, t] of [['arcade.html', visible(ARC)], ['arcade/play.html', visible(PLAY)]]) for (const m of t.split(/(?<=[.!?])\s+/)) if (GAMBLE.test(m)) shown.push(n + ': ' + m.trim().slice(0, 90));
+  const SHOWNJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack'].map((g) => 'games/' + g).concat(['shell', 'fx', 'main']).map((f) => read('arcade/js/' + f + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
+  for (const m of SHOWNJS.matchAll(/(["'`])((?:(?!\1)[^\n\\]|\\.){0,240}?)\1/g)) {
+    // (code inside a template is not words: a variable tested or read — won ?, profit !== hits, fl.won — is left out)
+    const t = m[2].replace(/<[^>]*>/g, ' ').replace(/\$\{[^}]*\}/g, ' ').replace(/[\w.]+\s*(?:\?|!==|===|&&|\|\||>=?|<=?)/g, ' ').replace(/\.\w+/g, ' ').replace(/\b(?:class|id|data-[\w-]+)="[^"]*"?/g, ' ').replace(/\bg-[\w-]+/g, ' ');
+    if (/\s/.test(t.trim()) && !/^[\w.#:\-, \[\]="]+$/.test(t.trim()) && GAMBLE.test(t)) shown.push('js: ' + t.trim().slice(0, 90));
+  }
+  const SY = read('sendy.js'), arcNote = (/'arcade': \{[\s\S]*?answer: '((?:[^'\\]|\\.)*)'/.exec(SY) || [])[1] || '', arcTips = (/'\/arcade': \{ tips: \[([^\]]*)\]/.exec(SY) || [])[1] || '';
+  if (GAMBLE.test(arcNote)) shown.push('sendy note: ' + arcNote.slice(0, 90)); if (GAMBLE.test(arcTips)) shown.push('sendy tips: ' + arcTips.slice(0, 90));
+  check('  ...and nothing the Arcade shows uses a gambling word (no stake, bet, odds, payout, jackpot, cash-out, house edge, RTP, chips, win or loss): plays and sends', shown.length === 0 && arcNote.length > 50 && arcTips.length > 20, shown.slice(0, 5).join(' | '));
 } catch (e) { check('the page checks ran to the end', false, e && e.stack); }
 
 /* ═══ 4. a muted headless Chrome ═══ */

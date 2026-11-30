@@ -125,7 +125,7 @@ const fmtX = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(2)) + "×";
 
 // classic "racetrack" bets, each built from ordinary table chips
 const PRESETS = {
-  voisins: { name: "Voisins du zéro: the 17 numbers around zero (9 chips on 7 plays).", bets: [[0, 2, 3], [0, 2, 3], [4, 7], [12, 15], [18, 21], [19, 22], [32, 35], [25, 26, 28, 29], [25, 26, 28, 29]] },
+  voisins: { name: "Voisins du zéro: the 17 numbers around zero (9 markers on 7 plays).", bets: [[0, 2, 3], [0, 2, 3], [4, 7], [12, 15], [18, 21], [19, 22], [32, 35], [25, 26, 28, 29], [25, 26, 28, 29]] },
   tiers: { name: "Tiers du cylindre: the 12 numbers opposite zero (6 splits).", bets: [[5, 8], [10, 11], [13, 16], [23, 24], [27, 30], [33, 36]] },
   orph: { name: "Orphelins: the 8 numbers left over (1 straight + 4 splits).", bets: [[1], [6, 9], [14, 17], [17, 20], [31, 34]] },
   zero: { name: "Jeu zéro: the 7 numbers nearest zero (4 plays).", bets: [[0, 3], [12, 15], [32, 35], [26]] },
@@ -214,7 +214,7 @@ const BADGE = { red: ["#ff6b7d", "#c8162f", "#6e0a19"], black: ["#565c66", "#1a1
 
 // =================================================================== game
 const roulette = {
-  key: "roulette", icon: "🎡", tag: "Single zero", blurb: "European wheel. Spread up to 10 chips; straight up pays 36×.", rtp: "RTP 96.3%",
+  key: "roulette", icon: "🎡", tag: "Single zero", blurb: "European wheel. Spread up to 10 markers; a single number sends back 36×.", rtp: "96.3% back",
   mount({ ctl, board, api }) {
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
     const timers = new Set();
@@ -227,9 +227,9 @@ const roulette = {
     // ------------------------------------------------------------ DOM
     const numsHTML = R36.map((n) => {
       const c = cOf(n), r = rOf(n);
-      return `<button type="button" class="rl-n ${colorOf(n)}" data-n="${n}" style="--hc:${c + 1};--hr:${r + 1};--vc:${3 - r};--vr:${c + 1}" aria-label="${n} ${colorOf(n)}, straight up pays 36×"><span>${n}</span></button>`;
+      return `<button type="button" class="rl-n ${colorOf(n)}" data-n="${n}" style="--hc:${c + 1};--hr:${r + 1};--vc:${3 - r};--vr:${c + 1}" aria-label="${n} ${colorOf(n)}, a single number sends back 36×"><span>${n}</span></button>`;
     }).join("");
-    const outHTML = OUTSIDE.map((d) => `<button type="button" class="rl-out${d.side ? " side" : ""}" data-k="${d.key}" style="--ha:${d.ha};--va:${d.va}" aria-label="${d.name}, pays ${fmtX(36 / d.nums.length)}">${d.gem ? `<i class="rl-gem ${d.gem}"></i>` : `<span>${d.lbl}</span>`}</button>`).join("");
+    const outHTML = OUTSIDE.map((d) => `<button type="button" class="rl-out${d.side ? " side" : ""}" data-k="${d.key}" style="--ha:${d.ha};--va:${d.va}" aria-label="${d.name}, sends back ${fmtX(36 / d.nums.length)}">${d.gem ? `<i class="rl-gem ${d.gem}"></i>` : `<span>${d.lbl}</span>`}</button>`).join("");
     const root = h(`<div class="g-roulette rl-board">
       <div class="rl-root">
         <div class="rl-wbox">
@@ -239,7 +239,7 @@ const roulette = {
         </div>
         <div class="rl-tbox">
           <div class="rl-table" role="group" aria-label="Roulette table">
-            <button type="button" class="rl-zero" data-n="0" style="--ha:1/1/4/2;--va:1/3/2/6" aria-label="0 green, straight up pays 36×"><span>0</span></button>
+            <button type="button" class="rl-zero" data-n="0" style="--ha:1/1/4/2;--va:1/3/2/6" aria-label="0 green, a single number sends back 36×"><span>0</span></button>
             <div class="rl-nums" style="--ha:1/2/4/14;--va:2/3/14/6">${numsHTML}<div class="rl-layer"></div></div>
             ${outHTML}
             <div class="rl-sheen" aria-hidden="true"></div>
@@ -347,7 +347,7 @@ const roulette = {
     }
     function tooMany() {
       snd("error");
-      if (shell) shell.st.textContent = `Up to ${MAX_SPOTS} different plays per spin. Tap a chip already on the table to stack it.`;
+      if (shell) shell.st.textContent = `Up to ${MAX_SPOTS} different plays per spin. Tap a marker already on the table to stack it.`;
       const slip = ctl.querySelector(".rl-slip");
       if (slip?.animate && !mq.matches) slip.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 260 });
     }
@@ -356,7 +356,7 @@ const roulette = {
       if (p === "lucky") {
         const pool = range(0, 36);
         bets = Array.from({ length: 5 }, () => [pool.splice(Math.floor(Math.random() * pool.length), 1)[0]]);
-        msg = `Lucky 5: straight up on ${bets.map((b) => b[0]).join(", ")}.`;
+        msg = `Lucky 5: single numbers ${bets.map((b) => b[0]).join(", ")}.`;
       } else if (PRESETS[p]) {
         ({ bets, name: msg } = PRESETS[p]);
       } else return;
@@ -399,7 +399,7 @@ const roulette = {
         const b = sp.el.firstChild;
         if (b.textContent !== txt) b.textContent = txt;
         sp.el.dataset.len = String(Math.min(5, txt.length));
-        sp.el.title = `${betName(sp.nums)} · pays ${fmtX(36 / sp.pop)} · ${u} chip${u > 1 ? "s" : ""} = ${amt} of your stake`;
+        sp.el.title = `${betName(sp.nums)} · sends back ${fmtX(36 / sp.pop)} · ${u} marker${u > 1 ? "s" : ""} = ${amt} of your play`;
         if ((fresh || sp.key === popKey) && !mq.matches && sp.el.animate) {
           sp.el.animate([{ transform: "translateY(-55%) scale(1.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 300, delay, easing: "cubic-bezier(.2,1.6,.4,1)", fill: "backwards" });
         }
@@ -417,12 +417,12 @@ const roulette = {
       q("#rlN").textContent = String(list.length);
       q("#rlBest").textContent = list.length ? (best / 10000).toFixed(2) + "×" : "–";
       q("#rlCov").textContent = list.length
-        ? `Pays on ${hits}/37 numbers (${((hits / 37) * 100).toFixed(1)}%)${profit !== hits ? ` · profit on ${profit}` : ""}`
-        : "Tap the table to place chips";
+        ? `Hits on ${hits}/37 numbers (${((hits / 37) * 100).toFixed(1)}%)${profit !== hits ? ` · profit on ${profit}` : ""}`
+        : "Tap the table to place markers";
       mapBars().forEach((el, n) => {
         el.style.setProperty("--v", best ? (bps[n] / best).toFixed(3) : "0");
         el.className = (bps[n] > 10000 ? "p" : bps[n] > 0 ? "h" : "") + (n === S.lastNum ? " last" : "");
-        el.title = `${n}: ${bps[n] ? "pays " + (bps[n] / 10000).toFixed(2) + "×" : "no win"}`;
+        el.title = `${n}: ${bps[n] ? "sends back " + (bps[n] / 10000).toFixed(2) + "×" : "nothing back"}`;
       });
     }
     function changed(popKey, delay) {
@@ -1152,10 +1152,10 @@ const roulette = {
       },
       params() {
         const list = [...spots.values()];
-        if (!list.length) throw new Error("Place at least one chip on the table first.");
+        if (!list.length) throw new Error("Place at least one marker on the table first.");
         const shares = sharesOf(list);
         if (list.length > MAX_SPOTS || shares.reduce((a, b) => a + b, 0) !== 10000 || list.some((sp, i) => !POPS.has(sp.pop) || shares[i] < 1)) {
-          throw new Error("That chip layout is not valid. Clear the table and try again.");
+          throw new Error("That marker layout is not valid. Clear the table and try again.");
         }
         lastSnap = list.map((sp, i) => ({ key: sp.key, nums: sp.nums, pop: sp.pop, share: shares[i], X: sp.X, Y: sp.Y, out: sp.out, zero: sp.zero }));
         return E(api, ["uint64[]", "uint16[]"], [list.map((sp) => sp.mask), shares]);
@@ -1219,7 +1219,7 @@ const roulette = {
         </div>
         <div class="rl-tools"><button type="button" class="btn ghost sm" id="rlUndo">↶ Undo</button><button type="button" class="btn ghost sm" id="rlClear">✕ Clear</button></div>
         <div class="rl-pre" id="rlPre"><button type="button" data-p="voisins">Voisins</button><button type="button" data-p="tiers">Tiers</button><button type="button" data-p="orph">Orphelins</button><button type="button" data-p="zero">Jeu 0</button><button type="button" data-p="lucky">🎲 Lucky 5</button></div>
-        <details class="rl-help"><summary>How to play</summary><p>Tap a number for straight up (36×). Tap the line between two numbers for a split (18×), a corner for four (9×), the outer edge of a column of three for a street (12×) or between two of them for a six line (6×). Dozens and columns pay 3×, red/black/odd/even/low/high 2×. Tap again to stack; right-click or long-press takes a chip off. Your stake is shared across your plays by chip count.</p></details>
+        <details class="rl-help"><summary>How to play</summary><p>Tap a number for straight up (36×). Tap the line between two numbers for a split (18×), a corner for four (9×), the outer edge of a column of three for a street (12×) or between two of them for a six line (6×). Dozens and columns send back 3×, red/black/odd/even/low/high 2×. Tap again to stack; right-click or long-press takes a marker off. Your Send Power is shared across your plays by marker count.</p></details>
       </div>`,
     });
     // a clicked button keeps focus and would take the next Space (undo again, re-roll Lucky 5)

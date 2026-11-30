@@ -112,7 +112,7 @@ const PAYTABLE = `<div class="paytable g-slots-pay">
   <span data-k="t4">🚀🚀🚀 <b>333×</b></span><span data-k="t6">💎💎💎 <b>83×</b></span><span data-k="t2">🔔🔔🔔 <b>33×</b></span>
   <span data-k="t5">🍇🍇🍇 <b>20×</b></span><span data-k="t3">🍊🍊🍊 <b>13×</b></span><span data-k="t1">🍋🍋🍋 <b>10×</b></span>
   <span data-k="t0">🍒🍒🍒 <b>8.3×</b></span><span data-k="r2">any 🚀🚀 <b>3.3×</b></span><span data-k="c2">🍒🍒 <b>1.66×</b></span>
-  <span data-k="c1">🍒 <b>0.66×</b></span><span class="sl-note">Middle line pays. 🍒 and 🍒🍒 count from the left reel.</span></div>`;
+  <span data-k="c1">🍒 <b>0.66×</b></span><span class="sl-note">Middle line counts. 🍒 and 🍒🍒 count from the left reel.</span></div>`;
 
 // ------------------------------------------------------------------ canvas helpers
 function mk(w, hh) {
@@ -249,7 +249,7 @@ function ledImage(cv, W, H, d, text, rgb) {
 
 // =================================================================== SLOTS (Just Spin It)
 const slots = {
-  key: "slots", icon: "🎰", tag: "Jackpot 333×", blurb: "Just Spin It, from SendRH.com. Pull the lever.", rtp: "RTP 97.9% · 🚀🚀🚀 333×",
+  key: "slots", icon: "🎰", tag: "Rocket line 333×", blurb: "Just Spin It, from SendRH.com. Pull the lever.", rtp: "97.9% back · 🚀🚀🚀 333×",
   mount({ ctl, board, api }) {
     const root = h(`<div class="g-slots"><div class="surface sl-stage"></div><div class="sl-sr" role="status" aria-live="polite"></div></div>`);
     board.append(root);
@@ -732,8 +732,8 @@ const slots = {
       const combo = d.ok && j.key ? (j.three ? SYM[j.s[0]].repeat(3) : j.key === "r2" ? "🚀🚀" : j.key === "c2" ? "🍒🍒" : "🍒") : "";
       const jackpot = d.ok && j.key === "t4";
       const msg = won
-        ? { text: `${combo ? combo + "  " : ""}${jackpot ? "JACKPOT" : "WIN"} · ${xs}×`, col: jackpot ? GOLD : LIME }
-        : ret ? { text: `${combo ? combo + "  " : ""}RETURNS ${xs}×`, col: GOLD } : { text: "NO WIN", col: MUTE };
+        ? { text: `${combo ? combo + "  " : ""}${jackpot ? "ROCKET LINE" : "NICE SPIN"} · ${xs}×`, col: jackpot ? GOLD : LIME }
+        : ret ? { text: `${combo ? combo + "  " : ""}RETURNS ${xs}×`, col: GOLD } : { text: "NO LINE", col: MUTE };
       st.tmsg = null;
       st.res = { kind: won ? "win" : ret ? "ret" : "none", msg, three: !!(d.ok && j.three), reels: lit, sym: j.s || [], until: now + (turbo ? 1500 : 3400) };
       const res = st.res;
@@ -783,7 +783,7 @@ const slots = {
       let amt = "";
       try { amt = api.chips(pay); } catch {}
       const syms = (j.s || []).map((x) => SYM[x]).join(" ");
-      srEl.textContent = `${syms ? syms + ": " : ""}${won ? `win, ${xs}× (${amt})` : ret ? `returns ${xs}× (${amt})` : "no win"}.`;
+      srEl.textContent = `${syms ? syms + ": " : ""}${won ? `nice spin, ${xs}× back (${amt})` : ret ? `${xs}× back (${amt})` : "no line"}.`;
     }
 
     // ---------------------------------------------------------- coins and sparkles

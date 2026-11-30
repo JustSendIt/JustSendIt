@@ -212,7 +212,7 @@ function drawCoin(g, img, x, y, R, th, psi, roll, light = 1) {
 
 // =================================================================== COINFLIP
 const coinflip = {
-  key: "coinflip", icon: "💰", tag: "50/50", blurb: "Heads or tails. Win 1.98×.", rtp: "RTP 99%",
+  key: "coinflip", icon: "💰", tag: "50/50", blurb: "Heads or tails. Call it for 1.98×.", rtp: "99% back",
   mount({ ctl, board, api }) {
     let side = 0;
     // set by dispose(): app.js only hides the stage when going back to the lobby, so the
@@ -387,7 +387,7 @@ const coinflip = {
         ring("255,93,93", 0.6, 0.7, 1.6, 2, 0.45);
       }
       label = { kind: "result", t0: now, face, won, call };
-      srEl.textContent = `${SIDES[face].label}. ${won ? "You win." : "You lose."}`;
+      srEl.textContent = `${SIDES[face].label}. ${won ? "Called it." : "Not this time."}`;
       addTrail(face, won);
       bumpStreak(won, turbo);
     }
@@ -845,7 +845,7 @@ const coinflip = {
     };
     const shell = new Shell({
       ctl, board, api, game, label: "Flip 💰",
-      extra: `<div class="seg" id="side"><button data-v="0" class="on">Heads (S)</button><button data-v="1">Tails (🚀)</button></div><div class="mult">Win pays 1.98×</div>`,
+      extra: `<div class="seg" id="side"><button data-v="0" class="on">Heads (S)</button><button data-v="1">Tails (🚀)</button></div><div class="mult">Call it right: 1.98× back</div>`,
     });
     seg(ctl, "side", (v) => setSide(Number(v)));
     setSide(0, true);
