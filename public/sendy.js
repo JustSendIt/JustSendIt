@@ -84,8 +84,8 @@
       answer: 'The weekly competitions: Biggest Sender (the most Send Power earned this week — the top ten win a boost for the week after), the Send Calls board and the community race. Their boards are on your dashboard (/profile) and on every Send Wall\'s 🏆 Leaderboard tab.'
     },
     'sendy.gg': {
-      keywords: ['sendy.gg', 'sendygg', 'diamond forge', 'sendy\'s universe', '3d game', 'metaverse'],
-      answer: 'Send: Diamond Forge is my own 3D game, on its own site, sendy.gg: a world inside one smart contract, played with free play money (18+, free, no wallet). The Sendy.GG page (/sendygg) shows it and links out.'
+      keywords: ['sendy.gg', 'sendygg', 'sendy universe', 'diamond forge', 'sendy\'s universe', '3d game', 'metaverse'],
+      answer: 'Sendy Universe is my own 3D game, on its own site, sendy.gg: a world inside one smart contract, played with free play money (18+, free, no wallet). The Sendy.GG page (/sendygg) shows it and links out.'
     },
     'data api': {
       keywords: ['data api', 'api key', 'send api', 'developer', 'export my data'],

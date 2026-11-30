@@ -1,6 +1,6 @@
 /* ===== The Sendy.GG page (/sendygg) and its banner on the Arcade (owner, 2026-11-29: "make Sendy.GG a promotional banner and its own
    tab and page"; the card was the Arcade's featured game from 2026-11-03: "Preview play now on Sendy.GG on the Arcade page") =====
-   sendy.gg is the owner's 3D game, Send: Diamond Forge (also called Sendy's Universe). It cannot be framed (it sends
+   sendy.gg is the owner's 3D game, Sendy Universe (2026-11-30; it was Send: Diamond Forge). It cannot be framed (it sends
    X-Frame-Options: DENY and frame-ancestors 'none'), so the Arcade previews it with one still, served from this site, and
    links out. The game's welcome video is NOT here, in git or on the site, until the game re-renders it from a public save and
    re-voices it: its narration is a macOS system voice, which Apple licenses for personal, non-commercial use only, and this
@@ -57,13 +57,13 @@ const CARD_TEXT = textOf(CARD);
 // every word the card shows or says: its text, and the words in its attributes (alt, data-tip, aria-label, title)
 const CARD_WORDS = [CARD_TEXT, ...[...CARD.matchAll(/\s(?:alt|data-tip|aria-label|title)="([^"]*)"/g)].map((m) => ent(m[1]))].join(' ');
 try {
-  check('the Sendy.GG page has the sendy.gg card, labelled by its heading', cardAt > 0 && /aria-labelledby="sendygg-h"/.test(CARD) && /<h2 class="sgg-h" id="sendygg-h">💎 Send: Diamond Forge <span class="sgg-badge">⭐ Sendy’s game<\/span><\/h2>/.test(CARD), CARD.slice(0, 200));
+  check('the Sendy.GG page has the sendy.gg card, labelled by its heading', cardAt > 0 && /aria-labelledby="sendygg-h"/.test(CARD) && /<h2 class="sgg-h" id="sendygg-h">💎 Sendy Universe <span class="sgg-badge">⭐ Sendy’s game<\/span><\/h2>/.test(CARD), CARD.slice(0, 200));
   const MAIN = HTML.indexOf('<main id="main"'), firstSection = HTML.indexOf('<section', MAIN);
   check('  ...the first card in <main>', MAIN > 0 && firstSection === cardAt);
   check('  ...its badge rides the text floor and is styled once, in sendygg.css', /\.sgg-badge \{[^}]*font-size: max\(var\(--text-floor\), [^}]*\}/.test(ACSS) && !/sgg-badge/.test(read('arcade.css')));
   // the banner on the Arcade, and the tab on every page with a menu
   const ban = (/<a class="sgg-banner" href="\/sendygg"[^>]*>[\s\S]*?<\/a>/.exec(ARC) || [''])[0];
-  check('the Arcade carries a banner to the Sendy.GG page (described, with the still, and nothing of the card left on the Arcade)', /data-tip="[^"]{8,}"/.test(ban) && /src="assets\/sendygg-welcome\.jpg"/.test(ban) && /Send: Diamond Forge on Sendy\.GG/.test(ban) && !/id="sendygg"/.test(ARC) && ARC.indexOf(ban) < ARC.indexOf('id="arc-frame"'), ban.slice(0, 200));
+  check('the Arcade carries a banner to the Sendy.GG page (described, with the still, and nothing of the card left on the Arcade)', /data-tip="[^"]{8,}"/.test(ban) && /src="assets\/sendygg-welcome\.jpg"/.test(ban) && /Sendy Universe on Sendy\.GG/.test(ban) && !/id="sendygg"/.test(ARC) && ARC.indexOf(ban) < ARC.indexOf('id="arc-frame"'), ban.slice(0, 200));
   const menus = readdirSync(PUB).filter((f) => f.endsWith('.html') && /<div class="nav-menu"/.test(read(f)));
   const noTab = menus.filter((f) => !/<a (?:class="active" )?href="\/sendygg"(?: aria-current="page")?>Sendy\.GG<\/a>/.test(read(f)));
   check('  ...and every page with a menu has the Sendy.GG tab (the Sendy.GG page marks it as the page)', menus.length >= 16 && !noTab.length && /<a class="active" href="\/sendygg" aria-current="page">Sendy\.GG<\/a>/.test(HTML), noTab.join(' ') || menus.length);
@@ -71,9 +71,9 @@ try {
   const skips = skipM.map((m) => m[1]), skipText = (skipM[0] || [])[2] || '';
   check('  ...and the skip link goes to the card', skips.join(' ') === 'sendygg', skips.join(' '));
   check('  ...the card\'s skip link says it goes to the preview on this page, not that it leaves for sendy.gg', /preview/i.test(skipText) && !/sendy\.gg/i.test(skipText), skipText);
-  check('  ...and the hero names the game first', /<header class="np-hero">[\s\S]*?<p class="section-sub">Sendy’s own game, <b>Send: Diamond Forge<\/b>/.test(HTML));
+  check('  ...and the hero names the game first', /<header class="np-hero">[\s\S]*?<p class="section-sub">Sendy’s own game, <b>Sendy Universe<\/b>/.test(HTML));
   const metaOf = (re) => ((HTML.match(re) || [])[1] || '');
-  check('  ...and so do the page\'s title, description and social cards', /^Sendy\.GG: Diamond Forge,/.test(metaOf(/<title>([^<]*)<\/title>/)) && /^Send: Diamond Forge/.test(metaOf(/<meta name="description" content="([^"]*)"/)) && /Send: Diamond Forge/.test(metaOf(/<meta property="og:title" content="([^"]*)"/)) && /^Sendy’s 3D game/.test(metaOf(/<meta name="twitter:description" content="([^"]*)"/)));
+  check('  ...and so do the page\'s title, description and social cards', /^Sendy\.GG: Sendy Universe,/.test(metaOf(/<title>([^<]*)<\/title>/)) && /^Sendy Universe/.test(metaOf(/<meta name="description" content="([^"]*)"/)) && /Sendy Universe/.test(metaOf(/<meta property="og:title" content="([^"]*)"/)) && /^Sendy’s 3D game/.test(metaOf(/<meta name="twitter:description" content="([^"]*)"/)));
 
   // the one way to the game: an absolute, outside, described link that opens a new tab
   const links = [...CARD.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
@@ -99,7 +99,7 @@ try {
   check('the copy says what it is: Sendy\'s 3D game, one smart contract with a world inside it, every move you make there a real call to it', /3D game/.test(CARD_TEXT) && /one smart contract with a whole world inside it/.test(CARD_TEXT) && /every move you make there is a real call to that contract/.test(CARD_TEXT));
   check('  ...not that every button is a call (the title, map, guide and chat make none, and a guest\'s move only offers "Sign up")', !/every button/i.test(CARD_WORDS), CARD_WORDS);
   const seedName = ent(((/OIDC\.seedFirstParty\(\{ clientId: 'sendy\.gg', name: '((?:[^'\\]|\\.)*)'/.exec(SRV) || [])[1] || '').replace(/\\'/g, '’'));
-  check('  ...under both of the game\'s names: its title (Send: Diamond Forge) and the name Sign in with Send shows on its consent page', seedName.length > 3 && /Send: Diamond Forge/.test(CARD_TEXT) && CARD_TEXT.includes(seedName), seedName + ' | ' + CARD_TEXT.slice(0, 160));
+  check('  ...under the game\'s name (Sendy Universe), the same name Sign in with Send shows on its consent page', seedName === 'Sendy Universe' && /Sendy Universe/.test(CARD_TEXT) && CARD_TEXT.includes(seedName), seedName + ' | ' + CARD_TEXT.slice(0, 160));
   check('  ...that you sign up to play (18 or over; free, no wallet) a shared practice world with free play money, or look round as a guest', /you can sign up \(18 or over; free, no wallet\) and play the shared practice world/.test(CARD_TEXT) && /free play money/.test(CARD_TEXT) && /as a guest without an account/.test(CARD_TEXT));
   // the game's 3D world update (live on sendy.gg 2026-11-03, the game session's own words): the Moon, the sea, the ring race, AirDrop Parties
   check('  ...and what the 3D world holds today, in the game\'s own words', CARD_TEXT.includes('Fly to the Moon, swim the sea, race for rings and catch AirDrop drops.'), CARD_TEXT);

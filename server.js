@@ -12668,7 +12668,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
 /arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; a banner to Sendy.GG at the top
-/sendygg — Sendy.GG: Send: Diamond Forge, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
+/sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
 /dex (its market views, formerly /market) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
@@ -17342,7 +17342,7 @@ const OIDC = OIDC_LIB.createOidc({
    never comes here; unset, the client is not seeded (and one seeded before signs nobody in). CONNECT_SENDY_REDIRECT is its
    one redirect address. */
 try {
-  OIDC.seedFirstParty({ clientId: 'sendy.gg', name: 'Sendy\'s Universe', homepage: 'https://sendy.gg',
+  OIDC.seedFirstParty({ clientId: 'sendy.gg', name: 'Sendy Universe', homepage: 'https://sendy.gg',
     description: 'The Send game world: your handle, Send ID and Send Power, carried into the game.',
     redirect: String(process.env.CONNECT_SENDY_REDIRECT || '').trim() || 'https://sendy.gg/api/sendrh/callback',
     secretHash: String(process.env.CONNECT_SENDY_SECRET_HASH || '').trim() });

@@ -1,7 +1,7 @@
 /* ===== sendygg.css — the Sendy.GG page (/sendygg; owner, 2026-11-29: "make Sendy.GG a promotional banner and its own tab and
  * page"). It was the Arcade's featured card until then; its .sgg-* styles moved here with it. Never edit styles.css. ===== */
 
-/* ---------- Send: Diamond Forge on sendy.gg: a preview card for a game played on its own site (.sgg-*) ----------
+/* ---------- Sendy Universe on sendy.gg: a preview card for a game played on its own site (.sgg-*) ----------
    The preview is one still (the title card of the game's guide); the one way in to the game is a link out, styled as
    the page's big button but never .btn-primary (app.js would burst confetti over a tap that only opens another tab). */
 .sgg-card { margin: 0 auto 1.6rem; max-width: 860px; padding: 1.4rem; }
