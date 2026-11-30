@@ -10,8 +10,8 @@
       page's title, description and social cards leading with the game, and the skip link going to it and saying it goes to
       the preview on this page; the Arcade carries a banner to the page, and every page with a menu has the Sendy.GG tab; the one link is absolute https://sendy.gg/, opens a new tab with rel="noopener", is
       described (data-tip) and says it goes to another site; the preview is one still (no <video>, <audio>, <track> or frame),
-      the title card of the game's guide with its emoji tile painted out (an Apple Color Emoji rocket, which this CC0 repo
-      cannot give away); nothing in the card points at another host but that link; the copy says only what the game's own
+      the game's title card with its menu hidden (its buttons carry Apple Color Emoji, which this CC0 repo cannot give
+      away); nothing in the card points at another host but that link; the copy says only what the game's own
       docs and code bear out (moves are calls to the contract, signing up is 18+ and free with no wallet, a shared practice
       world with free play money, a guest look-around, a separate site this site's operator also runs, no real money,
       entertainment only), under both of the game's names (the Sign in with Send consent page shows the other one), and
@@ -93,7 +93,7 @@ try {
   check('  ...nor anywhere else on the page (its only sendygg- names are the heading\'s id and the still)', sggNames.every((n) => n === 'sendygg-h' || n === 'sendygg-welcome.jpg') && sggNames.includes('sendygg-welcome.jpg'), sggNames.join(' '));
   const refs = [...CARD.matchAll(/\b(?:src|href|poster|srcset)="([^"]+)"/g)].map((m) => m[1]).filter((u) => u !== 'https://sendy.gg/');
   check('  ...and nothing else in the card points at another host (the still is its only other reference)', refs.length === 1 && refs[0] === JPG, refs.join(' '));
-  check('  ...its caption says what the still is, without claiming a length or captions it does not have', /title card that opens the game’s own guide/.test(CARD_TEXT) && !/seconds|captions on|plays from this site/i.test(CARD_TEXT), CARD_TEXT.slice(0, 300));
+  check('  ...its caption says what the still is, without claiming a length or captions it does not have', /title card that opens the game\./.test(CARD_TEXT) && !/seconds|captions on|plays from this site/i.test(CARD_TEXT), CARD_TEXT.slice(0, 300));
 
   // the copy: what the game's own docs and code bear out, and nothing they do not
   check('the copy says what it is: Sendy\'s 3D game, one smart contract with a world inside it, every move you make there a real call to it', /3D game/.test(CARD_TEXT) && /one smart contract with a whole world inside it/.test(CARD_TEXT) && /every move you make there is a real call to that contract/.test(CARD_TEXT));
