@@ -1,0 +1,11 @@
+/* The Arcade on sendrh.com: what the site's host page adds to SendArcade's own styles (app.css) */
+.card .rtp-line { margin-top: 6px; color: var(--text-mute); font-size: .78rem; }
+.net { border-color: rgba(198, 240, 0, .45); color: var(--green-bright); }
+#feedNote:empty { display: none; }
+/* every control a finger's target, as on the rest of the site */
+.btn, .seg button, .tog, .linkish { min-height: 44px; }
+.btn.sm { min-height: 40px; }
+/* the frame is the page's own box: the full-screen game mode fills it, not the browser window */
+body.playing { height: 100vh; height: 100dvh; }
+.framed .hero { display: none; }
+.framed main { padding-top: 16px; }

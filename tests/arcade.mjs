@@ -1,0 +1,230 @@
+/* ===== The Arcade: SendArcade's nine games, played with Send Power (owner, 2026-11-29: "Fork the SendArcade code and make it the
+   Arcade tab … Make it so that people can only gamble with their Send Power for right now") =====
+   1. The games (lib/arcade.js), on chosen random values: each one's rule as SendArcade's contract has it (contracts/games/*.sol) —
+      the 1% rake, coinflip's low bit, dice's roll under or over, the slot strip and its paytable, plinko's popcount bucket and its
+      tables, roulette's 37 numbers and its 36× straight up, keno's draw of 10 of 40, rocket's crash point, the mines multiplier and
+      its 1000× cap, blackjack's cards from keccak256(rand, i); the params each game takes and the ones it refuses; and every game's
+      exact return (worked out, not sampled) at or under 99% of the stake.
+   2. The runner's server: one member plays every game; the stake leaves Send Power and the payout comes back in the same request,
+      one points_events row per play (kind 'arcade', never a Biggest Sender figure), one arcade_plays row each; a round of Mines
+      and a hand of Blackjack across requests; a round left open is settled as it stands when a new one starts; more than you have,
+      a fraction, a play the game does not take, a step with no round open and a guest are refused and change nothing.
+   3. The pages: /arcade frames /arcade/play (frame-src 'self' there only), /arcade/play may be framed by this origin only (and is
+      noindex); every other page still frames nothing of ours and may not be framed; the old Rocket Run, slot machine and
+      competitions scripts are gone; the games' sounds follow the nav's pause; the frame asks the page to sign in.
+   4. A muted headless Chrome: a signed-in member opens /arcade, plays Dice and Coinflip in the frame, and the balance the frame
+      shows is the database's. Without a Chrome (a CI runner) this part is skipped and says so. */
+import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+import os from 'node:os';
+import path from 'node:path';
+import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
+
+const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
+const A = createRequire(import.meta.url)(path.join(ROOT, 'lib', 'arcade.js'));
+const { keccak256, solidityPacked } = createRequire(import.meta.url)('ethers');
+const SRC = readFileSync(SERVER_JS, 'utf8');
+const read = (f) => readFileSync(path.join(ROOT, 'public', f), 'utf8');
+const results = [], notes = [];
+const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const J = (t, v) => JSON.stringify({ t, v });
+const js = (x) => JSON.stringify(x, (k, v) => (typeof v === 'bigint' ? String(v) : v));
+const R = (n) => '0x' + BigInt(n).toString(16).padStart(64, '0');
+const ONE = 10n ** 18n;
+
+/* ═══ 1. the games ═══ */
+try {
+  const p = (g, sp, params, st, r) => A.play(g, sp, params, st, r);
+  let o = p('coinflip', 100, J(['uint256'], ['1']), null, R(3)), o2 = p('coinflip', 100, J(['uint256'], ['1']), null, R(2));
+  check('the rake is 1% of the stake and the rest is played: coinflip pays 2× the net on its low bit (100 → 198, whole Send Power)', o.ok && o.net === 99n * ONE && o.paidSP === 198n && o2.paidSP === 0n, [o.paidSP, o2.paidSP]);
+  o = p('dice', 100, J(['uint256', 'bool'], ['4950', false]), null, R(4949)); o2 = p('dice', 100, J(['uint256', 'bool'], ['4950', false]), null, R(4950));
+  const o3 = p('dice', 100, J(['uint256', 'bool'], ['4950', true]), null, R(5050));
+  check('dice rolls rand % 10000: under the chance wins net × 10000 / chance (4949 wins, 4950 loses), over wins from 10000 − chance', o.paidSP === 200n && o2.paidSP === 0n && o3.paidSP === 200n && o.events[0].event === 'DiceRolled' && o.events[0].roll === '4949', js([o.events, o3.paidSP]));
+  // the slot strip: reel 1 stop s, reel 2 s+7, reel 3 s+13 (SlotsFacet.slotsSymbol); stops 4, 7, 1 are three rockets (code 4)
+  const strip = (i) => Number((0x60253410523160543210n >> (BigInt(i % 20) * 4n)) & 0xFn);
+  const rr = BigInt(4) | (BigInt(7) << 64n) | (BigInt(1) << 128n);
+  o = p('slots', 300, '', null, R(rr));
+  check('the slot machine: three reels from 64-bit slices of rand % 20, the strip offsets 0 / 7 / 13; three rockets pay 333.33×', strip(4) === 4 && strip(7 + 7) === 4 && strip(1 + 13) === 4 && o.events[0].multX100 === '33333' && o.paidSP === (297n * ONE * 33333n / 100n) / ONE, js(o.events));
+  check('  ...and its paytable: cherries 2× / 5×, two rockets 10×, triples 25× to 250× (in thirds, ×100)', A.slotsMultX100([0, 13, 0]) === BigInt(Math.floor(500 / 3)) && A.slotsMultX100([0, 0, 0]) === BigInt(Math.floor(200 / 3)) && A.slotsMultX100([4, 7, 0]) === BigInt(Math.floor(1000 / 3)) && A.slotsMultX100([1, 1, 1]) === 0n, [A.slotsMultX100([0, 13, 0]), A.slotsMultX100([0, 0, 0]), A.slotsMultX100([4, 7, 0])]);
+  o = p('plinko', 100, J(['uint256', 'uint256'], ['16', '2']), null, R(0xffff)); o2 = p('plinko', 100, J(['uint256', 'uint256'], ['8', '0']), null, R(0b10101));
+  check('plinko: the ball\'s path is the low `rows` bits, its bucket their count; 16 rows, high risk, all right pays 647.51×', o.events[0].bucket === '16' && o.events[0].multX100 === '64751' && o2.events[0].bucket === '3' && o2.events[0].multX100 === '93', js([o.events, o2.events]));
+  check('  ...and every table is symmetric, as the contract mirrors it', Object.values(A.PLINKO).every((byRisk) => byRisk.every((t) => t.join() === [...t].reverse().join())));
+  o = p('roulette', 100, J(['uint64[]', 'uint16[]'], [[String(1n << 17n)], ['10000']]), null, R(37 + 17));
+  o2 = p('roulette', 100, J(['uint64[]', 'uint16[]'], [[String((1n << 1n) | (1n << 2n)), String(1n << 0n)], ['5000', '5000']]), null, R(2));
+  check('roulette: the number is rand % 37; a straight-up chip pays 36× the net, a split pays 18× its share', o.events[0].number === '17' && o.paidSP === 3564n && o2.paidSP === 891n, [o.paidSP, o2.paidSP]);
+  const drawn = A.kenoDraw(R(42)); let bits = 0; for (let x = drawn; x; x &= x - 1n) bits++;
+  let r = R(42), deck = [...Array(40).keys()], m = 0n;
+  for (let i = 0; i < 10; i++) { r = keccak256(solidityPacked(['bytes32', 'uint256'], [r, BigInt(i)])); const j = i + Number(BigInt(r) % BigInt(40 - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; m |= 1n << BigInt(deck[i]); }
+  check('keno draws 10 of 40 by the contract\'s shuffle (keccak256(r, i), a partial Fisher-Yates), and pays by picks and hits', bits === 10 && drawn === m && A.kenoMult(10, 10) === 143242n && A.kenoMult(1, 1) === 396n && A.kenoMult(3, 1) === 0n);
+  check('rocket\'s crash point: 100 × 2^52 / (2^52 − top 52 bits + 1) — under 1.00× at zero (0.99×); a target at or under the crash is paid target × net', A.rocketCrashX100(R(0)) === 99n && A.rocketCrashX100('0x8' + '0'.repeat(63)) === 199n && p('rocket', 100, J(['uint256'], ['101']), null, R(0)).paidSP === 0n
+    && p('rocket', 100, J(['uint256'], ['200']), null, '0x' + 'f'.repeat(64)).paidSP === 198n, A.rocketCrashX100('0x' + '8' + '0'.repeat(63)));
+  check('mines: the multiplier after k safe tiles is the product of (25 − i) / (25 − m − i), rounded down each step, capped at 1000×', A.minesMult(3n, 1n) === (ONE * 25n) / 22n && A.minesMult(24n, 1n) === 25n * ONE && A.minesMult(20n, 5n) === 1000n * ONE);
+  o = p('mines', 100, J(['uint256', 'uint256', 'uint256'], ['0', '3', '7']), null, R(3));
+  o2 = p('mines', 100, J(['uint256', 'uint256', 'uint256'], ['0', '3', '7']), null, R(2));
+  const cash = A.play('mines', 0, J(['uint256', 'uint256', 'uint256'], ['2', '3', '0']), o.state, R(1));
+  check('  ...a tile is a mine when rand % unrevealed < mines (25 left, 3 mines: 2 is a mine, 3 is safe); cashing out pays the net × the multiplier', o.ok && o.events[0].mine === false && o.state.active && o2.events[0].mine === true && !o2.state.active && cash.paidSP === (99n * ONE * ((ONE * 25n) / 22n) / ONE) / ONE && !cash.state.active, js([o.events, cash.paidSP]));
+  check('  ...a step stakes nothing and needs a round open; a tile already shown is refused', !A.play('mines', 0, J(['uint256', 'uint256', 'uint256'], ['1', '3', '1']), null).ok && !A.play('mines', 5, J(['uint256', 'uint256', 'uint256'], ['1', '3', '1']), o.state).ok && !A.play('mines', 0, J(['uint256', 'uint256', 'uint256'], ['1', '3', '7']), o.state).ok);
+  const card = (rand, i) => Number(BigInt(keccak256(solidityPacked(['bytes32', 'uint256'], [rand, BigInt(i)]))) % 13n) + 1;
+  let deal = null, seed = 0; while (seed < 400) { const d = A.play('blackjack', 100, J(['uint256'], ['0']), null, R(seed)); if (d.state && d.state.active) { deal = { d, seed }; break; } seed++; }
+  check('blackjack: cards are keccak256(rand, i) % 13 + 1 — yours 0 and 1, the dealer\'s up card 2 — and a hand stays open until you stand', deal && js(deal.d.events[0].playerCards) === js([card(R(deal.seed), 0), card(R(deal.seed), 1)].map(String)) && deal.d.events[0].dealerCards[0] === String(card(R(deal.seed), 2)), js(deal && deal.d.events));
+  const stand = A.play('blackjack', 0, J(['uint256'], ['2']), deal.d.state, R(77));
+  const res = stand.events.find((e) => e.event === 'BlackjackResult'), dc = stand.events.find((e) => e.event === 'BlackjackCards').dealerCards.map(Number);
+  const best = (cs) => { let h = 0, a = 0; for (const c of cs) { h += c > 10 ? 10 : c; if (c === 1) a++; } return a && h + 10 <= 21 ? h + 10 : h; };
+  check('  ...standing draws the dealer to 17 from the stand\'s own random value; a win pays 2×, a push the net back', stand.ok && best(dc) >= 17 && Number(res.dealerTotal) === best(dc) && !stand.state.active
+    && stand.paidSP === (Number(res.dealerTotal) > 21 || Number(res.playerTotal) > Number(res.dealerTotal) ? 198n : Number(res.playerTotal) === Number(res.dealerTotal) ? 99n : 0n), js(stand.events));
+  let nat = null; for (let s = 0; s < 5000 && !nat; s++) { const d = A.play('blackjack', 100, J(['uint256'], ['0']), null, R(s)); if (d.events.some((e) => e.event === 'BlackjackResult' && e.playerTotal === '21' && e.dealerTotal === '0')) nat = d; }
+  check('  ...a natural blackjack against no dealer blackjack pays 3:2 on the spot (100 → 247 after the rake)', nat && nat.paidSP === 247n && !nat.state.active, nat && nat.paidSP);
+  check('each game takes only its own params: a wrong type, a missing value, an out-of-range choice, roulette chips that do not add up', !A.play('dice', 10, J(['uint256'], ['50']), null).ok && !A.play('dice', 10, J(['uint256', 'bool'], ['99', true]), null).ok
+    && !A.play('coinflip', 10, J(['uint256'], ['2']), null).ok && !A.play('plinko', 10, J(['uint256', 'uint256'], ['10', '0']), null).ok && !A.play('rocket', 10, J(['uint256'], ['100']), null).ok
+    && !A.play('roulette', 10, J(['uint64[]', 'uint16[]'], [['2'], ['5000']]), null).ok && !A.play('keno', 10, J(['uint256'], [String((1n << 11n) - 1n)]), null).ok && !A.play('poker', 10, '', null).ok && !A.play('dice', 10, '{not json', null).ok);
+  // the exact return of each game (worked out from its tables, not sampled): never more than the 99% the rake leaves
+  const C = (n, k) => { let x = 1; for (let i = 0; i < k; i++) x = (x * (n - i)) / (i + 1); return x; };
+  const plinkoRtp = Object.entries(A.PLINKO).flatMap(([rows, byRisk]) => byRisk.map((t) => 0.99 * t.reduce((s, mm, k) => s + (C(Number(rows), k) / 2 ** Number(rows)) * mm / 100, 0)));
+  const kenoRtp = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => 0.99 * Array.from({ length: k + 1 }, (_, h) => (C(10, h) * C(30, k - h) / C(40, k)) * Number(A.kenoMult(k, h)) / 100).reduce((a, b) => a + b, 0));
+  let slots = 0; for (let a = 0; a < 20; a++) for (let b = 0; b < 20; b++) for (let c = 0; c < 20; c++) slots += Number(A.slotsMultX100([a, b, c])) / 100 / 8000;
+  const rocketRtp = [101, 150, 200, 1000, 10000].map((t) => 0.99 * (t / 100) * (1 / (t / 100)));
+  check('every game returns at most 99% of what is staked (worked out exactly): plinko, keno, slots, dice, coinflip, rocket, roulette', [...plinkoRtp, ...kenoRtp, 0.99 * slots, ...rocketRtp, 0.99, 0.99 * 36 / 37].every((x) => x <= 0.990001) && Math.abs(0.99 * slots - 0.979) < 0.01,
+    js({ plinko: plinkoRtp.map((x) => x.toFixed(4)), keno: kenoRtp.map((x) => x.toFixed(4)), slots: (0.99 * slots).toFixed(4) }));
+} catch (e) { check('the game checks ran to the end', false, e && e.stack); }
+
+/* ═══ 2. the runner's server ═══ */
+const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000'); db.exec('PRAGMA foreign_keys = ON');   // a deleted member takes their plays and sessions with them
+function member(points) {
+  const name = '__arc' + randomBytes(3).toString('hex'), t = Date.now(), sid = randomBytes(24).toString('hex');
+  db.prepare('INSERT INTO users (username, created_at, points, tos_at, tos_version) VALUES (?, ?, ?, ?, ?)').run(name, t, points, t, '2026-11-24');
+  const id = db.prepare('SELECT id FROM users WHERE username = ?').get(name).id;
+  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, hashed) VALUES (?, ?, ?, ?, 1)').run(createHash('sha256').update(sid).digest('hex'), id, t, t + 864e5);
+  return { id, name, sid };
+}
+const ptsOf = (id) => db.prepare('SELECT points FROM users WHERE id = ?').get(id).points;
+const H = (u) => ({ 'Content-Type': 'application/json', Origin: BASE, ...(u ? { Cookie: 'sid=' + u.sid + '; jsi_age=18' } : { Cookie: 'jsi_age=18' }) });
+const play = async (u, game, stake, params) => { const r = await fetch(BASE + '/api/arcade/play', { method: 'POST', headers: H(u), body: JSON.stringify({ game, stake: String(stake), params }) }); return [r.status, await r.json()]; };
+const made = [];
+try {
+  const u = member(1000); made.push(u.id);
+  const cfg = await (await fetch(BASE + '/api/arcade/config', { headers: H(u) })).json();
+  check('/api/arcade/config lists the nine games (Send Power, 1% rake) and your own Send Power', cfg.unit === 'Send Power' && cfg.rakeBps === 100 && cfg.games.map((g) => g.key).sort().join() === 'blackjack,coinflip,dice,keno,mines,plinko,rocket,roulette,slots' && cfg.me && cfg.me.points === 1000, JSON.stringify(cfg.me));
+  const before = ptsOf(u.id); let staked = 0, paid = 0; const bad = [];
+  for (const [g, s, prm] of [['coinflip', 10, J(['uint256'], ['0'])], ['dice', 10, J(['uint256', 'bool'], ['4950', true])], ['slots', 10, J([], [])], ['plinko', 10, J(['uint256', 'uint256'], ['8', '0'])],
+    ['roulette', 10, J(['uint64[]', 'uint16[]'], [[String((1n << 37n) - 2n & ((1n << 19n) - 2n))], ['10000']])], ['keno', 10, J(['uint256'], ['31'])], ['rocket', 10, J(['uint256'], ['150'])]]) {
+    const [st, j] = await play(u, g, s, prm);
+    if (st !== 200 || !j.rand || !/^0x[0-9a-f]{64}$/.test(j.rand) || j.stake !== String(BigInt(s) * ONE)) bad.push(g + ' ' + st + ' ' + JSON.stringify(j).slice(0, 120));
+    else { staked += s; paid += Number(BigInt(j.payout) / ONE); }
+  }
+  const after = ptsOf(u.id);
+  check('a member plays seven games: each answer is the game\'s result (its stake and payout in the games\' unit, a fresh 32-byte random value) and Send Power moves by exactly stake out, payout in', !bad.length && after === before - staked + paid, bad.join(' | ') || [before, staked, paid, after]);
+  const pe = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount), 0) s, COALESCE(SUM(comp_amount), 0) c, MIN(mult) mm FROM points_events WHERE user_id = ? AND kind = 'arcade'").get(u.id);
+  const ap = db.prepare('SELECT COUNT(*) n, SUM(stake) s, SUM(payout) p FROM arcade_plays WHERE user_id = ?').get(u.id);
+  check('  ...each play that changed it is one points_events row (kind arcade, the net change, never a Biggest Sender figure) and every play an arcade_plays row', pe.s === after - before && pe.c === 0 && pe.mm === 1 && ap.n === 7 && ap.s === staked && ap.p === paid, JSON.stringify([pe, ap]));
+  check('  ...and the boot backfill that counts points for the Biggest Sender board leaves Arcade rows out', /kind NOT IN \('commxp','convxp','commact','squadxp','arcade'\)/.test(SRC));
+  // a round of Mines across requests, and a hand of Blackjack
+  const MP = (a, mm, t) => J(['uint256', 'uint256', 'uint256'], [String(a), String(mm), String(t)]);
+  let [s1, m1] = await play(u, 'mines', 20, MP(0, 1, 0));
+  let mineOk = s1 === 200 && m1.details[0].event === 'MinesStep';
+  if (mineOk && !m1.details[0].mine) { const [s2, m2] = await play(u, 'mines', 0, MP(2, 1, 0)); mineOk = s2 === 200 && m2.details[0].payout === m2.payout && BigInt(m2.payout) > 0n; }
+  const [b1, d1] = await play(u, 'blackjack', 20, J(['uint256'], ['0']));
+  let bjOk = b1 === 200 && d1.details[0].event === 'BlackjackCards';
+  if (bjOk && !d1.details.some((e) => e.event === 'BlackjackResult')) { const [b2, d2] = await play(u, 'blackjack', 0, J(['uint256'], ['2'])); bjOk = b2 === 200 && d2.details.some((e) => e.event === 'BlackjackResult'); }
+  check('a round of Mines (start on a tile, cash out) and a hand of Blackjack (deal, stand) play across requests', mineOk && bjOk, JSON.stringify([m1, d1]).slice(0, 300));
+  // a Mines round left open, then a new one: the open one is cashed out where it stands first
+  const u2 = member(500); made.push(u2.id);
+  let open = null; for (let i = 0; i < 6 && !open; i++) { const [, j] = await play(u2, 'mines', 10, MP(0, 1, 3)); if (j.details && !j.details[0].mine) open = j; }
+  const p0 = ptsOf(u2.id), [s3, j3] = await play(u2, 'mines', 10, MP(0, 1, 4));
+  const settledRow = db.prepare("SELECT stake, payout FROM arcade_plays WHERE user_id = ? AND params = 'settled-open' ORDER BY id DESC LIMIT 1").get(u2.id);
+  check('a Mines board left open is settled as it stands when the next one starts (cashed out, its Send Power back, said in the answer), then the new one plays', open && s3 === 200 && j3.settled && j3.settled.game === 'Mines' && j3.settled.paid === settledRow.payout && settledRow.stake === 0 && j3.settled.paid >= 9
+    && ptsOf(u2.id) === p0 + j3.settled.paid - 10 + Number(BigInt(j3.payout) / ONE), JSON.stringify([j3.settled, settledRow]));
+  // the refusals change nothing
+  const p1 = ptsOf(u.id), n1 = db.prepare('SELECT COUNT(*) n FROM arcade_plays WHERE user_id = ?').get(u.id).n;
+  const over = await play(u, 'coinflip', p1 + 1, J(['uint256'], ['0'])), frac = await play(u, 'coinflip', '1.5', J(['uint256'], ['0'])), notTaken = await play(u, 'dice', 10, J(['uint256', 'bool'], ['20000', true]));
+  const noRound = await play(u, 'blackjack', 0, J(['uint256'], ['1'])), noGame = await play(u, 'poker', 1, J([], [])), guest = await play(null, 'dice', 1, J(['uint256', 'bool'], ['4950', true]));
+  check('refused, and nothing changes: more than you have, a fraction, a play the game does not take, a step with no round open, no such game, a guest (401, "sign in")',
+    over[0] === 400 && /more Send Power than you have/.test(over[1].error) && frac[0] === 400 && notTaken[0] === 400 && noRound[0] === 400 && /no round open/.test(noRound[1].error) && noGame[0] === 404 && guest[0] === 401 && /Sign in/.test(guest[1].error)
+    && ptsOf(u.id) === p1 && db.prepare('SELECT COUNT(*) n FROM arcade_plays WHERE user_id = ?').get(u.id).n === n1, JSON.stringify([over, frac, notTaken, noRound, noGame, guest].map((x) => x[0])));
+  const broke = member(0); made.push(broke.id);
+  const none = await play(broke, 'coinflip', 1, J(['uint256'], ['0']));
+  check('  ...and a member with no Send Power is told to earn some first', none[0] === 400 && /no Send Power to play with yet/.test(none[1].error), none[1].error);
+  const hist = await (await fetch(BASE + '/api/arcade/history', { headers: H(u) })).json();
+  check('/api/arcade/history answers your own last plays and totals (a guest is refused)', Array.isArray(hist.plays) && hist.plays.length >= 9 && hist.totals.n === hist.plays.length && (await fetch(BASE + '/api/arcade/history', { headers: H(null) })).status === 401, JSON.stringify(hist.totals));
+} catch (e) { check('the server checks ran to the end', false, e && e.stack); }
+
+/* ═══ 3. the pages ═══ */
+try {
+  const ARC = read('arcade.html');
+  const page = await fetch(BASE + '/arcade', { headers: { Cookie: 'jsi_age=18' } }), frame = await fetch(BASE + '/arcade/play', { headers: { Cookie: 'jsi_age=18' } }), other = await fetch(BASE + '/about', { headers: { Cookie: 'jsi_age=18' } });
+  const cspOf = (r) => r.headers.get('content-security-policy') || '';
+  check('/arcade frames this origin (frame-src \'self\') and may not itself be framed', page.status === 200 && /frame-src 'self' https:\/\/dexscreener\.com/.test(cspOf(page)) && /frame-ancestors 'none'/.test(cspOf(page)) && page.headers.get('x-frame-options') === 'DENY', cspOf(page));
+  check('  .../arcade/play (the games) may be framed by this origin only, and is never a search result', frame.status === 200 && /frame-ancestors 'self'/.test(cspOf(frame)) && !/frame-ancestors 'none'/.test(cspOf(frame)) && frame.headers.get('x-frame-options') === 'SAMEORIGIN' && /noindex/.test(frame.headers.get('x-robots-tag') || ''), cspOf(frame));
+  check('  ...and every other page still frames nothing of ours and may not be framed', !/frame-src 'self'/.test(cspOf(other)) && /frame-ancestors 'none'/.test(cspOf(other)) && other.headers.get('x-frame-options') === 'DENY');
+  check('the Arcade page is the frame (described, fullscreen allowed) and its sign-in glue, with Rocket Run, the slot machine and the competitions gone', /<iframe class="arc-frame" id="arc-frame" src="\/arcade\/play" title="[^"]{20,}" allow="fullscreen" allowfullscreen><\/iframe>/.test(ARC)
+    && /<script src="arcadepage\.js"><\/script>/.test(ARC) && !/arcade\.js"|slots\.js|compete\.js|slots\.css|compete\.css|id="arc-game"|id="slots"|id="cmp"/.test(ARC) && ['arcade.js', 'slots.js', 'compete.js', 'slots.css', 'compete.css'].every((f) => !existsSync(path.join(ROOT, 'public', f))));
+  check('  ...and it says what the stake is: Send Power only, no monetary value, no coin, wallet or money, 18+', /Send Power only/.test(ARC) && /no monetary value/.test(ARC) && /no coin, wallet or money is involved in any play/.test(ARC) && /18\+/.test(ARC) && /1% house edge/.test(ARC));
+  const PAGEJS = read('arcadepage.js'), MAIN = read('arcade/js/main.js'), SFXA = read('arcade/js/sfx.js'), PLAY = read('arcade/play.html');
+  check('the frame asks the page to sign in, and the page takes that only from its own frame on this origin, then reloads it as the new member', /postMessage\(\{ type: "arcade:signin" \}, location\.origin\)/.test(MAIN) && /e\.origin !== location\.origin \|\| e\.source !== frame\.contentWindow/.test(PAGEJS) && /AUTH\.open\(\)/.test(PAGEJS) && /'auth:change'/.test(PAGEJS));
+  check('  ...the games page loads only this site\'s files (its own scripts as modules, no inline script) and SendArcade\'s nine game screens', /<script type="module" src="\/arcade\/js\/main\.js"><\/script>/.test(PLAY) && !/<script>(?!\s*<\/script>)/.test(PLAY) && !/(src|href)="https?:\/\//.test(PLAY)
+    && ['rocket', 'slots', 'dice', 'mines', 'plinko', 'blackjack', 'roulette', 'keno', 'coinflip'].every((g) => existsSync(path.join(ROOT, 'public', 'arcade', 'js', 'games', g + '.js')) && PLAY.includes('/arcade/css/games/' + g + '.css')));
+  check('  ...every play goes to /api/arcade/play as whole Send Power, and the games\' sounds stop with the nav\'s pause', /fetch\("\/api\/arcade\/play"/.test(MAIN) && /stake: stake\.toString\(\)/.test(MAIN) && /classList\.contains\("motion-off"\)/.test(SFXA) && /if \(muted \|\| document\.hidden \|\| sitePaused\(\)\) return;/.test(SFXA));
+  // the code, not its comments (which still tell where each piece came from)
+  const GAMEJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack'].map((g) => read('arcade/js/games/' + g + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
+  const said = [...GAMEJS.matchAll(/(["'`])((?:(?!\1).){0,200}?)\1/g)].map((m) => m[2]).filter((t) => /drand|on-chain|pool cap|another wallet|Multiplayer|rides the same rocket/i.test(t) && !/^\/|\\|^[\w.]+$/.test(t));
+  check('  ...and nothing the game screens say is about a chain, drand, a pool or a wallet any more (none of it is true here)', said.length === 0, said.slice(0, 4).join(' | '));
+} catch (e) { check('the page checks ran to the end', false, e && e.stack); }
+
+/* ═══ 4. a muted headless Chrome ═══ */
+function findChrome() { return [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => p && existsSync(p)) || null; }
+const CHROME = findChrome();
+if (!CHROME) { if (process.env.CI) notes.push('no Chrome on this runner: the browser part is skipped'); else check('a Chrome or Chromium to play in (set CHROME_PATH)', false, 'none found'); }
+else {
+  const profile = mkdtempSync(path.join(os.tmpdir(), 'jsi-arcade-chrome-'));
+  const args = ['--headless=new', '--mute-audio', '--remote-debugging-port=0', '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', '--disable-extensions', 'about:blank'];
+  if (process.platform === 'linux') args.unshift('--no-sandbox');
+  const ch = spawn(CHROME, args, { stdio: 'ignore' });
+  let ws = null;
+  try {
+    const port = await (async () => { for (let i = 0; i < 150; i++) { try { return readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch {} await sleep(100); } throw new Error('Chrome did not open its debugging port'); })();
+    const tgt = (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()).find((t) => t.type === 'page');
+    ws = new WebSocket(tgt.webSocketDebuggerUrl); await new Promise((r) => ws.addEventListener('open', r));
+    let n = 0; const wait = new Map(), errors = [];
+    ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id && wait.has(m.id)) { wait.get(m.id)(m); wait.delete(m.id); } if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.text + ' ' + ((m.params.exceptionDetails.exception || {}).description || '')); });
+    const cdp = (method, params = {}) => new Promise((ok) => { const id = ++n; wait.set(id, ok); ws.send(JSON.stringify({ id, method, params })); });
+    const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
+    const u = member(800); made.push(u.id);
+    await cdp('Runtime.enable'); await cdp('Network.enable');
+    for (const [k, v] of [['jsi_age', '18'], ['sid', u.sid]]) await cdp('Network.setCookie', { name: k, value: v, domain: 'localhost', path: '/' });
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp('Page.enable'); await cdp('Page.navigate', { url: BASE + '/robots.txt' }); await sleep(400);
+    await ev("try { localStorage.setItem('jsi-tour-v1', 'done'); } catch {}");
+    await cdp('Page.navigate', { url: BASE + '/arcade' });
+    let ready = null; for (let i = 0; i < 80 && !ready; i++) { await sleep(150); ready = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; return d && d.querySelectorAll('.card').length === 9 && d.getElementById('balAmt').textContent === '800' ? true : null; })()"); }
+    const shown = await ev("(() => { const d = document.getElementById('arc-frame').contentDocument; return { cards: d.querySelectorAll('.card').length, bal: d.getElementById('balAmt').textContent, framed: d.documentElement.classList.contains('framed'), hero: getComputedStyle(d.getElementById('hero')).display, signin: d.getElementById('signinBtn').hidden }; })()");
+    check('in Chrome, /arcade shows the nine games in its frame with the member\'s own Send Power (800), the frame\'s own hero hidden under the page\'s', ready && shown.cards === 9 && shown.bal === '800' && shown.framed && shown.hero === 'none' && shown.signin, JSON.stringify(shown));
+    const played = await ev(`(async () => {
+      const f = document.getElementById('arc-frame'), w = f.contentWindow, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
+      for (const g of ['dice', 'coinflip']) {
+        w.location.hash = '#/play/' + g; await sleep(700);
+        const d = f.contentDocument; d.getElementById('play').click();
+        for (let i = 0; i < 60 && !d.querySelector('.hchip'); i++) await sleep(150);
+        out.push({ g, chips: d.querySelectorAll('.hchip').length, bal: d.getElementById('balAmt').textContent });
+        await sleep(300);
+      }
+      return out;
+    })()`);
+    await sleep(500);
+    const dbPts = ptsOf(u.id), last = played && played[played.length - 1];
+    check('  ...a member plays Dice and Coinflip in it (10 Send Power each): each lands in the game\'s history strip, and the frame\'s balance is the database\'s', Array.isArray(played) && played.every((p) => p.chips === 1) && last && Number(last.bal.replace(/,/g, '')) === dbPts && db.prepare('SELECT COUNT(*) n FROM arcade_plays WHERE user_id = ?').get(u.id).n === 2, JSON.stringify([played, dbPts]));
+    check('  ...with no script error on the page or in the frame', errors.length === 0, errors.slice(0, 3).join(' | '));
+  } catch (e) { check('the browser checks ran', false, e && e.message); }
+  finally { try { ws && ws.close(); } catch {} ch.kill('SIGKILL'); await sleep(300); try { rmSync(profile, { recursive: true, force: true }); } catch {} }
+}
+
+// the throwaway members and everything they made go (arcade_plays, arcade_open, points_events, sessions cascade with the user)
+for (const id of made) try { db.prepare('DELETE FROM users WHERE id = ?').run(id); } catch {}
+
+let pass = 0;
+for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || !extra ? '' : '  [' + extra + ']')); if (ok) pass++; }
+for (const n of notes) console.log('NOTE ' + n);
+console.log(`\n${pass}/${results.length} passed`);
+process.exit(pass === results.length ? 0 : 1);

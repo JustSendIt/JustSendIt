@@ -1,0 +1,68 @@
+/* ===== sendygg.css — the Sendy.GG page (/sendygg; owner, 2026-11-29: "make Sendy.GG a promotional banner and its own tab and
+ * page"). It was the Arcade's featured card until then; its .sgg-* styles moved here with it. Never edit styles.css. ===== */
+
+/* ---------- Send: Diamond Forge on sendy.gg: a preview card for a game played on its own site (.sgg-*) ----------
+   The preview is one still (the title card of the game's guide); the one way in to the game is a link out, styled as
+   the page's big button but never .btn-primary (app.js would burst confetti over a tap that only opens another tab). */
+.sgg-card { margin: 0 auto 1.6rem; max-width: 860px; padding: 1.4rem; }
+.sgg-wrap { padding-bottom: 2rem; }
+.sgg-h { font-family: 'Luckiest Guy', 'Rubik', cursive; letter-spacing: 0.03em; color: var(--green-bright); margin: 0 0 0.8rem; text-align: center; font-size: max(var(--text-floor), 1.5rem); }
+.sgg-note { margin: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.85rem); line-height: 1.55; }
+.sgg-lede {
+  margin: 0 auto 1.1rem; max-width: 40rem; text-align: center; color: var(--text-dim);
+  font-size: max(var(--text-floor), 0.94rem); line-height: 1.55;
+}
+.sgg-lede b { color: var(--text); }
+/* the featured game (owner, 2026-11-03: "Make Sendy.gg the first Game promoted on the arcade page"): the card opens the
+   page, and its heading carries one gold label that says so */
+.sgg-badge {
+  display: inline-block; vertical-align: middle; margin-left: 0.35rem; padding: 0.15rem 0.7rem; border-radius: 999px;
+  border: 1.5px solid var(--gold); color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent);
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace); font-weight: 600; font-size: max(var(--text-floor), 0.8rem);
+  letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.5; white-space: nowrap; text-shadow: none;
+}
+.sgg-preview { margin: 0 0 1.1rem; }
+.sgg-shot {
+  display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 14px;
+  border: 1.5px solid var(--ink-4); background: #070a10;
+}
+.sgg-cap { margin: 0.55rem 0 0; text-align: center; }
+.sgg-side { display: grid; justify-items: center; gap: 0.75rem; text-align: center; }
+.sgg-what { margin: 0; max-width: 40rem; color: var(--text); font-size: max(var(--text-floor), 0.94rem); line-height: 1.6; }
+.sgg-side .sgg-note { margin: 0; max-width: 40rem; }
+.sgg-side .sgg-honest { margin-top: 0.15rem; }
+.sgg-play {
+  width: 100%; max-width: 460px; min-height: 56px; font-size: max(var(--text-floor), 1.25rem);
+  white-space: normal; overflow-wrap: anywhere;
+  background: linear-gradient(180deg, var(--green-bright), var(--green-dark)); color: var(--on-green);
+  box-shadow: 0 6px 0 var(--green-dark), 0 14px 34px color-mix(in srgb, var(--green) 35%, transparent);
+  text-shadow: 0 1px 0 color-mix(in srgb, var(--green-bright) 70%, transparent);
+}
+.sgg-play:hover { transform: translateY(-3px) scale(1.03); box-shadow: 0 9px 0 var(--green-dark), 0 20px 44px var(--g-lit); }
+@media (forced-colors: active) { .sgg-play { border: 2px solid LinkText; } }
+
+.sgg-more { margin: 0 auto 1.6rem; max-width: 860px; text-align: center; color: var(--text-dim); font-size: max(var(--text-floor), 0.94rem); }
+.sgg-card :focus-visible, .sgg-more :focus-visible, #main:focus-visible { outline: 3px solid var(--green-bright); outline-offset: 3px; border-radius: 8px; }
+@media (max-width: 620px) { .sgg-card { padding: 1rem; } }
+@media (max-width: 360px) { .sgg-card { padding: 0.8rem; } }
+@media (prefers-reduced-motion: reduce) { .sgg-play, .sgg-play:hover, .sgg-play:active { transition: none; transform: none !important; } }
+
+/* ---------- 1280px and up: the still on the left, the words and the button beside it, the title over both with the house hairline
+   (the layout the card had on the Arcade, moved here with it) ---------- */
+@media (min-width: 1280px) {
+  .sgg-wrap > #sendygg {
+    max-width: var(--page-max, 1200px); margin: 0 auto 2rem; padding: 1.5rem 1.8rem 1.7rem;
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto auto 1fr auto;
+    column-gap: clamp(1.8rem, 2.4vw, 3rem); align-items: start;
+  }
+  .sgg-wrap > #sendygg > .sgg-h { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 0.6rem; text-align: left; margin-bottom: 0.9rem; }
+  .sgg-wrap > #sendygg > .sgg-h::after { content: ''; flex: 1 1 2rem; min-width: 2rem; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--house-rule), transparent); }
+  #sendygg > .sgg-lede { grid-column: 1 / -1; grid-row: 2; max-width: 78ch; margin: 0 0 1.2rem; text-align: left; font-family: var(--font-serif); line-height: 1.42; }
+  #sendygg > .sgg-preview { grid-column: 1; grid-row: 3 / 7; margin: 0; }
+  #sendygg .sgg-cap { text-align: left; }
+  #sendygg > .sgg-side { display: contents; }
+  #sendygg .sgg-what { grid-column: 2; grid-row: 3; max-width: none; text-align: left; }
+  #sendygg .sgg-play { grid-column: 2; grid-row: 4; max-width: none; margin-top: 1rem; }
+  #sendygg .sgg-out { grid-column: 2; grid-row: 5; max-width: none; margin-top: 0.6rem; text-align: left; }
+  #sendygg .sgg-side > .sgg-honest { grid-column: 1 / -1; grid-row: 7; max-width: none; margin-top: 1.2rem; text-align: left; }
+}

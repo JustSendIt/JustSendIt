@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#c6f000">
+  <title>Send Arcade games — Just Send It</title>
+  <!-- The Arcade's games, in a frame of the Arcade page (/arcade). SendArcade's own screens and styles
+       (web/), kept apart from the site's styles by the frame; every play is
+       Send Power, settled by the server (lib/arcade.js, /api/arcade/play). -->
+  <link rel="icon" href="/assets/logo-128.png">
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/arcade/css/app.css">
+  <link rel="stylesheet" href="/arcade/css/games/rocket.css">
+  <link rel="stylesheet" href="/arcade/css/games/slots.css">
+  <link rel="stylesheet" href="/arcade/css/games/dice.css">
+  <link rel="stylesheet" href="/arcade/css/games/mines.css">
+  <link rel="stylesheet" href="/arcade/css/games/plinko.css">
+  <link rel="stylesheet" href="/arcade/css/games/blackjack.css">
+  <link rel="stylesheet" href="/arcade/css/games/roulette.css">
+  <link rel="stylesheet" href="/arcade/css/games/keno.css">
+  <link rel="stylesheet" href="/arcade/css/games/coinflip.css">
+  <link rel="stylesheet" href="/arcade/css/site.css">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"><div class="horizon"></div></div>
+
+  <header class="top">
+    <a class="brand" href="#/" aria-label="Send Arcade: all games">
+      <img src="/arcade/assets/sendy.png" alt="" width="40" height="40">
+      <span class="brand-word">Send<b>Arcade</b></span>
+    </a>
+    <div class="net" title="Every play is Send Power: points with no monetary value">Send Power only</div>
+    <div class="wallet">
+      <button class="btn ghost sm icon" id="muteBtn" type="button" title="Sound on or off" aria-label="Sound on or off">🔊</button>
+      <div class="bal" id="bal" hidden>
+        <span class="bal-label">Your Send Power</span>
+        <span class="bal-amt" id="balAmt">0</span>
+      </div>
+      <button class="btn go" id="signinBtn" type="button" hidden>Sign in to play</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="hero">
+      <div class="hero-copy">
+        <h1>Just <span>Send</span> It.</h1>
+        <p class="lede">Nine arcade games played with your <b>Send Power</b>, the site's points. Stake as much of it as you like: a win adds to it, a loss takes it away, and your level and leaderboard place move with it. Send Power has no monetary value; no coin or wallet is ever involved.</p>
+        <div class="trust">
+          <span>🎮 Send Power only, no money</span><span>🎲 every result drawn fresh by the server</span><span>📜 every play kept in your history</span>
+        </div>
+      </div>
+      <img class="hero-sendy" src="/arcade/assets/sendy.png" alt="Sendy the rocket mascot" width="220" height="220">
+    </section>
+
+    <section class="lobby" id="lobby" aria-label="Games"></section>
+    <section class="stage" id="stage" hidden></section>
+  </main>
+
+  <aside class="feed" id="feed" aria-label="Your plays">
+    <h3>Your plays</h3>
+    <p class="muted small" id="feedNote"></p>
+    <ol id="feedList"></ol>
+  </aside>
+
+  <footer class="foot">
+    <span>Send Arcade on sendrh.com · plays and payouts are Send Power only, points with no monetary value · 18+</span>
+    <span>Each result comes from the server's cryptographic random number generator; the odds and payouts are SendArcade's, with a 1% house edge</span>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/arcade/js/main.js"></script>
+</body>
+</html>

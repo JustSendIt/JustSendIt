@@ -57,10 +57,11 @@ for (const f of htmlFiles) {
     if (/^(https?:)?\/\/|^data:|^mailto:|^#|^\?/.test(ref)) continue;
     const rel = ref.split(/[?#]/)[0];
     if (!rel || rel === '/') continue;
-    // a page link is a page's name (/about); the server's own routes answer /u/<name>, /p/<id>, /t/<n>, /admin
+    // a page link is a page's name (/about); the server's own routes answer /u/<name>, /p/<id>, /t/<n>, /admin, and the Arcade's
+    // games page /arcade/play (public/arcade/play.html, the frame of /arcade)
     if (rel.startsWith('/') && !path.extname(rel)) {
       const r = ROUTES.resolve(PAGES, rel);
-      if ((r && (r.page || r.section)) || /^\/(u|p|t)\/[^/]+$/.test(rel) || rel === '/admin') continue;
+      if ((r && (r.page || r.section)) || /^\/(u|p|t)\/[^/]+$/.test(rel) || rel === '/admin' || (rel === '/arcade/play' && existsSync(path.join(PUBLIC, 'arcade', 'play.html')))) continue;
       note('public/' + f, 'links to a page the server does not answer: ' + ref + (r && r.redirect ? ' (it redirects to ' + r.redirect + ' — link that)' : ''));
       continue;
     }

@@ -76,8 +76,16 @@
       answer: 'Send Dex (/dex) has the market figures for Robinhood Chain and the other chains — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps (a chain\'s is CoinGecko\'s when it has one, cross-checked against CoinLore\'s) — the 🫧 bubble map of the whole crypto market, the top tokens of a chain or of every chain, sortable over a time frame, and the 🏛️ RWAs tab for Robinhood Chain\'s real-world-asset tokens. Every figure names its source (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood\'s Stock Token API, Chainlink\'s feed directory, the chain itself) and when it was read; one nobody could read says why instead of showing a zero.'
     },
     'arcade': {
-      keywords: ['arcade', 'competition', 'biggest sender', 'rocket run', 'prize', 'weekly', 'leaderboard'],
-      answer: 'The Arcade (/arcade) holds the weekly competitions and their boards: Biggest Sender (the most Send Power earned this week — the top ten win a boost for the week after), the Send Calls board, the community race, and Rocket Run, the free once-a-day game. The all-time leaderboard is there too.'
+      keywords: ['arcade', 'games', 'game', 'gamble', 'blackjack', 'dice', 'mines', 'plinko', 'roulette', 'keno', 'coinflip', 'slots', 'rocket ride', 'just spin it'],
+      answer: 'The Arcade (/arcade) has nine games played with your Send Power: Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno and Coinflip. Stake any whole amount up to all you have; a win adds Send Power and a loss takes it, so your level and leaderboard place move with it. Each game has a 1% house edge, and no coin, wallet or money is ever involved.'
+    },
+    'competitions': {
+      keywords: ['competition', 'biggest sender', 'prize', 'weekly', 'leaderboard', 'race'],
+      answer: 'The weekly competitions: Biggest Sender (the most Send Power earned this week — the top ten win a boost for the week after), the Send Calls board and the community race. Their boards are on your dashboard (/profile) and on every Send Wall\'s 🏆 Leaderboard tab.'
+    },
+    'sendy.gg': {
+      keywords: ['sendy.gg', 'sendygg', 'diamond forge', 'sendy\'s universe', '3d game', 'metaverse'],
+      answer: 'Send: Diamond Forge is my own 3D game, on its own site, sendy.gg: a world inside one smart contract, played with free play money (18+, free, no wallet). The Sendy.GG page (/sendygg) shows it and links out.'
     },
     'data api': {
       keywords: ['data api', 'api key', 'send api', 'developer', 'export my data'],
@@ -120,7 +128,8 @@
     '/community': { tips: ['The holders-only wall opens once your linked wallet passes the gate.', 'Proposals let the community decide things together.', 'Tap the founder\'s name to see their Send Wall.'] },
     '/squad': { tips: ['Squad calls are private to the squad and score for it.', 'Only verified members count toward the gate.', 'The 🛡️ button on any token scan calls it to this squad.'] },
     '/tracker': { tips: ['Track any wallet: holdings, every token transaction, a value chart, cost basis, PNL — read from the chain.', 'On the public node a first read can take an hour or more — leave the page: it keeps its place in line, keeps reading, is saved, and you get a notification when it is ready (or when the node refuses it for so long that it stops; it goes on from where it stopped when you come back). Later refreshes take seconds.', 'The explorer never learns which wallets you look at; this site reads them.', 'A wallet you track reopens from its saved report; a refresh reads only what is new.'] },
-    '/arcade': { tips: ['The weekly competitions live here, with their boards.', 'Biggest Sender resets every week.', 'Tap any name on a board to open their Send Wall.'] },
+    '/arcade': { tips: ['Nine games, played with Send Power only.', 'Every game keeps a 1% house edge: play for fun.', 'A game’s ⛶ button fills your screen with it.'] },
+    '/sendygg': { tips: ['My own 3D game lives on sendy.gg.', 'It runs on free play money: no wallet needed.'] },
     '/data': { tips: ['The Data API is read-only public data behind a key.', 'Keys are the burn kind — the docs on this page say how.', 'Limits are per key; the page lists them.'] },
     '/developers': { tips: ['Building an app or a game? Members can sign in to it with their Send account here: standard OpenID Connect.', 'An app only ever gets what each member ticks: never an email, a wallet or a sign-in history.', 'Register an app at the bottom of this page: you get its client ID at once.'] }
   };
@@ -535,7 +544,7 @@
     function linkify(text, into) {
       // site paths and the email become links; everything else stays text (an answer is never markup)
       // a page by its name (/about, /newpairs?scan=…, /terms#s12), an old .html path, a wall, a home section, the email
-      const re = /((?<![\w/.])\/(?:about|arcade|communities|community|developers|data|dex|market|newpairs|privacy|profile|squad|support|terms|tracker|wall|watchlist|whitepaper|guide|swap|tokens|beta|rocketize)(?:\?[\w=&%-]+(?:\.[\w=&%-]+)*)?(?:#[\w-]+)?(?![\w/])|\/(?:[a-z0-9._-]+\/)*[a-z0-9._-]*\.html(?:#[\w-]+)?|\/u\/[A-Za-z0-9._-]+|\/#[\w-]+|SendRH@Atomicmail\.io)/g;
+      const re = /((?<![\w/.])\/(?:about|arcade|communities|community|developers|data|dex|market|newpairs|privacy|profile|sendygg|squad|support|terms|tracker|wall|watchlist|whitepaper|guide|swap|tokens|beta|rocketize)(?:\?[\w=&%-]+(?:\.[\w=&%-]+)*)?(?:#[\w-]+)?(?![\w/])|\/(?:[a-z0-9._-]+\/)*[a-z0-9._-]*\.html(?:#[\w-]+)?|\/u\/[A-Za-z0-9._-]+|\/#[\w-]+|SendRH@Atomicmail\.io)/g;
       let last = 0, m;
       while ((m = re.exec(text))) {
         if (m.index > last) into.appendChild(document.createTextNode(text.slice(last, m.index)));

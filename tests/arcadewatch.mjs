@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
-const SRC = readFileSync(SERVER_JS, 'utf8'), AJ = readFileSync(path.join(ROOT, 'public', 'arcade.js'), 'utf8');
+const SRC = readFileSync(SERVER_JS, 'utf8');   // (the Arcade page's own Rocket Run script left with Rocket Run's place on the page, 2026-11-29; the server's flight is what is checked)
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
 const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
@@ -72,9 +72,6 @@ try {
   const again = await call(d, 'POST', '/api/arcade/start', {});
   check('/start after the crash point says it blew while they were away (the page shows "expired"), and starts nothing new', again.status === 409 && /expired — it blew at 1\.20× while you were away/.test(again.t), again.t);
 
-  // 4. the page
-  check('the page watches every flight from takeoff (a rejoined one too), and the first answer — the watch or a cash-out — wins',
-    /setMode\('flying'\);\n      watchFlight\(\);/.test(AJ) && /fetch\(API\('watch'\) \+ '\?roundId=' \+ encodeURIComponent\(id\)/.test(AJ) && /const API = \(k\) => \(S\.guest \? '\/api\/arcade\/guest\/' : '\/api\/arcade\/'\) \+ k;/.test(AJ) && /if \(S\.mode !== 'flying'\) \{ S\.busy = false; return; \}/.test(AJ) && /if \(j\.busted\) bust\(Number\(j\.crashX\) \|\| 1, elapsedSec\(\), curX\(\), document\.activeElement === btn, true\);/.test(AJ));
   // the terms (owner, 2026-10-14: "add the slot machine to the terms and service")
   const TERMS = readFileSync(path.join(ROOT, 'public', 'terms.html'), 'utf8');
   check('the terms cover the slot machine beside Rocket Run: in scope, nothing at stake and not gambling, no legal claim — and the version moved',

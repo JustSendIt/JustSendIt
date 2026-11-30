@@ -345,6 +345,27 @@ CREATE TABLE IF NOT EXISTS points_events (
 );
 CREATE INDEX IF NOT EXISTS idx_pe_user ON points_events(user_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pe_ref ON points_events(ref) WHERE ref IS NOT NULL;
+-- the Arcade (2026-11-29, lib/arcade.js): every play, in Send Power, with its random value; a Mines board or Blackjack hand still open
+-- (arcade_open; arcade_rounds is Rocket Run's flights, from before)
+CREATE TABLE IF NOT EXISTS arcade_plays (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game TEXT NOT NULL,
+  stake INTEGER NOT NULL,          -- Send Power staked (0 for a step of a round)
+  payout INTEGER NOT NULL,         -- Send Power paid back
+  rand TEXT NOT NULL,
+  params TEXT,
+  events TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ap_user ON arcade_plays(user_id, id);
+CREATE TABLE IF NOT EXISTS arcade_open (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game TEXT NOT NULL,
+  state TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, game)
+);
 CREATE TABLE IF NOT EXISTS easter_eggs (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   egg_id INTEGER NOT NULL,
@@ -1308,7 +1329,7 @@ try { for (const r of db.prepare('SELECT id, tracker_prefs, site_prefs FROM user
 // existed to take out). Community XP, conviction XP and activity rows share this table but are NOT Send
 // Power — they never touch users.points — so they are excluded here and in the standings query; without
 // that exclusion a restart promoted them onto the board and the settled winner depended on deploy timing.
-try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp')").run(); } catch {}
+try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade')").run(); } catch {}   // an Arcade result is never a Biggest Sender figure
 // A burn-backed key always carries an expiry: any row minted before expiries existed gets its year from its mint.
 try { db.prepare("UPDATE api_keys SET expires_at = minted_at + 31536000000 WHERE expires_at IS NULL AND source = 'burn'").run(); } catch {}
 // The repair has to clear the tier too, or a wallet-less account keeps a stale tier (and its payout) — and a re-decision it
@@ -9902,6 +9923,48 @@ const chainMetaFor = (slug) => MC.publicMeta(slug);
    the home chain's v2 router (the landing page's), Uniswap v2 / v3 and SushiSwap routers on Ethereum, Jupiter on Solana — and the
    reader's own wallet shows, signs and sends it. The chain's node is read here (a revert is null; an unreachable node says so). */
 const SWAPKIT = require('./lib/swapkit.js');
+const ARC = require('./lib/arcade.js');
+
+/* ===== The Arcade (owner, 2026-11-29: "Fork the SendArcade code and make it the Arcade tab … Make it so that people can only gamble
+   with their Send Power for right now") =====
+   One play in one transaction: the stake comes out of the member's Send Power, lib/arcade.js plays it on a fresh random value, the
+   payout goes back in, and the play is kept (arcade_plays) with one points_events row for what it changed (kind 'arcade',
+   never counted for the weekly Biggest Sender board). Levels and leaderboards move with it (the owner's choice). A stake is
+   whole Send Power, up to everything the member has; there is no coin, no wallet and no prize. A Mines board or Blackjack hand
+   left open when a new one starts is settled as it stands first, so no stake is lost to a closed tab. */
+function arcadePlayIn(uid, key, stake, rawParams) {
+  const g = ARC.GAMES.find((x) => x.key === key); if (!g) throw new HttpError('no such game', 404);
+  const u = db.prepare('SELECT points FROM users WHERE id = ?').get(uid); if (!u) throw new HttpError('no such account', 404);
+  const t = now(), keep = db.prepare('INSERT INTO arcade_plays (user_id, game, stake, payout, rand, params, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  let state = null, settled = null, balance = u.points;
+  if (g.rounds) { const row = db.prepare('SELECT state FROM arcade_open WHERE user_id = ? AND game = ?').get(uid, key); try { state = row ? JSON.parse(row.state) : null; } catch { state = null; } }
+  const dec = ARC.decode(key, rawParams);
+  if (g.rounds && state && state.active && dec && dec[0] === 0n) {
+    const o = ARC.settleOpen(key, state);
+    settled = { game: g.name, paid: Number(o.paidSP) };
+    keep.run(uid, key, 0, settled.paid, o.rand, 'settled-open', JSON.stringify(o.events), t);
+    balance += settled.paid; state = o.state;
+  }
+  if (stake > balance) throw new HttpError(balance > 0 ? 'That play is more Send Power than you have (' + balance.toLocaleString('en-US') + ')' : 'You have no Send Power to play with yet — earn some around the site first', 400);
+  const r = ARC.play(key, stake, rawParams, state);
+  if (!r.ok) throw new HttpError(r.error, 400);
+  const paid = Number(r.paidSP), delta = paid - stake + (settled ? settled.paid : 0);
+  if (!Number.isSafeInteger(paid)) throw new HttpError('that payout is too large to keep', 400);
+  if (delta) {
+    db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(delta, uid);
+    db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'arcade', ?, ?, 1, NULL, ?, 0)").run(uid, delta, delta, t);
+  }
+  keep.run(uid, key, stake, paid, r.rand, JSON.stringify(rawParams == null ? '' : rawParams).slice(0, 2000), JSON.stringify(r.events), t);
+  if (g.rounds && r.state) db.prepare('INSERT INTO arcade_open (user_id, game, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, game) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at').run(uid, key, JSON.stringify(r.state), t);
+  // the result as the game screens read it: amounts in the games' 18-decimal unit, the events by name
+  return { stake: (BigInt(stake) * ARC.ONE).toString(), payout: r.payout.toString(), rand: r.rand, details: r.events, balance: balance + paid - stake, settled };
+}
+// all of it or none of it: a refusal (more than you have, a play the game does not take) changes nothing, a settled open round included
+function arcadePlayTx(uid, key, stake, rawParams) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const out = arcadePlayIn(uid, key, stake, rawParams); db.exec('COMMIT'); return out; }
+  catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+}
 let _skInst = null;
 const swapkit = () => _skInst || (_skInst = SWAPKIT.createSwapKit({
   mc: mc(), ethUsd, take: outboundTake, now, userAgent: HONEST_UA,
@@ -12526,6 +12589,11 @@ const CSP = [
   "frame-ancestors 'none'",
   "object-src 'none'",
 ].join('; ');
+/* The Arcade (2026-11-29): its games run in a frame of the Arcade page, from this origin (/arcade/play, SendArcade's screens kept
+   apart from the site's styles). The Arcade page is the one page that frames this origin, and the games page the one page
+   this origin may frame — nowhere else may. */
+const CSP_ARCADE_PAGE = CSP.replace("frame-src https://dexscreener.com", "frame-src 'self' https://dexscreener.com");
+const CSP_ARCADE_FRAME = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
 /* Token artwork lives on Dexscreener's CDN. A page that loaded it from there would hand Dexscreener every
    visitor's IP address and a record of which tokens (and on /u/<name>, whose pins) they looked at. So every
    CDN URL leaving this server in a JSON response is rewritten, at this one boundary, to our own /api/img
@@ -12597,7 +12665,8 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade: first, its featured game, Send: Diamond Forge (Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money); then Rocket Run, the Just Spin It slot machine, and the weekly competitions and boards
+/arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% house edge, results from the server's random number generator); a win adds Send Power, a loss takes it, so levels and the leaderboard move with them; no coin, wallet or money; a banner to Sendy.GG at the top
+/sendygg — Sendy.GG: Send: Diamond Forge, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
 /dex (its market views, formerly /market) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
@@ -19959,6 +20028,29 @@ const server = http.createServer(async (req, res) => {
         const u2 = db.prepare('SELECT * FROM users WHERE id = ?').get(me.id);
         return send(res, 200, { ok: true, lifted: true, boughtUsd: Math.round(buyUsd * 100) / 100, restriction: restrictionOf(u2), probation: probationOf(u2) });
       }
+      /* ----- the Arcade: its games and your Send Power; one play; your last plays (lib/arcade.js, arcadePlayTx) ----- */
+      if (p === '/api/arcade/config' && req.method === 'GET') {
+        const open = {};
+        if (me) for (const r of db.prepare('SELECT game, state FROM arcade_open WHERE user_id = ?').all(me.id)) { try { const s = JSON.parse(r.state); if (s && s.active) open[r.game] = true; } catch {} }
+        const pts = me ? (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points || 0 : null;
+        return send(res, 200, { unit: 'Send Power', rakeBps: Number(ARC.RAKE_BPS), games: ARC.GAMES.map((g) => ({ id: g.id, key: g.key, name: g.name, maxMultX100: g.maxMultX100, minBet: ARC.ONE.toString(), maxBet: '0' })),
+          me: me ? { username: me.username, points: pts } : null, open }, { 'Cache-Control': 'no-store' });
+      }
+      if (p === '/api/arcade/play' && req.method === 'POST') {
+        if (!me) return bad(res, 'Sign in to play — the Arcade plays with your Send Power', 401);
+        if (!rateLimit('arcade:' + me.id, 600, 6e4)) return bad(res, 'slow down — that is a lot of plays in a minute', 429);
+        const b = await readBody(req);
+        const stake = String(b.stake == null ? '0' : b.stake);
+        if (!/^\d{1,12}$/.test(stake)) return bad(res, 'a stake is a whole number of Send Power');
+        if (typeof b.params !== 'string' || b.params.length > 4000) return bad(res, 'that play is not one this game takes');
+        return send(res, 200, arcadePlayTx(me.id, String(b.game || ''), Number(stake), b.params), { 'Cache-Control': 'no-store' });
+      }
+      if (p === '/api/arcade/history' && req.method === 'GET') {
+        if (!me) return bad(res, 'sign in first', 401);
+        const rows = db.prepare('SELECT id, game, stake, payout, created_at FROM arcade_plays WHERE user_id = ? ORDER BY id DESC LIMIT 50').all(me.id);
+        const tot = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(stake), 0) staked, COALESCE(SUM(payout), 0) paid FROM arcade_plays WHERE user_id = ?').get(me.id);
+        return send(res, 200, { plays: rows, totals: tot }, { 'Cache-Control': 'no-store' });
+      }
       if (p === '/api/gamify/swap' && req.method === 'POST') {
         if (!me) return bad(res, 'sign in first', 401);
         if (!rateLimit('gswap:' + me.id, 30, 6e5)) return bad(res, 'slow down', 429);
@@ -22002,6 +22094,7 @@ const server = http.createServer(async (req, res) => {
          is a 301 to the clean one in a single hop, the query kept (the # part is the browser's and survives). The Location
          is built from the page's name alone, never from the raw path, so a target such as /.//host/X can never become a
          protocol-relative //host/… redirect off the site. An hour, not a day, in caches: a redirect is easy to change. */
+      if (p === '/arcade/play') return serveFile(req, res, path.join(PUBLIC_DIR, 'arcade', 'play.html'), { 'Content-Security-Policy': CSP_ARCADE_FRAME, 'X-Frame-Options': 'SAMEORIGIN', 'X-Robots-Tag': 'noindex' });
       const route = ROUTES.resolve(PAGE_NAMES, p);
       if (route && route.redirect) {
         // the community page with no id is the list: straight there, not via /community (one hop, as promised above)
@@ -22010,6 +22103,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (route && route.section) return serveFile(req, res, path.join(PUBLIC_DIR, 'index.html'));
       if (route && route.page === 'community') return serveCommunityPage(req, res, url);
+      if (route && route.page === 'arcade') return serveFile(req, res, path.join(PUBLIC_DIR, 'arcade.html'), { 'Content-Security-Policy': CSP_ARCADE_PAGE });
       if (route && route.page) return serveFile(req, res, path.join(PUBLIC_DIR, route.page + '.html'));
       const um = /^\/u\/([^/]+)$/.exec(p);
       if (um) return serveProfilePage(req, res, um[1], url.search);

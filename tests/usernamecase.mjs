@@ -69,8 +69,7 @@ try {
   check('the users table declares the name UNIQUE COLLATE NOCASE — capitals and small letters are one character to the database', /username TEXT NOT NULL UNIQUE COLLATE NOCASE/.test(ddl));
   check('  ...and the name itself is ASCII only (the letters NOCASE folds), so no other alphabet can slip a look-alike past it', /const USERNAME_RE = \/\^\[a-zA-Z0-9_\.-\]\{3,24\}\$\/;/.test(SRC));
   check('  ...a rename that loses a race in some casing answers "taken" (409), not a server error', /catch \(e\) \{ if \(\/UNIQUE\/\.test\(String\(e && e\.message\)\)\) return bad\(res, 'that username is taken', 409\); throw e; \}/.test(SRC));
-  const cmp = readFileSync(ROOT + '/public/compete.js', 'utf8'), up = readFileSync(ROOT + '/public/upage.js', 'utf8');
-  check('  ...the Compete page\'s "since your last visit" arrows know a re-cased name is the same person', /o\[String\(u\.username\)\.toLowerCase\(\)\] = u\.rank/.test(cmp) && /prev\[String\(u\.username \|\| ''\)\.toLowerCase\(\)\]/.test(cmp));
+  const up = readFileSync(ROOT + '/public/upage.js', 'utf8');   // (the Arcade's competitions hub and its arrows left with the hub, 2026-11-29)
   check('  ...and a Send Wall opened as /u/SEND shows (and puts in the address bar) the account\'s own spelling', /uname = u\.username;/.test(up) && /history\.replaceState\(history\.state, '', '\/u\/' \+ encodeURIComponent\(u\.username\)/.test(up));
 
   /* ═══ 2. email sign-up ═══ */

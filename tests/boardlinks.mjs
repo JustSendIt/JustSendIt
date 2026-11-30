@@ -18,9 +18,8 @@ const linked = (code, who) => new RegExp('<a class="[a-z-]+" href="/u/\' \\+ enc
 
 try {
   /* ═══ 1. every board draws the name as a link to the Send Wall ═══ */
-  const compete = src('compete.js'), gamify = src('gamify.js'), home = src('home.js'), upage = src('upage.js'), community = src('community.js'), squad = src('squad.js'), sendcall = src('sendcall.js');
-  check('Compete page: every board name goes through nameLink, a link to /u/<name>', linked(compete, 'u.username') && /const nameLink = u => '<a class="cmp-name" href="\/u\/'/.test(compete));
-  check('  ...Biggest Sender podium and list, Send Calls, Hall of Fame and last week\'s winners all call it', (compete.match(/nameLink\((u|w)\)/g) || []).length >= 3 && /bs\.last\.winners\.slice\(0, 3\)\.map\(w => [^\n]*nameLink\(w\)/.test(compete));
+  // (the Arcade's competitions hub, compete.js, left the Arcade on 2026-11-29: every board it drew is drawn below, where it always was)
+  const gamify = src('gamify.js'), home = src('home.js'), upage = src('upage.js'), community = src('community.js'), squad = src('squad.js'), sendcall = src('sendcall.js');
   check('Dashboard Arena: the all-time and Biggest Sender boards link each name', (gamify.match(/<a class="gb-name" href="\/u\/' \+ encodeURIComponent\(u\.username\)/g) || []).length >= 2);
   check('  ...and so does "pts to overtake @name" under the all-time board', linked(gamify, 'ahead.username') && /pts to overtake <a class="lb-inline-name"/.test(gamify));
   check('Home page: the beta standings link each name', linked(home, 't.username') && /<a class="beta-nm" href="\/u\//.test(home) && !/<span class="beta-nm">/.test(home));

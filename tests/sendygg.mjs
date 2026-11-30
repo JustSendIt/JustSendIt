@@ -1,14 +1,14 @@
-/* ===== The Arcade's sendy.gg card (owner, 2026-11-03: "Preview play now on Sendy.GG on the Arcade page on SendRH.com") =====
+/* ===== The Sendy.GG page (/sendygg) and its banner on the Arcade (owner, 2026-11-29: "make Sendy.GG a promotional banner and its own
+   tab and page"; the card was the Arcade's featured game from 2026-11-03: "Preview play now on Sendy.GG on the Arcade page") =====
    sendy.gg is the owner's 3D game, Send: Diamond Forge (also called Sendy's Universe). It cannot be framed (it sends
    X-Frame-Options: DENY and frame-ancestors 'none'), so the Arcade previews it with one still, served from this site, and
    links out. The game's welcome video is NOT here, in git or on the site, until the game re-renders it from a public save and
    re-voices it: its narration is a macOS system voice, which Apple licenses for personal, non-commercial use only, and this
    repository is a CC0 release (.gitignore: "you cannot waive rights you do not hold").
 
-   1. The files: the card is the Arcade's featured game (owner, 2026-11-03: "Make Sendy.gg the first Game promoted on the arcade
-      page"): the first card in <main>, before Rocket Run, the slot machine and the competitions, its heading labelled
-      "Featured game", the hero and the page's title, description and social cards leading with it, and the first skip link
-      going to it and saying it goes to the preview on this page; the one link is absolute https://sendy.gg/, opens a new tab with rel="noopener", is
+   1. The files: the card is the Sendy.GG page's first card in <main>, its heading labelled "Sendy’s game", the hero and the
+      page's title, description and social cards leading with the game, and the skip link going to it and saying it goes to
+      the preview on this page; the Arcade carries a banner to the page, and every page with a menu has the Sendy.GG tab; the one link is absolute https://sendy.gg/, opens a new tab with rel="noopener", is
       described (data-tip) and says it goes to another site; the preview is one still (no <video>, <audio>, <track> or frame),
       the title card of the game's guide with its emoji tile painted out (an Apple Color Emoji rocket, which this CC0 repo
       cannot give away); nothing in the card points at another host but that link; the copy says only what the game's own
@@ -19,7 +19,7 @@
       no "buy"; no Robinhood or testnet) — read from every word the card shows or says, alt text and tips included. The video
       and its captions are in neither git nor public/assets; the still is in both. The Terms' "we do not control" linked
       sites names sendy.gg as the exception, and their version moved with the server's.
-   2. The runner's server: /arcade carries the card with the still versioned (?v=); the still is image/jpeg and its versioned
+   2. The runner's server: /sendygg carries the card with the still versioned (?v=); the still is image/jpeg and its versioned
       copy cached for good; the video and its captions are not served (404).
    3. A muted headless Chrome at 320, 390, 1280 and 1920 px: no sideways scroll, nothing in the card past the screen's edge,
       no text under the floor, the link at least 44 px, stacked on a phone and side by side on a wide screen; nothing loads
@@ -48,8 +48,8 @@ const JPG = 'assets/sendygg-welcome.jpg', MP4 = 'assets/sendygg-welcome.mp4', VT
 const TILE = [56, 178, 151, 273];
 
 /* ═══ 1. the files ═══ */
-const HTML = read('arcade.html'), SRV = readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-const ACSS = read('arcade.css'), RESP = read('responsive.css'), TERMS = read('terms.html');
+const HTML = read('sendygg.html'), ARC = read('arcade.html'), SRV = readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+const ACSS = read('sendygg.css'), RESP = read('responsive.css'), TERMS = read('terms.html');
 const cardAt = HTML.indexOf('<section class="card sgg-card" id="sendygg"');
 const cardEnd = cardAt < 0 ? -1 : HTML.indexOf('</section>', cardAt);
 const CARD = cardAt < 0 ? '' : HTML.slice(cardAt, cardEnd + 10);
@@ -57,17 +57,23 @@ const CARD_TEXT = textOf(CARD);
 // every word the card shows or says: its text, and the words in its attributes (alt, data-tip, aria-label, title)
 const CARD_WORDS = [CARD_TEXT, ...[...CARD.matchAll(/\s(?:alt|data-tip|aria-label|title)="([^"]*)"/g)].map((m) => ent(m[1]))].join(' ');
 try {
-  check('the Arcade has a sendy.gg card, labelled by its heading', cardAt > 0 && /aria-labelledby="sendygg-h"/.test(CARD) && /<h2 class="arc-game-h" id="sendygg-h">💎 Send: Diamond Forge <span class="sgg-badge">⭐ Featured game<\/span><\/h2>/.test(CARD), CARD.slice(0, 200));
+  check('the Sendy.GG page has the sendy.gg card, labelled by its heading', cardAt > 0 && /aria-labelledby="sendygg-h"/.test(CARD) && /<h2 class="sgg-h" id="sendygg-h">💎 Send: Diamond Forge <span class="sgg-badge">⭐ Sendy’s game<\/span><\/h2>/.test(CARD), CARD.slice(0, 200));
   const MAIN = HTML.indexOf('<main id="main"'), firstSection = HTML.indexOf('<section', MAIN);
-  check('  ...the first game on the page: the first card in <main>, before Rocket Run, the slot machine and the competitions', MAIN > 0 && firstSection === cardAt && cardAt < HTML.indexOf('<section class="card arc-game" id="arc-game"') && cardAt < HTML.indexOf('<section class="card slot-card" id="slots"') && cardAt < HTML.indexOf('<section class="cmp" id="cmp"'));
-  check('  ...its badge rides the text floor and is styled once, in arcade.css', /\.sgg-badge \{[^}]*font-size: max\(var\(--text-floor\), [^}]*\}/.test(readFileSync(path.join(ROOT, 'public', 'arcade.css'), 'utf8')));
+  check('  ...the first card in <main>', MAIN > 0 && firstSection === cardAt);
+  check('  ...its badge rides the text floor and is styled once, in sendygg.css', /\.sgg-badge \{[^}]*font-size: max\(var\(--text-floor\), [^}]*\}/.test(ACSS) && !/sgg-badge/.test(read('arcade.css')));
+  // the banner on the Arcade, and the tab on every page with a menu
+  const ban = (/<a class="sgg-banner" href="\/sendygg"[^>]*>[\s\S]*?<\/a>/.exec(ARC) || [''])[0];
+  check('the Arcade carries a banner to the Sendy.GG page (described, with the still, and nothing of the card left on the Arcade)', /data-tip="[^"]{8,}"/.test(ban) && /src="assets\/sendygg-welcome\.jpg"/.test(ban) && /Send: Diamond Forge on Sendy\.GG/.test(ban) && !/id="sendygg"/.test(ARC) && ARC.indexOf(ban) < ARC.indexOf('id="arc-frame"'), ban.slice(0, 200));
+  const menus = readdirSync(PUB).filter((f) => f.endsWith('.html') && /<div class="nav-menu"/.test(read(f)));
+  const noTab = menus.filter((f) => !/<a (?:class="active" )?href="\/sendygg"(?: aria-current="page")?>Sendy\.GG<\/a>/.test(read(f)));
+  check('  ...and every page with a menu has the Sendy.GG tab (the Sendy.GG page marks it as the page)', menus.length >= 16 && !noTab.length && /<a class="active" href="\/sendygg" aria-current="page">Sendy\.GG<\/a>/.test(HTML), noTab.join(' ') || menus.length);
   const skipM = [...HTML.matchAll(/<a class="skip-link" href="#([^"]+)">([^<]+)<\/a>/g)];
   const skips = skipM.map((m) => m[1]), skipText = (skipM[0] || [])[2] || '';
-  check('  ...and the skip links follow the page: the featured game (the top of <main>), Rocket Run, the slot machine, the competitions', skips.join(' ') === 'main arc-game slots cmp', skips.join(' '));
+  check('  ...and the skip link goes to the card', skips.join(' ') === 'sendygg', skips.join(' '));
   check('  ...the card\'s skip link says it goes to the preview on this page, not that it leaves for sendy.gg', /preview/i.test(skipText) && !/sendy\.gg/i.test(skipText), skipText);
-  check('  ...and the hero names it first, linking to the card', /<header class="np-hero">[\s\S]*?<p class="section-sub"[^>]*>First, the featured game: <a href="#sendygg"><b>Send: Diamond Forge<\/b><\/a>/.test(HTML));
+  check('  ...and the hero names the game first', /<header class="np-hero">[\s\S]*?<p class="section-sub">Sendy’s own game, <b>Send: Diamond Forge<\/b>/.test(HTML));
   const metaOf = (re) => ((HTML.match(re) || [])[1] || '');
-  check('  ...and so do the page\'s title, description and social cards', /^Arcade: Diamond Forge,/.test(metaOf(/<title>([^<]*)<\/title>/)) && /^Send: Diamond Forge/.test(metaOf(/<meta name="description" content="([^"]*)"/)) && /Send: Diamond Forge on sendy\.gg first/.test(metaOf(/<meta property="og:title" content="([^"]*)"/)) && /^Send: Diamond Forge/.test(metaOf(/<meta name="twitter:description" content="([^"]*)"/)));
+  check('  ...and so do the page\'s title, description and social cards', /^Sendy\.GG: Diamond Forge,/.test(metaOf(/<title>([^<]*)<\/title>/)) && /^Send: Diamond Forge/.test(metaOf(/<meta name="description" content="([^"]*)"/)) && /Send: Diamond Forge/.test(metaOf(/<meta property="og:title" content="([^"]*)"/)) && /^Sendy’s 3D game/.test(metaOf(/<meta name="twitter:description" content="([^"]*)"/)));
 
   // the one way to the game: an absolute, outside, described link that opens a new tab
   const links = [...CARD.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)].map((m) => m[0]);
@@ -129,7 +135,7 @@ try {
   // the look
   check('the link is a full-width button at least 44 px tall (56 here), in the page font and the floor', /\.sgg-play \{[^}]*min-height: 56px;/.test(ACSS) && /\.sgg-play \{[^}]*font-size: max\(var\(--text-floor\)/.test(ACSS));
   check('  ...the still fills its column at 16:9 with the card\'s rounded frame', /\.sgg-shot \{[^}]*width: 100%; height: auto; aspect-ratio: 16 \/ 9;/.test(ACSS) && !/sgg-video/.test(ACSS + RESP));
-  check('  ...and on a wide screen the still and the words sit side by side, the title over both with the house hairline', /\.arc-wrap > #sendygg \{[^}]*display: grid; grid-template-columns: var\(--arc-split\);/.test(RESP) && /\.arc-wrap > #sendygg > \.arc-game-h::after/.test(RESP) && /#sendygg > \.sgg-preview \{ grid-column: 1; grid-row: 3 \/ 7;/.test(RESP) && /#sendygg > \.sgg-side \{ display: contents; \}/.test(RESP) && /#sendygg \.sgg-what \{ grid-column: 2;/.test(RESP) && /#sendygg \.sgg-play \{ grid-column: 2;/.test(RESP));
+  check('  ...and on a wide screen the still and the words sit side by side, the title over both with the house hairline', /\.sgg-wrap > #sendygg \{[^}]*display: grid; grid-template-columns: minmax\(0, 1\.4fr\) minmax\(0, 1fr\);/.test(ACSS) && /\.sgg-wrap > #sendygg > \.sgg-h::after \{[^}]*var\(--house-rule\)/.test(ACSS) && /#sendygg > \.sgg-side \{ display: contents; \}/.test(ACSS));
 } catch (e) {
   console.error('ERROR', e && e.stack);
   check('the file checks ran to the end', false, e && e.message);
@@ -138,10 +144,10 @@ try {
 /* ═══ 2. the runner's server ═══ */
 let servedVer = null;
 try {
-  const page = await fetch(BASE + '/arcade', { headers: { Cookie: 'jsi_age=18' } });
+  const page = await fetch(BASE + '/sendygg', { headers: { Cookie: 'jsi_age=18' } });
   const html = await page.text(), csp = page.headers.get('content-security-policy') || '';
   const m = new RegExp('src="' + JPG + '\\?v=([^"]+)"').exec(html); servedVer = m ? m[1] : null;
-  check('/arcade is served with the card, its still versioned (?v=)', page.status === 200 && html.includes('id="sendygg"') && !!servedVer, page.status);
+  check('/sendygg is served with the card, its still versioned (?v=)', page.status === 200 && html.includes('id="sendygg"') && !!servedVer, page.status);
   check('  ...under a CSP that loads images only from this site (img-src \'self\', no other host)', /(^|; )default-src 'self'(;|$)/.test(csp) && /(^|; )img-src 'self' data: blob:(;|$)/.test(csp), csp);
   const j = await fetch(BASE + '/' + JPG, { method: 'HEAD' });
   check('the still is image/jpeg', j.status === 200 && j.headers.get('content-type') === 'image/jpeg', j.status + ' ' + j.headers.get('content-type'));
@@ -229,7 +235,7 @@ if (!CHROME) {
       await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: w < 768 ? 760 : 1000, deviceScaleFactor: 1, mobile: w < 768 });
       await cdp('Emulation.setTouchEmulationEnabled', w < 768 ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
       reqs = []; resps = [];
-      await cdp('Page.navigate', { url: BASE + '/arcade' });
+      await cdp('Page.navigate', { url: BASE + '/sendygg' });
       await until('document.readyState === "complete" && !!document.getElementById("sendygg") && document.fonts.status === "loaded"', 12000);
       await sleep(1200);   // late fetches (the boards, the nav's numbers) are in by now
       const L = await ev(LOOK);

@@ -1,0 +1,331 @@
+/* keno: game-specific styles. Every selector is scoped to .g-keno (the board)
+   or .g-keno-ctl (the extra controls). Layout follows the BOARD's size through
+   container queries, so it works from a 360px phone to a 4K screen. */
+
+/* ------------------------------------------------------------------ frame */
+.g-keno { position: absolute; inset: 0; container: gkeno / size; color: var(--text); }
+.g-keno .g-keno-in {
+  position: absolute; inset: 0;
+  display: grid;
+  grid-template-columns: clamp(124px, 22cqw, 820px) minmax(0, 1fr) clamp(124px, 16cqw, 560px);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "mach grid pay";
+  gap: clamp(8px, 1.6cqw, 48px);
+  padding: 42px clamp(8px, 1.5cqw, 40px) clamp(8px, 1.5cqw, 40px);
+}
+.g-keno .g-keno-fx { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.g-keno .g-keno-drum { position: absolute; inset: 0; }
+.g-keno .g-keno-drum canvas, .g-keno .g-keno-fx canvas { position: absolute; left: 0; top: 0; display: block; max-width: none; }
+.g-keno .g-keno-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ------------------------------------------------------------------ machine column */
+.g-keno .g-keno-machine { grid-area: mach; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: clamp(6px, 1.2cqh, 18px); }
+.g-keno .g-keno-drumslot { position: relative; flex: 1 1 0; min-height: 72px; }
+.g-keno .g-keno-queue {
+  position: absolute; top: 2px; right: 2px; z-index: 1;
+  font-size: clamp(.62rem, .9cqw, 1.5rem); font-weight: 800; white-space: nowrap;
+  padding: 2px 8px; border-radius: 99px;
+  background: rgba(198,240,0,.14); color: var(--green-bright); border: 1px solid rgba(198,240,0,.4);
+}
+.g-keno .g-keno-score {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px;
+  padding: clamp(6px, 1cqh, 14px) clamp(10px, 1.2cqw, 20px);
+  border-radius: var(--r-2); border: 1px solid var(--ink-4);
+  background: linear-gradient(160deg, var(--ink-3), var(--ink-2));
+  transition: border-color .3s, box-shadow .3s;
+}
+.g-keno .g-keno-score.is-winning { border-color: rgba(198,240,0,.6); box-shadow: 0 0 24px rgba(198,240,0,.18), inset 0 0 18px rgba(198,240,0,.08); }
+.g-keno .g-keno-score.gk-nope { animation: gkeno-nope .4s ease-out; }
+.g-keno .g-keno-hits { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.g-keno .g-keno-hitsn {
+  display: inline-block; font-family: var(--font-disp); font-weight: 400; line-height: .9;
+  font-size: clamp(1.7rem, 4cqw, 6rem); color: var(--text);
+  transition: color .2s, text-shadow .2s;
+}
+.g-keno .g-keno-hitsn.gk-bump { animation: gkeno-bump .45s var(--pop); }
+.g-keno .g-keno-score.is-winning .g-keno-hitsn { color: var(--green-bright); text-shadow: 0 0 22px rgba(198,240,0,.7); }
+.g-keno .g-keno-hitsk { font-size: clamp(.72rem, 1.1cqw, 1.6rem); font-weight: 700; color: var(--text-dim); }
+.g-keno .g-keno-now { display: inline-block; font-family: var(--font-disp); font-size: clamp(.95rem, 1.7cqw, 2.6rem); color: var(--gold); white-space: nowrap; }
+.g-keno .g-keno-now.gk-bump { animation: gkeno-bump .45s var(--pop); }
+
+/* drawn-ball tray (draw order) */
+.g-keno .g-keno-tray {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(3px, .5cqw, 10px);
+  padding: clamp(4px, .6cqw, 12px); border-radius: var(--r-2);
+  background: rgba(0,0,0,.4); border: 1px solid var(--ink-4);
+  transition: opacity .3s, filter .3s;
+}
+.g-keno .g-keno-tray.is-stale { opacity: .45; filter: saturate(.5); }
+.g-keno .g-keno-slot {
+  position: relative; aspect-ratio: 1; min-width: 0; border-radius: 50%;
+  display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 65%, #000 0 55%, var(--ink-3));
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.05);
+  transition: box-shadow .25s;
+}
+.g-keno .g-keno-slot i {
+  width: 88%; height: 88%; border-radius: 50%;
+  display: grid; place-items: center;
+  font-style: normal; font-family: var(--font-disp); line-height: 1; color: #111;
+  font-size: clamp(.62rem, 1.2cqw, 1.6rem);
+  background: radial-gradient(circle closest-side, #fff 0 60%, transparent 63%), radial-gradient(circle at 34% 28%, #fff 0 6%, var(--ball, #555) 34%, var(--deep, #222));
+  opacity: 0; transform: scale(.3) translateY(-40%);
+  transition: opacity .2s, transform .35s var(--pop);
+}
+.g-keno .g-keno-slot.is-on i { opacity: 1; transform: none; }
+.g-keno .g-keno-slot.is-hit { box-shadow: 0 0 0 2px var(--green-bright), 0 0 14px rgba(198,240,0,.6), inset 0 2px 5px rgba(0,0,0,.9); }
+.g-keno .g-keno-proof { font-size: clamp(.62rem, .85cqw, 1.5rem); color: var(--text-mute); text-align: center; margin-top: -2px; cursor: help; }
+.g-keno .g-keno-status { margin: 0; min-height: 1.3em; font-size: clamp(.72rem, 1cqw, 2rem); color: var(--text-dim); text-align: center; line-height: 1.3; }
+.g-keno .g-keno-status.is-wait::after {
+  content: "..."; display: inline-block; vertical-align: bottom; overflow: hidden; width: 0;
+  animation: gkeno-dots 1.2s steps(4, end) infinite;
+}
+
+/* ------------------------------------------------------------------ number grid */
+.g-keno .g-keno-gridbox { grid-area: grid; position: relative; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+.g-keno .g-keno-gridbox.gk-nope { animation: gkeno-nope .4s ease-out; }
+.g-keno .g-keno-grid {
+  position: relative;
+  width: min(100cqw, 160cqh); aspect-ratio: 8 / 5;
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(0, 1fr));
+  gap: clamp(3px, calc(min(100cqw, 160cqh) * .012), 16px);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.g-keno .g-keno-grid::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 14px; pointer-events: none; opacity: 0;
+  background: linear-gradient(100deg, transparent 35%, rgba(198,240,0,.12) 47%, rgba(69,229,255,.1) 53%, transparent 65%);
+  background-size: 300% 100%;
+  transition: opacity .35s;
+}
+.g-keno.is-drawing .g-keno-grid::after { opacity: 1; animation: gkeno-sweep 1.4s linear infinite; }
+.g-keno .g-keno-cell {
+  position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; margin: 0; padding: 0;
+  font: inherit; font-family: var(--font-disp); font-weight: 400; line-height: 1;
+  font-size: clamp(12px, calc(min(100cqw, 160cqh) * .046), 120px);
+  color: var(--text-dim);
+  border: 1px solid var(--ink-5); border-radius: clamp(6px, calc(min(100cqw, 160cqh) * .018), 24px);
+  background: linear-gradient(160deg, var(--ink-4), var(--ink-2) 72%);
+  box-shadow: inset 0 -.16em 0 rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform .18s var(--pop), background .25s, border-color .25s, color .25s, box-shadow .25s;
+}
+.g-keno .g-keno-num { position: relative; z-index: 1; pointer-events: none; }
+/* row-colour tick: tells you which ball colour a number gets */
+.g-keno .g-keno-cell::after {
+  content: ""; position: absolute; left: 32%; right: 32%; bottom: 9%; height: max(2px, 6%);
+  border-radius: 99px; background: var(--ball); opacity: .45; pointer-events: none;
+}
+.g-keno .g-keno-cell:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+@media (hover: hover) {
+  .g-keno:not(.is-drawing) .g-keno-cell:hover { transform: translateY(-2px) scale(1.05); }
+  /* a drawn or hit number sits on the ball's white centre, so it keeps its dark ink on hover */
+  .g-keno:not(.is-drawing) .g-keno-cell:not([data-s="drawn"]):not([data-s="hit"]):hover { border-color: var(--ball); color: var(--text); }
+}
+.g-keno.is-drawing .g-keno-cell { cursor: not-allowed; }
+
+/* picked */
+.g-keno .g-keno-cell[data-s="pick"] {
+  color: #fbffe8; border-color: var(--green-bright);
+  background: radial-gradient(circle at 50% 30%, rgba(198,240,0,.42), rgba(198,240,0,.1) 70%), var(--ink-3);
+  box-shadow: 0 0 0 1px rgba(198,240,0,.55), 0 0 .9em rgba(198,240,0,.35), inset 0 -.16em 0 rgba(0,0,0,.35);
+  text-shadow: 0 0 .5em rgba(198,240,0,.9);
+}
+.g-keno .g-keno-cell[data-s="pick"]::after { background: var(--green-bright); opacity: .9; }
+.g-keno .g-keno-cell.gk-pop { animation: gkeno-pop .36s var(--pop); }
+.g-keno .g-keno-cell.gk-unpop { animation: gkeno-unpop .25s var(--ease); }
+.g-keno .g-keno-cell.gk-flick { background: rgba(198,240,0,.3); border-color: var(--green-bright); color: #fff; transform: scale(1.06); }
+/* while a draw is in play your numbers pulse in a wave */
+.g-keno.is-drawing .g-keno-cell[data-s="pick"] { animation: gkeno-scan 1.15s ease-in-out infinite; animation-delay: calc(var(--d, 0) * -115ms); }
+.g-keno.is-tense .g-keno-cell[data-s="pick"] { animation-duration: .45s; }
+
+/* drawn ball (not yours) */
+.g-keno .g-keno-cell[data-s="drawn"] {
+  color: #111; text-shadow: none;
+  border-color: var(--ink-5);
+  border-color: color-mix(in srgb, var(--ball) 42%, var(--ink-5));
+  background: linear-gradient(160deg, var(--ink-3), var(--ink-2));
+  box-shadow: inset 0 -.16em 0 rgba(0,0,0,.45);
+}
+.g-keno .g-keno-cell[data-s="drawn"]::before,
+.g-keno .g-keno-cell[data-s="hit"]::before {
+  content: ""; position: absolute; top: 12%; left: 50%; height: 76%; aspect-ratio: 1; translate: -50% 0;
+  border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle closest-side, #fff 0 60%, transparent 63%), radial-gradient(circle at 34% 28%, #fff 0 6%, var(--ball) 34%, var(--deep) 100%);
+  box-shadow: 0 .12em .3em rgba(0,0,0,.55), inset 0 -.1em .2em rgba(0,0,0,.3);
+  animation: gkeno-land .42s var(--pop) both;
+}
+.g-keno .g-keno-cell[data-s="drawn"]::after { display: none; }
+
+/* HIT: one of your numbers was drawn */
+.g-keno .g-keno-cell[data-s="hit"] {
+  z-index: 2; color: #111; text-shadow: none; border-color: #f4ffb0;
+  background: radial-gradient(circle at 50% 40%, #f4ffb0, var(--green-bright) 48%, var(--green-dark));
+  box-shadow: 0 0 0 2px rgba(198,240,0,.9), 0 0 1.2em rgba(198,240,0,.75), 0 0 2.6em rgba(198,240,0,.3);
+  animation: gkeno-hit .6s var(--pop);
+}
+.g-keno .g-keno-cell[data-s="hit"]::before { box-shadow: 0 0 0 .1em rgba(0,0,0,.35), 0 .12em .3em rgba(0,0,0,.45); }
+.g-keno .g-keno-cell[data-s="hit"]::after {
+  left: -22%; right: -22%; top: -22%; bottom: -22%; height: auto;
+  border-radius: 30%; background: none; border: 3px solid #fff; opacity: 0;
+  animation: gkeno-ring .65s ease-out;
+}
+/* a paying draw: the hit cells breathe gold in a chase until the next draw */
+.g-keno.is-won .g-keno-cell[data-s="hit"] {
+  animation: gkeno-hit .6s var(--pop), gkeno-won 1.5s ease-in-out .6s infinite;
+  animation-delay: 0s, calc(.6s + var(--d, 0) * 110ms);
+}
+
+/* picked but not drawn (after the draw) */
+.g-keno .g-keno-cell[data-s="miss"] {
+  color: rgba(220,255,140,.75); text-shadow: none;
+  border: 1px dashed rgba(198,240,0,.55);
+  background: var(--ink-2); box-shadow: none;
+}
+.g-keno .g-keno-cell[data-s="miss"]::after { background: var(--green-bright); opacity: .35; }
+
+/* ------------------------------------------------------------------ paytable column */
+.g-keno .g-keno-pay {
+  grid-area: pay; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: none;
+  container: gkpay / inline-size;
+  display: flex; flex-direction: column; gap: .5em;
+  font-size: clamp(.72rem, 1.05cqw, 2.3rem);
+}
+.g-keno .g-keno-pay::-webkit-scrollbar { display: none; }
+.g-keno .g-keno-pay-h { margin-top: auto; font-family: var(--font-disp); letter-spacing: .06em; font-size: 1.15em; color: var(--text); }
+.g-keno .g-keno-pay-h span { font-family: var(--font-body); font-weight: 700; font-size: .7em; letter-spacing: 0; color: var(--text-mute); margin-left: .3em; }
+.g-keno .g-keno-pay-list { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: .35em; }
+.g-keno .g-keno-pay-list li {
+  position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5em;
+  padding: .42em .7em; border-radius: .7em; overflow: hidden; white-space: nowrap;
+  background: var(--ink-3); border: 1px solid var(--ink-4); color: var(--text-dim);
+  transition: background .3s, border-color .3s, color .3s, box-shadow .3s, transform .3s var(--pop);
+}
+.g-keno .g-keno-pay-list li::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(198,240,0,.24), rgba(198,240,0,.06));
+  transform: scaleX(var(--f, 0)); transform-origin: left;
+  transition: transform .4s var(--ease), opacity .3s;
+}
+.g-keno .g-keno-pay-list li > * { position: relative; }
+.g-keno .g-keno-pay-n {
+  display: inline-grid; place-items: center; min-width: 1.75em; height: 1.75em; border-radius: 99px;
+  font-family: var(--font-disp); line-height: 1; padding-top: .1em;
+  background: var(--ink-5); color: var(--text);
+}
+.g-keno .g-keno-pay-l { font-size: .85em; }
+.g-keno .g-keno-pay-list b { font-weight: 800; color: var(--gold); }
+.g-keno .g-keno-pay-list li:last-child b { background: linear-gradient(90deg, var(--magenta), var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.g-keno .g-keno-pay-list li.is-next { border-color: rgba(255,179,64,.6); animation: gkeno-next 1s ease-in-out infinite; }
+.g-keno .g-keno-pay-list li.is-tense { border-color: var(--gold); animation: gkeno-tense .45s ease-in-out infinite; }
+.g-keno .g-keno-pay-list li.is-lit {
+  z-index: 1; color: #111; border-color: #f4ffb0; transform: scale(1.05); animation: none;
+  background: linear-gradient(90deg, var(--green-bright), #e4ff6a);
+  box-shadow: 0 0 22px rgba(198,240,0,.55);
+}
+.g-keno .g-keno-pay-list li.is-lit::before { opacity: 0; }
+.g-keno .g-keno-pay-list li.is-lit .g-keno-pay-n { background: #111; color: var(--green-bright); }
+.g-keno .g-keno-pay-list li.is-lit b { color: #111; background: none; -webkit-background-clip: border-box; background-clip: border-box; }
+.g-keno .g-keno-pay-foot { margin: 0 0 auto; font-size: .8em; color: var(--text-mute); }
+.g-keno .g-keno-pay-sum { display: none; margin: 0; color: var(--text-dim); }
+.g-keno .g-keno-pay-sum b { color: var(--gold); }
+/* a narrow paytable column drops the "hits" word so the multiplier always fits */
+@container gkpay (max-width: 178px) {
+  .g-keno .g-keno-pay-list li { gap: .4em; padding-inline: .45em .55em; }
+  .g-keno .g-keno-pay-l { display: none; }
+  .g-keno .g-keno-pay-list b { text-align: right; }
+}
+
+/* ------------------------------------------------------------------ narrow or portrait boards: stack it */
+@container gkeno (max-width: 600px) or (max-aspect-ratio: 5/4) {
+  .g-keno .g-keno-in {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "mach" "grid" "pay";
+    gap: clamp(6px, 1.4cqh, 18px);
+    padding: 40px clamp(6px, 2cqw, 24px) clamp(6px, 1.4cqh, 20px);
+  }
+  .g-keno .g-keno-machine {
+    --drum: clamp(58px, min(22cqw, 16cqh), 240px);
+    display: grid; grid-template-columns: var(--drum) minmax(0, 1fr); grid-template-rows: auto auto auto;
+    grid-template-areas: "drum score" "drum tray" "drum status";
+    column-gap: clamp(8px, 2cqw, 20px); row-gap: 4px; align-content: center;
+  }
+  .g-keno .g-keno-drumslot { grid-area: drum; width: var(--drum); height: var(--drum); flex: none; min-height: 0; align-self: center; }
+  /* fill the width; cells may stretch up to 1.25:1 (balls stay round) */
+  .g-keno .g-keno-grid { width: min(100cqw, 200cqh); height: min(100cqh, 62.5cqw); aspect-ratio: auto; }
+  .g-keno .g-keno-score { grid-area: score; padding: 3px 10px; }
+  .g-keno .g-keno-hitsn { font-size: clamp(1.35rem, 6cqw, 3.4rem); }
+  .g-keno .g-keno-hitsk { font-size: clamp(.7rem, 2.6cqw, 1.2rem); }
+  .g-keno .g-keno-now { font-size: clamp(.85rem, 3.4cqw, 1.8rem); }
+  .g-keno .g-keno-tray { grid-area: tray; grid-template-columns: repeat(10, minmax(0, 1fr)); padding: 3px; gap: 3px; }
+  .g-keno .g-keno-slot i { font-size: clamp(.58rem, 2.3cqw, 1.2rem); }
+  .g-keno .g-keno-status { grid-area: status; text-align: left; font-size: clamp(.68rem, 2.4cqw, 1rem); min-height: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-keno .g-keno-proof { display: none; }
+  .g-keno .g-keno-pay { overflow: visible; flex-direction: row; align-items: center; gap: 6px; font-size: clamp(.68rem, 2.5cqw, 1.05rem); }
+  .g-keno .g-keno-pay-h, .g-keno .g-keno-pay-foot { display: none; }
+  .g-keno .g-keno-pay-list { flex: 1; min-width: 0; flex-direction: row; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 4px 2px; }
+  .g-keno .g-keno-pay-list::-webkit-scrollbar { display: none; }
+  .g-keno .g-keno-pay-list li { flex: none; grid-template-columns: auto auto; gap: .35em; padding: .3em .6em .3em .3em; }
+  .g-keno .g-keno-pay-list li.is-lit { transform: none; }
+  .g-keno .g-keno-pay-l { display: none; }
+  .g-keno .g-keno-pay.is-tops .g-keno-pay-list { display: none; }
+  .g-keno .g-keno-pay.is-tops .g-keno-pay-sum { display: block; flex: 1; text-align: center; padding: 4px 0; }
+}
+/* small phones: every pixel goes to the grid (the controls panel keeps its own status line) */
+@container gkeno (max-height: 420px) and (max-aspect-ratio: 5/4) {
+  .g-keno .g-keno-in { padding-top: 38px; padding-bottom: 4px; gap: 5px; }
+  .g-keno .g-keno-machine { grid-template-rows: auto auto; grid-template-areas: "drum score" "drum tray"; }
+  .g-keno .g-keno-status { display: none; }
+  .g-keno .g-keno-pay-list { padding: 2px; }
+  .g-keno .g-keno-pay-list li { padding-block: .22em; }
+}
+
+/* short, wide boards (landscape phones, small windows): keep the essentials */
+@container gkeno (max-height: 430px) and (min-aspect-ratio: 5/4) {
+  .g-keno .g-keno-in { padding-top: 38px; padding-bottom: 6px; grid-template-columns: clamp(96px, 17cqw, 820px) minmax(0, 1fr) clamp(104px, 15cqw, 560px); }
+  .g-keno .g-keno-grid { width: min(100cqw, 200cqh); height: min(100cqh, 62.5cqw); aspect-ratio: auto; }
+  .g-keno .g-keno-tray, .g-keno .g-keno-proof { display: none; }
+  .g-keno .g-keno-drumslot { min-height: 44px; }
+  .g-keno .g-keno-pay-foot { display: none; }
+}
+
+/* ------------------------------------------------------------------ controls extras */
+.g-keno-ctl { display: flex; flex-direction: column; gap: 6px; }
+.g-keno-ctl .g-keno-ctl-row { display: flex; gap: 8px; }
+.g-keno-ctl .g-keno-ctl-row .btn { flex: 1; }
+.g-keno-ctl .g-keno-ctl-info { font-size: .8rem; color: var(--text-dim); min-height: 1.2em; }
+.g-keno-ctl .g-keno-ctl-info b { color: var(--green-bright); }
+
+/* ------------------------------------------------------------------ keyframes */
+@keyframes gkeno-pop { 0% { transform: scale(.82); } 55% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes gkeno-unpop { 0% { transform: scale(.9); } 100% { transform: scale(1); } }
+@keyframes gkeno-scan {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 1px rgba(198,240,0,.5), 0 0 .7em rgba(198,240,0,.3); }
+  50% { transform: scale(1.05); box-shadow: 0 0 0 2px #c6f000, 0 0 1.6em rgba(198,240,0,.75); }
+}
+@keyframes gkeno-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes gkeno-land { 0% { transform: translateY(-22%) scale(1.3); opacity: .3; } 60% { transform: translateY(3%) scale(.94); opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes gkeno-hit { 0% { transform: scale(1.34) rotate(-6deg); filter: brightness(1.8); } 45% { transform: scale(.94) rotate(2deg); } 100% { transform: none; filter: none; } }
+@keyframes gkeno-ring { 0% { transform: scale(.45); opacity: .95; } 100% { transform: scale(1.25); opacity: 0; } }
+@keyframes gkeno-bump { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: scale(1); } }
+@keyframes gkeno-nope { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+@keyframes gkeno-next { 50% { box-shadow: 0 0 14px rgba(255,179,64,.4); } }
+@keyframes gkeno-won {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(198,240,0,.9), 0 0 1.2em rgba(198,240,0,.75), 0 0 2.6em rgba(198,240,0,.3); }
+  50% { box-shadow: 0 0 0 2px #ffe7a3, 0 0 1.4em rgba(255,179,64,.9), 0 0 3.2em rgba(255,179,64,.45); border-color: #ffe7a3; }
+}
+@keyframes gkeno-tense { 50% { transform: scale(1.06); box-shadow: 0 0 22px rgba(255,179,64,.85); } }
+@keyframes gkeno-dots { to { width: 1.2em; } }
+
+/* ------------------------------------------------------------------ reduced motion: no pulsing, sweeping or bouncing */
+@media (prefers-reduced-motion: reduce) {
+  .g-keno .g-keno-cell, .g-keno .g-keno-cell::before, .g-keno .g-keno-cell::after,
+  .g-keno .g-keno-grid::after, .g-keno .g-keno-pay-list li, .g-keno .g-keno-hitsn, .g-keno .g-keno-now,
+  .g-keno .g-keno-gridbox, .g-keno .g-keno-score, .g-keno .g-keno-status::after, .g-keno .g-keno-slot i {
+    animation: none !important; transition: none !important;
+  }
+  .g-keno .g-keno-cell[data-s="hit"]::after { display: none; }
+  .g-keno.is-drawing .g-keno-grid::after { opacity: 0; }
+  .g-keno .g-keno-status.is-wait::after { width: auto; }
+  .g-keno .g-keno-pay-list li.is-lit { transform: none; }
+}

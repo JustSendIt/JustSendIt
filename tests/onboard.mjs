@@ -92,28 +92,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ctx.globalThis = ctx; window.window = window; ctx.AUTH = window.AUTH;   // a page's globals are its window's
   vm.createContext(ctx); vm.runInContext(OB, ctx);
   const S = window.ONBOARD.STEPS, txt = (v) => (typeof v === 'function' ? v() : v);
-  check('21 steps: a hello first (any page), a finish last, and every part of the account between — the account bar, the bell, the one rule for doing things, posting, the Wall, the Scanner (scan, Send Calls, swaps, the radar), communities and squads, the wallet tracker, the Arcade, the profile (dashboard, wallet, settings) and the member\'s own wall',
-    S.length === 21 && S[0].id === 'hello' && S[0].page === '*' && S[20].final === true && S.map((x) => x.id).join() === 'hello,you,bell,unlock,fab,wall,feed,scan,call,swap,radar,comms,squads,tracker,rocket,slots,dash,link,safe,mywall,done', S.map((x) => x.id).join());
+  check('21 steps: a hello first (any page), a finish last, and every part of the account between — the account bar, the bell, the one rule for doing things, posting, the Wall, the Scanner (scan, Send Calls, swaps, the radar), communities and squads, the wallet tracker, the Arcade and Sendy.GG, the profile (dashboard, wallet, settings) and the member\'s own wall',
+    S.length === 21 && S[0].id === 'hello' && S[0].page === '*' && S[20].final === true && S.map((x) => x.id).join() === 'hello,you,bell,unlock,fab,wall,feed,scan,call,swap,radar,comms,squads,tracker,arcade,sendygg,dash,link,safe,mywall,done', S.map((x) => x.id).join());
   for (const v of [true, false]) { window.AUTH.user.holderVerified = v;
   check('  ...each step simple and direct (' + (v ? 'verified' : 'not yet verified') + '): a title and at most three short sentences (never over 300 characters)', S.every((x) => txt(x.title).length > 3 && txt(x.title).length <= 60 && txt(x.body).length <= 300 && (txt(x.body).match(/[.!?](\s|$)/g) || []).length <= 3),
     S.filter((x) => txt(x.body).length > 300 || (txt(x.body).match(/[.!?](\s|$)/g) || []).length > 3).map((x) => x.id + ':' + txt(x.body).length).join(' '));
   } window.AUTH.user.holderVerified = false;
   const unlock = S.find((x) => x.id === 'unlock');
-  check('  ...the one rule is said as the code has it, never a tip: everything it opens (following, squads, tracking and Rocket Run too), the floor read from the account ($100) as dollars BOUGHT since 2026-11-17 (a buy counts after 24 hours, $10 still held), the day-after-a-buy sell watch, and no "no wait" any more; a verified member is told it is all open',
-    /Reading is open to everyone\. Posting, following, Send Calls, reactions, votes, communities, squads, wallet tracking and Rocket Run open once your wallets show \$100 of \$SEND bought \(a buy counts after 24 hours\), \$10 still held\. Selling within a day of a buy makes the account read-only for a while\./.test(txt(unlock.body)) && !/No wait/.test(txt(unlock.body))
+  check('  ...the one rule is said as the code has it, never a tip: everything it opens (following, squads and tracking too), the floor read from the account ($100) as dollars BOUGHT since 2026-11-17 (a buy counts after 24 hours, $10 still held), the day-after-a-buy sell watch, and no "no wait" any more; a verified member is told it is all open',
+    /Reading is open to everyone\. Posting, following, Send Calls, reactions, votes, communities, squads and wallet tracking open once your wallets show \$100 of \$SEND bought \(a buy counts after 24 hours\), \$10 still held\. Selling within a day of a buy makes the account read-only for a while\./.test(txt(unlock.body)) && !/No wait/.test(txt(unlock.body))
     && (window.AUTH.user.holderVerified = true, /are all open to you\. Keep the bag: selling it within a day of a buy makes the account read-only for a while\./.test(txt(unlock.body)) && txt(unlock.title) === 'You’re verified ✅') && (window.AUTH.user.holderVerified = false, true));
   const by = (id) => S.find((x) => x.id === id), both = (id) => { window.AUTH.user.holderVerified = true; const v = txt(by(id).body); window.AUTH.user.holderVerified = false; return [v, txt(by(id).body)]; };
-  check('  ...every claim matches the code (review round): no voice notes (off on the live site), no "kept for a day" wait, linking is a signature that moves nothing OR a burn that is a real transaction, Rocket Run free only once verified, communities need a priced pool and go live at 10 with a flat 10×, squads open or gated, the tracker takes Robinhood Chain wallets and the same check, calls from Robinhood Chain scans',
+  check('  ...every claim matches the code (review round): no voice notes (off on the live site), no "kept for a day" wait, linking is a signature that moves nothing OR a burn that is a real transaction, the Arcade played with Send Power, no money, communities need a priced pool and go live at 10 with a flat 10×, squads open or gated, the tracker takes Robinhood Chain wallets and the same check, calls from Robinhood Chain scans',
     !S.some((x) => both(x.id).some((b) => /voice note|kept for at least a day|never a transaction|Every token can have one/.test(b)))
     && both('link').every((b) => /moves nothing/.test(b) && /burn of any amount you send yourself/.test(b) && /a real transaction, gone for good/.test(b))
-    && /Free to play — nothing to buy, nothing at stake\./.test(both('rocket')[0]) && /It takes the same \$SEND check as posting, and nothing is ever wagered\./.test(both('rocket')[1]) && !/Free to play/.test(both('rocket')[1])
+    && both('arcade').every((b) => /played with your Send Power/.test(b) && /No money is ever involved\./.test(b)) && /free play money/.test(txt(by('sendygg').body))
     && /priced pool of \$500 or more/.test(txt(by('comms').body)) && /goes live at 10 verified holders/.test(txt(by('comms').body)) && /while they’re in a live one, a flat 10× Send Power boost/.test(txt(by('comms').body))
     && /open, or gated by a token you choose/.test(txt(by('squads').body)) && both('tracker').every((b) => /Add any Robinhood Chain wallet/.test(b)) && /Adding one takes the same \$SEND check as posting\./.test(both('tracker')[1]) && !/check/.test(both('tracker')[0])
     && /From a scan of a Robinhood Chain token you can post a Send Call/.test(txt(by('call').body)),
     S.map((x) => x.id + ': ' + both(x.id).join(' | ')).filter((l) => /voice note|kept for at least a day|never a transaction|Every token/.test(l)).join('\n'));
   check('  ...nothing on the tour tells anyone to buy, promises a gain or claims an endorsement', !S.some((x) => /\bbuy (now|this|some|more|it|today)\b|should buy|guarantee|profit is|affiliated with robinhood/i.test(txt(x.title) + ' ' + txt(x.body))) && S.some((x) => /never tell you to buy/.test(txt(x.body))) && /never financial advice/.test(txt(S[20].body)));
   // every thing a step lights up exists on its page (or is made by the script that page runs)
-  const PAGE_FILE = { '/': 'index.html', '/wall': 'wall.html', '/dex': 'dex.html', '/communities': 'communities.html', '/tracker': 'tracker.html', '/arcade': 'arcade.html', '/profile': 'profile.html' };
+  const PAGE_FILE = { '/': 'index.html', '/wall': 'wall.html', '/dex': 'dex.html', '/communities': 'communities.html', '/tracker': 'tracker.html', '/arcade': 'arcade.html', '/sendygg': 'sendygg.html', '/profile': 'profile.html' };
   const allJs = fs.readdirSync(path.join(ROOT, 'public')).filter((f) => f.endsWith('.js')).map((f) => PUB(f)).join('\n');
   const exists = (html, q) => q.startsWith('#') ? (html.includes('id="' + q.slice(1) + '"') || allJs.includes(".id = '" + q.slice(1) + "'") || allJs.includes('id="' + q.slice(1) + '"'))
     : /^\[data-([a-z-]+)="([^"]+)"\]$/.test(q) ? html.includes(q.slice(1, -1)) : q === 'main h1' ? /<main[\s>]/.test(html) : false;
@@ -126,7 +126,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   check('  ...every step\'s first target exists on that step\'s page (or is made by the site\'s own script) — a renamed anchor fails here, not on a new member', missing.length === 0, missing.join(', '));
   check('  ...the pages it visits, in order: home → the Wall → Send Dex (the Scanner and Market Data) → Communities → the wallet tracker → the Arcade → the profile → the member\'s own wall',
-    [...new Set(S.slice(1).map((x) => (typeof x.page === 'function' ? '/u/me' : x.page)))].join(' ') === '/ /wall /dex /communities /tracker /arcade /profile /u/me');
+    [...new Set(S.slice(1).map((x) => (typeof x.page === 'function' ? '/u/me' : x.page)))].join(' ') === '/ /wall /dex /communities /tracker /arcade /sendygg /profile /u/me');
 }
 
 /* ═══ 3. a server of its own ═══ */

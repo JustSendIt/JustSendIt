@@ -11,7 +11,7 @@ import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
 const read = (f) => readFileSync(path.join(ROOT, 'public', f), 'utf8');
-const SRC = readFileSync(SERVER_JS, 'utf8'), AJ = read('arcade.js'), ACSS = read('arcade.css'), CJ = read('compete.js'), PRIV = read('privacy.html'), KEYS = readFileSync(path.join(ROOT, 'lib', 'keys.js'), 'utf8');
+const SRC = readFileSync(SERVER_JS, 'utf8'), PRIV = read('privacy.html'), KEYS = readFileSync(path.join(ROOT, 'lib', 'keys.js'), 'utf8');
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
 const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
@@ -272,10 +272,6 @@ try {
     /'arcade_rounds', 'arcade_guest_rounds', 'uploads'/.test(SRC) && /guestFlights: db\.prepare\('SELECT day, started_at, cashed_x, CASE WHEN ended_at IS NOT NULL THEN crash_x END crash_x/.test(SRC));
   check('the IP indexes are dropped after two days, an unclaimed guest flight after 30, and key rotation carries both indexes', /UPDATE arcade_guest_rounds SET ip = NULL, net = NULL WHERE \(ip IS NOT NULL OR net IS NOT NULL\) AND started_at < \?'\)\.run\(t - 2 \* DAY_MS\)/.test(SRC) && /DELETE FROM arcade_guest_rounds WHERE user_id IS NULL AND started_at < \?'\)\.run\(t - GUEST_KEEP_MS\)/.test(SRC) && /\{ t: 'arcade_guest_rounds', c: 'ip' \}, \{ t: 'arcade_guest_rounds', c: 'net' \}/.test(KEYS));
   check('the privacy page lists the guest cookie and what a guest flight keeps, and for how long', /<code>jsi_guest<\/code>/.test(PRIV) && /five guest flights a day per address and twenty per IPv6 \/48/.test(PRIV) && /“stay as guest” cancels that/.test(PRIV) && /loses its IP hash after two days and is deleted after 30 days/.test(PRIV));
-  check('the page flies a guest through the guest routes, and a member through their own', /const API = \(k\) => \(S\.guest \? '\/api\/arcade\/guest\/' : '\/api\/arcade\/'\) \+ k;/.test(AJ) && /window\.api\(API\('start'\)/.test(AJ) && /window\.api\(API\('cashout'\)/.test(AJ) && /fetch\(API\('watch'\) \+ '\?roundId='/.test(AJ));
-  check('  ...after a name goes up it prompts: create an account, sign in, or stay as guest', /data-arc="join"[^']*>🎟️ Create an account<\/button>/.test(AJ) && /data-arc="signin"[^']*>Sign in<\/button>/.test(AJ) && /data-arc="stay"[^']*>Stay as guest<\/button>/.test(AJ) && /As a guest your name stays grey and plain\./.test(AJ));
-  check('  ...and a guest on the board is grey and plain, with "guest" written beside it (never colour alone)', /'<span class="arc-rider-name">' \+ esc\(r\.name\) \+ '<\/span><span class="arc-rider-tag">guest<\/span>'/.test(AJ)
-    && /\.arc-rider--guest \.arc-rider-rank, \.arc-rider--guest \.arc-rider-name, \.arc-rider--guest \.arc-rider-x \{ color: var\(--text-dim\); font-weight: 400; \}/.test(ACSS) && /cmp-name cmp-name--guest">' \+ esc\(u\.name\) \+ '<\/span><span class="cmp-guest-tag">guest<\/span>/.test(CJ));
 } catch (e) {
   check('the suite ran to the end', false, e && e.stack);
 } finally {

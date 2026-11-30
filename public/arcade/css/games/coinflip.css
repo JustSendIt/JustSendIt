@@ -1,0 +1,75 @@
+/* coinflip: game-specific styles. Every selector is scoped to .g-coinflip. */
+.g-coinflip { position: absolute; inset: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
+
+/* outcome trail, top left under the shell's history strip; --cf-trail-w (set from JS) keeps it clear of the hovering coin */
+.g-coinflip .cf-trail { position: absolute; top: 42px; left: 10px; z-index: 2; display: flex; gap: 4px; max-width: min(calc(100% - 120px), var(--cf-trail-w, 40%)); overflow: hidden; pointer-events: none; }
+.g-coinflip .cf-dot { flex: 0 0 auto; width: clamp(16px, 1.7vw, 22px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+  font: 400 clamp(.6rem, .9vw, .74rem)/1 var(--font-disp); font-style: normal;
+  box-shadow: inset 0 0 0 1.5px #ffc65e, 0 2px 4px rgba(0,0,0,.5); animation: g-coinflip-dot .35s var(--pop); }
+.g-coinflip .cf-dot.cf-hh { background: radial-gradient(circle at 40% 35%, #2c3322, var(--ink) 72%); color: var(--gold); }
+.g-coinflip .cf-dot.cf-tt { background: radial-gradient(circle at 40% 35%, #9a5cff, #1c0848 75%); font-family: var(--font-body); font-size: clamp(.5rem, .75vw, .62rem); }
+.g-coinflip .cf-dot.cf-w { box-shadow: inset 0 0 0 1.5px #ffc65e, 0 0 0 2px var(--green-bright), 0 0 10px rgba(198,240,0,.5); }
+.g-coinflip .cf-dot:nth-child(n+9) { opacity: .55; }
+
+/* streak ladder, right edge */
+.g-coinflip .cf-ladder { position: absolute; right: clamp(8px, 1.4vw, 20px); top: 50%; transform: translateY(-50%); z-index: 2;
+  height: min(460px, calc(100% - 76px)); width: clamp(44px, 5vw, 66px); display: flex; flex-direction: column; gap: 6px; text-align: center; pointer-events: none; }
+.g-coinflip .cf-lh { display: flex; flex-direction: column; align-items: center; line-height: 1.05; }
+.g-coinflip .cf-lt { font: 700 clamp(.58rem, .8vw, .7rem)/1 var(--font-body); letter-spacing: .12em; color: var(--text-mute); }
+.g-coinflip .cf-ln { font: 400 clamp(1rem, 1.8vw, 1.5rem)/1.15 var(--font-disp); color: var(--text); white-space: nowrap; }
+.g-coinflip .cf-ladder.cf-hot .cf-ln { color: var(--gold); text-shadow: 0 0 14px rgba(255,179,64,.7); }
+.g-coinflip .cf-rungs { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: clamp(3px, .45vw, 6px); }
+.g-coinflip .cf-rung { flex: 1 1 0; min-height: 8px; max-height: 36px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--ink-3); border: 1px solid var(--ink-4); color: var(--text-mute); font: 800 clamp(.6rem, .9vw, .8rem)/1 var(--font-body);
+  transition: background .25s, color .25s, box-shadow .3s, border-color .25s; }
+.g-coinflip .cf-rung.cf-ms { border-color: rgba(255,179,64,.35); color: var(--gold); }
+.g-coinflip .cf-rung.cf-on { background: linear-gradient(180deg, var(--green-bright), var(--green-dark)); border-color: transparent; color: #111; box-shadow: 0 0 12px rgba(198,240,0,.4); }
+.g-coinflip .cf-rung.cf-ms.cf-on { background: linear-gradient(180deg, #ffd27a, var(--gold-deep)); box-shadow: 0 0 16px rgba(255,179,64,.6); }
+.g-coinflip .cf-ladder.cf-hot .cf-rung.cf-on { box-shadow: 0 0 18px rgba(198,240,0,.7); }
+.g-coinflip .cf-rung.cf-top { animation: g-coinflip-rung .55s var(--pop); }
+.g-coinflip .cf-rung.cf-drain { animation: g-coinflip-drain .5s ease-out both; }
+.g-coinflip .cf-best { font: 700 clamp(.58rem, .8vw, .7rem)/1.2 var(--font-body); letter-spacing: .1em; color: var(--text-mute); }
+.g-coinflip .cf-best b { display: block; font: 400 clamp(.9rem, 1.3vw, 1.1rem)/1.1 var(--font-disp); letter-spacing: 0; color: var(--gold); }
+
+/* on-board picker, bottom centre */
+.g-coinflip .cf-bottom { position: absolute; left: 0; right: 0; bottom: clamp(8px, 1.5vw, 18px); z-index: 2; display: flex; justify-content: center; padding: 0 10px; pointer-events: none; }
+.g-coinflip .cf-pick { pointer-events: auto; display: flex; gap: 4px; max-width: 100%; padding: 4px; border-radius: 99px;
+  background: rgba(12,14,9,.78); border: 1px solid var(--ink-4); box-shadow: 0 10px 30px rgba(0,0,0,.5); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.g-coinflip .cf-pk { font: inherit; font-weight: 800; font-size: clamp(.85rem, 1.2vw, 1.05rem); display: flex; align-items: center; gap: clamp(6px, .8vw, 10px);
+  min-height: 44px; padding: 4px clamp(10px, 1.6vw, 18px) 4px 4px; border: 0; border-radius: 99px; background: transparent; color: var(--text-dim);
+  cursor: pointer; touch-action: manipulation; transition: background .2s, color .2s, box-shadow .25s, transform .15s var(--ease); }
+.g-coinflip .cf-pk:hover { color: var(--text); background: rgba(242,246,236,.06); }
+.g-coinflip .cf-pk:active { transform: scale(.96); }
+.g-coinflip .cf-pk:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+.g-coinflip .cf-ic { flex: 0 0 auto; width: clamp(32px, 3.2vw, 40px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; line-height: 1;
+  box-shadow: inset 0 0 0 3px #ffc65e, inset 0 0 0 4px #7a4300, 0 2px 6px rgba(0,0,0,.5); }
+.g-coinflip .cf-h .cf-ic { background: radial-gradient(circle at 40% 35%, #2c3322, var(--ink) 70%); color: var(--gold); font-family: var(--font-disp); font-size: clamp(1rem, 1.5vw, 1.25rem); }
+.g-coinflip .cf-t .cf-ic { background: radial-gradient(circle at 40% 35%, #9a5cff, #1c0848 75%); font-size: clamp(.85rem, 1.2vw, 1.05rem); }
+.g-coinflip .cf-pk kbd { font: 700 .7rem/1 var(--font-body); padding: 3px 6px; border-radius: 6px; border: 1px solid var(--ink-5); color: var(--text-mute); }
+.g-coinflip .cf-pk.cf-on.cf-h { color: #1a1000; background: linear-gradient(180deg, #ffd27a, var(--gold-deep)); box-shadow: 0 0 22px rgba(255,179,64,.45), inset 0 1px 0 rgba(255,255,255,.5); }
+.g-coinflip .cf-pk.cf-on.cf-t { color: #fff; background: linear-gradient(180deg, #b98cff, #5b22c0); box-shadow: 0 0 22px rgba(164,92,255,.5), inset 0 1px 0 rgba(255,255,255,.35); }
+.g-coinflip .cf-pk.cf-on kbd { color: inherit; border-color: currentColor; opacity: .65; }
+.g-coinflip .cf-pk.cf-on .cf-ic { animation: g-coinflip-flipin .45s var(--pop); }
+
+/* screen-reader result line */
+.g-coinflip .cf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* narrow boards (set from JS when the board is under 600px): the ladder becomes a slim column of
+   pips on the right edge, beside the coin rather than across the top where the coin hovers */
+.g-coinflip.cf-narrow .cf-ladder { top: 40px; right: 6px; transform: none; width: auto; min-width: 24px; height: min(170px, calc(100% - 130px)); gap: 4px; align-items: center; }
+.g-coinflip.cf-narrow .cf-lt, .g-coinflip.cf-narrow .cf-best { display: none; }
+.g-coinflip.cf-narrow .cf-ln { font-size: 1rem; }
+.g-coinflip.cf-narrow .cf-rungs { width: 12px; gap: 3px; justify-content: flex-end; }
+.g-coinflip.cf-narrow .cf-rung { width: 12px; min-height: 4px; max-height: 12px; border-radius: 99px; font-size: 0; }
+
+@media (hover: none), (pointer: coarse) { .g-coinflip .cf-pk kbd { display: none; } }
+
+@keyframes g-coinflip-dot { from { transform: scale(.2); opacity: 0; } }
+@keyframes g-coinflip-rung { 40% { transform: scale(1.22); filter: brightness(1.5); } }
+@keyframes g-coinflip-drain { 0% { background: var(--red); border-color: transparent; color: #111; box-shadow: 0 0 12px rgba(255,93,93,.6); } 100% { background: var(--ink-3); } }
+@keyframes g-coinflip-flipin { from { transform: rotateY(180deg) scale(.7); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .g-coinflip .cf-dot, .g-coinflip .cf-rung.cf-top, .g-coinflip .cf-rung.cf-drain, .g-coinflip .cf-pk.cf-on .cf-ic { animation: none; }
+  .g-coinflip .cf-pk, .g-coinflip .cf-rung { transition: none; }
+}

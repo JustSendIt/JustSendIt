@@ -109,7 +109,7 @@ const bare = HOUSE.replace(/\/\*[\s\S]*?\*\//g, '');
     /body:has\(#who-hero\) > #who-hero \{\s*float: left;[^}]*position: relative; z-index: 1;/.test(bare));
   check('  ...focus scrolled to by Tab stops clear of the fixed corner widgets; the swap panel\'s controls clear the nav; tables and names never cut',
     /@media \(min-width: 1280px\) \{ html \{ scroll-padding-bottom: 6\.5rem; \} \}/.test(bare) && /#swap \.swap-panel :is\(a, button, input, select, \[tabindex\]\) \{ scroll-margin-top:/.test(bare)
-    && /\.arc-info-grid \{ grid-template-columns: minmax\(0, 1\.8fr\) minmax\(min-content, 1fr\);/.test(bare) && /#who-hero \.wall-bio \{ overflow-wrap: anywhere;/.test(bare) && /#main > \.wrap\.comm-page \.cm-row \{ flex-wrap: wrap; \}/.test(bare));
+    && /#who-hero \.wall-bio \{ overflow-wrap: anywhere;/.test(bare) && /#main > \.wrap\.comm-page \.cm-row \{ flex-wrap: wrap; \}/.test(bare));
   check('  ...every example text fits a 320px phone: the pin box\'s example in the reading face, the squad search gives the hidden ✕\'s room to its example',
     /\.pin-add-input::placeholder \{ font-family: 'Rubik', system-ui, sans-serif; letter-spacing: 0; \}/.test(PUB('styles.css')) && /\.sq-q-field \.addr-input:placeholder-shown \{ padding-right: 0\.8rem; \}/.test(PUB('squads.css')));
 }

@@ -14,7 +14,7 @@ const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
 
 try {
-  const SFX = read('sfx.js'), APP = read('app.js'), SLOTS = read('slots.js'), SLOTCSS = read('slots.css');
+  const SFX = read('sfx.js'), APP = read('app.js'), ARCSFX = read('arcade/js/sfx.js');
   const names = [...SFX.matchAll(/^ {4}([a-z]+): +\(\) =>/gm)].map((m) => m[1]);
   check('the sound set knows the whole vocabulary', ['tap', 'nav', 'select', 'on', 'off', 'open', 'close', 'toast', 'send', 'like', 'unlike', 'follow', 'unfollow', 'coin', 'powerup', 'success', 'error', 'warn', 'remove', 'copy', 'notify', 'launch', 'cashout', 'crash', 'secret', 'vote', 'connect', 'swap', 'scan', 'downvote', 'zip'].every((n) => names.includes(n)), names.join(','));
 
@@ -28,7 +28,8 @@ try {
   }
   const unknown = asked.filter(([, n]) => !names.includes(n));
   check('every SFX.play(…) and data-sfx="…" on the site names a sound the set has', !unknown.length, unknown.map((x) => x.join(':')).join(' | ') || asked.length + ' uses');
-  check('  ...and the features do ask for them: posts, likes, follows, check-ins, Rocket Run, swaps, scans and the rest (300+ places)', asked.length >= 250 && ['send', 'like', 'follow', 'coin', 'powerup', 'launch', 'cashout', 'crash', 'secret', 'vote', 'connect', 'swap', 'scan', 'remove', 'notify'].every((n) => asked.some(([, x]) => x === n)), asked.length + ' uses');
+  // (Rocket Run's launch, cash-out and crash left with it, 2026-11-29: the Arcade's games play SendArcade's own sounds in their frame)
+  check('  ...and the features do ask for them: posts, likes, follows, check-ins, swaps, scans and the rest (250+ places)', asked.length >= 250 && ['send', 'like', 'follow', 'coin', 'powerup', 'secret', 'vote', 'connect', 'swap', 'scan', 'remove', 'notify'].every((n) => asked.some(([, x]) => x === n)), asked.length + ' uses');
 
   // loaded right after app.js on every page that has the nav, so sendToast exists to wrap and the ⏸ exists to pause it
   const pages = readdirSync(PUB).filter((f) => f.endsWith('.html'));
@@ -41,9 +42,9 @@ try {
   check('  ...the ⏸ says so (one name, the state in aria-pressed) and tells the sounds playing now to stop',
     /b\.setAttribute\('aria-label', 'Pause motion and sound effects'\);/.test(APP) && /data-tip', 'Pauses or resumes sound effects, the ticker/.test(APP)
     && /document\.dispatchEvent\(new CustomEvent\('jsi:sfx', \{ detail: \{ on: !off \} \}\)\);/.test(APP) && /'Motion and sounds paused ⏸'/.test(APP));
-  check('  ...and the slot machine obeys it too: no sound while paused, the reels\' whirr stopped on the press, the bulbs held still',
-    /const paused = \(\) => !!\(window\.SFX && SFX\.muted\(\)\);/.test(SLOTS) && /if \(!A\.on \|\| paused\(\) \|\| document\.hidden\) return null;/.test(SLOTS) && /function cutBus\(\) \{/.test(SLOTS) && /document\.addEventListener\('jsi:sfx'/.test(SLOTS)
-    && /html\.motion-off \.slot-bulbs, html\.motion-off \.slot-bulbs::after/.test(SLOTCSS));
+  // the slot machine left the Arcade on 2026-11-29; the Arcade's games (SendArcade's own sound engine, in its frame) obey the pause instead
+  check('  ...and so do the Arcade\'s games: no sound while the page around their frame is paused',
+    /const sitePaused = \(\) => \{ try \{ return window\.parent !== window && window\.parent\.document\.documentElement\.classList\.contains\("motion-off"\); \} catch \{ return false; \} \};/.test(ARCSFX) && /if \(muted \|\| document\.hidden \|\| sitePaused\(\)\) return;/.test(ARCSFX));
 
   // owner, 2026-10-14: the 8-bit set was paused, then replaced with modern game sounds the same day — so the site switch is on,
   // and every way in still passes through it (set it false, and this check, to silence the site again)

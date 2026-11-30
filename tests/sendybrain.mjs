@@ -355,7 +355,8 @@ try {
   await Q('"how many squads are there" — only how many: a squad\'s name is for its members', 'how many squads are there', (a) => /and 2 Send Squads/.test(a));
   const members = sdb.prepare('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL').get().n;
   const countsAns = await Q('"how many members are there?" — the site\'s own count (no deleted account, no site account)', 'how many members are there?', (a) => new RegExp('^Right now the site has ' + members + ' members, 2 public Send Calls, 3 public posts, 1 Support question, 2 live communities').test(a));
-  await Q('"who is winning this week\'s competition?" — Biggest Sender as it stands, the prize, today\'s Rocket Run, and where', "who is winning this week's competition?", (a) => /#1 @zqalice \(about 500 Send Power\), #2 @zqbob \(about 300 Send Power\)/.test(a) && /The top 10 win/.test(a) && /Rocket Run/.test(a) && /\/arcade/.test(a));
+  // (Rocket Run and the Arcade's hub of competitions left the Arcade on 2026-11-29: the boards are on the dashboard and every Send Wall)
+  await Q('"who is winning this week\'s competition?" — Biggest Sender as it stands, the prize, and where the boards are', "who is winning this week's competition?", (a) => /#1 @zqalice \(about 500 Send Power\), #2 @zqbob \(about 300 Send Power\)/.test(a) && /The top 10 win/.test(a) && !/Rocket Run/.test(a) && /\/profile/.test(a) && !/\/arcade/.test(a));
   await Q('"how do I make a Send Call" — the built-in note, with the page', 'how do I make a Send Call?', (a) => /Scan a token on Send Dex \(\/dex\)/.test(a));
   const trackerAns = await Q('"where is the wallet tracker?" — the page', 'where is the wallet tracker?', (a) => /\/tracker/.test(a));
   for (const q of ['Is this site affiliated with Robinhood?', 'is this run by Robinhood?', 'does Robinhood own this site?'])
@@ -373,10 +374,11 @@ try {
     (a) => /\/about#power/.test(a) && /“Never sell and your no-sell streak climbs/.test(a) && (a.match(/conviction, rewarded/g) || []).length === 1 && !/Steel Hands 14d/.test(a));
   await Q('"how do I buy $SEND" — the How to Buy guide, not a price and not a tip', 'how do I buy $SEND?', (a) => /\/guide/.test(a) && /nothing here tells anyone to buy/.test(a) && !/price about/.test(a));
   await Q('"How can I change my profile picture?" — the Support board\'s answer, quoted, with the thread', 'How can I change my profile picture?', (a, j) => /This came up on the Support board/.test(a) && /zqanswer/.test(a) && a.includes('/support#p' + qPic) && j.sources.some((s) => s.href === '/support#p' + qPic));
-  const wp = await Q('"In Rocket Run, what is the explosion point capped at?" — a white-paper fact, quoted as written, with its section', 'In Rocket Run, what is the explosion point capped at?', (a) => /capped at 50×/.test(a) && /\/whitepaper#s12|\/about|\/arcade/.test(a));
+  // Rocket Run left the Arcade on 2026-11-29: asked anything about it, the white paper's sentence that says so, quoted as written
+  const wp = await Q('"In Rocket Run, what is the explosion point capped at?" — Rocket Run left the Arcade: the white paper says so, quoted as written, with its section', 'In Rocket Run, what is the explosion point capped at?', (a) => /Until 29 November 2026 the Arcade held Rocket Run/.test(a) && /\/whitepaper#s12|\/about|\/arcade/.test(a));
   const quoted = (/“([^”]{20,})”/.exec(wp.a) || [])[1] || '';
-  const siteText = ['whitepaper', 'about', 'arcade', 'index'].map((f) => fs.readFileSync(path.join(ROOT, 'public', f + '.html'), 'utf8')).join(' ').replace(/<[^>]+>/g, ' ').replace(/&times;/g, '×').replace(/&mdash;/g, '—').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ') + fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').replace(/\s+/g, ' ');
-  check('  ...and the quote is the site\'s own words, not a paraphrase', quoted.length > 20 && siteText.includes(quoted.replace(/…$/, '').trim().slice(0, 60)), quoted.slice(0, 120));
+  const siteText = ['whitepaper', 'about', 'arcade', 'index'].map((f) => fs.readFileSync(path.join(ROOT, 'public', f + '.html'), 'utf8')).join(' ').replace(/<[^>]+>/g, ' ').replace(/&times;/g, '×').replace(/&mdash;/g, '—').replace(/&rsquo;/g, '’').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ') + fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8').replace(/\s+/g, ' ');
+  check('  ...and the quote is the site\'s own words, not a paraphrase', quoted.length > 20 && siteText.includes(quoted.replace(/…$/, '').trim().slice(0, 60)), quoted.slice(0, 120) || wp.a.slice(0, 300));
   const fuel = await Q('"what did people say about rocket fuel week" — a public Send Wall post, quoted with its author and its link', 'what did people say about rocket fuel week', (a, j) => /@zqalice on the Send Wall wrote: “zq Rocket fuel week/.test(a) && j.sources.some((s) => s.href === '/u/zqalice#p' + wallPost));
   await Q('"what is everyone saying about zqshillday" — a public post that shills ("buy now", "100x", "guaranteed") is never repeated in Sendy\'s voice', 'what is everyone saying about zqshillday, guaranteed?', (a) => !/buy now|100x|guaranteed|zqshillday everyone/i.test(a));
   await Q('"what are people scanning?" — which tokens, never who', 'what are people scanning?', (a) => /Recently scanned on the Scanner: \$ZQSCAN \(×3\)/.test(a) && /never who/.test(a));
@@ -447,8 +449,8 @@ try {
   await Q('NL: "whos ahead of him" after @zqbob — the one just above on the board', 'whos ahead of him', (a) => /Just ahead of them: #1 @zqalice — about 12,345 Send Power/.test(a), { history: H(['user', 'how much xp does zqbob have'], ['assistant', BOB_A]) });
   await Q('NL: "same thing but for base pls" after a list — the same list on Base', 'same thing but for base pls', (a) => /^Top tokens on Base by DEX volume/.test(a), { history: H(['user', 'top tokens on robinhood chain'], ['assistant', LIST_A]) });
   await Q('NL: "and the part about liability?" after the Terms — the topic carried over', 'and the part about liability?', (a) => /\/terms#/.test(a), { history: H(['user', 'where are the terms of service?'], ['assistant', 'The Terms of Service are at /terms.']) });
-  await Q('NL: "rocket run max x?" — the explosion point\'s cap, quoted (never the boost\'s)', 'rocket run max x?', (a) => /the explosion point is capped at 50×/.test(a) && !/capped at 5×/.test(a));
-  await Q('NL: "whats the most i can win in rocket run" — the boost\'s cap, quoted', 'whats the most i can win in rocket run', (a) => /bonus of up to 5×/.test(a));
+  await Q('NL: "rocket run max x?" — it left the Arcade, said in the site\'s words (no cap of a game that is gone)', 'rocket run max x?', (a) => /Until 29 November 2026 the Arcade held Rocket Run/.test(a) && !/capped at 50×/.test(a));
+  await Q('NL: "whats the most i can win in rocket run" — the same', 'whats the most i can win in rocket run', (a) => /Until 29 November 2026 the Arcade held Rocket Run/.test(a));
   await Q('NL: "how do i by send it token" — dictation: how to buy, from the guide', 'how do i by send it token', (a) => /\/guide/.test(a) && /nothing here tells anyone to buy/.test(a) && !/price about/.test(a));
   await Q('NL: "i wanna ape into $SEND how do i actually do that" — how to buy, in slang: the guide, not the refusal', 'i wanna ape into $SEND how do i actually do that', (a) => /\/guide/.test(a) && !/nobody can predict a price/.test(a));
   // the route allows 400 questions site-wide in ten minutes; the battery asks more, so its server starts again between blocks
@@ -1097,7 +1099,7 @@ try {
   // ~105, so 250 ms keeps the guard without failing CI on a busy runner)
   check('a hostile 600-character message (repeated guard words, a pasted seed, punctuation, letters) is answered whole in under 250 ms (slowest ' + slow.toFixed(1) + ' ms)', slow < 250, slow.toFixed(1));
   const pins = site._test.pins();
-  check('the facts asked in other words (CONCEPTS: Rocket Run\'s two caps, a Send Call, buying) each still find the sentence of the site that states them (a copy change that loses one fails here, not silently)', pins.length >= 4 && pins.every(Boolean), JSON.stringify(pins));
+  check('the facts asked in other words (CONCEPTS: Rocket Run leaving the Arcade, a Send Call, buying) each still find the sentence of the site that states them (a copy change that loses one fails here, not silently)', pins.length >= 4 && pins.every(Boolean), JSON.stringify(pins));
   check('  ...letters typed apart are one word where they spell one ("b u y gwc" → "buy gwc"), chat-speak where they do not ("r u ok"); and a real word of today ("pricey") is never read as another',
     /\bbuy gwc\b/.test(site.read('b u y gwc').text) && site.read('b u y gwc? price').text === 'buy gwc? price' && site.read('r u ok').text === 'are you ok' && !site.read('too pricey?').fixes.length, [site.read('b u y gwc').text, site.read('r u ok').text, fixes('too pricey?')].join(' | '));
   const FIG = (q) => site._test.figureOnly(site._test.joinNames(site.read(q).text));

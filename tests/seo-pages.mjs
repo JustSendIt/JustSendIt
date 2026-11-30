@@ -23,7 +23,8 @@ const PAGES = {
   'dex.html':      ['Send Dex — Robinhood Chain Charts & Swaps — Just Send It', 'index'],   // the Scanner and Market Data, one page (2026-11-29)
   'tracker.html':     ['Robinhood Chain Wallet Tracker: Holdings, PNL — Just Send It', 'index'],
   'developers.html':  ['Sign in with Send for Developers — Just Send It', 'index'],
-  'arcade.html':      ['Arcade: Diamond Forge, Rocket Run & Slots — Just Send It', 'index'],
+  'arcade.html':      ['Arcade: Nine Games Played with Send Power — Just Send It', 'index'],   // SendArcade's games, played with Send Power (2026-11-29)
+  'sendygg.html':     ['Sendy.GG: Diamond Forge, Sendy’s 3D Game — Just Send It', 'index'],   // its own page since 2026-11-29
   'communities.html': ['Token Communities on Robinhood Chain — Just Send It', 'index'],
   'support.html':     ['Support Board: Ask & Answer Questions — Just Send It', 'index'],
   'privacy.html':     ['Privacy Policy — Just Send It', 'index'],

@@ -1,0 +1,89 @@
+/* dice: game-specific styles. Every selector is scoped to .g-dice* */
+
+/* ---------------------------------------------------------------- board */
+.g-dice { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+  container: gdice / size; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.g-dice-scene { position: relative; min-height: 0; overflow: hidden; }
+.g-dice-scene > canvas { position: absolute; left: 0; top: 0; display: block; max-width: none; touch-action: none; }
+
+/* hot-streak badge (below the Shell's history strip) */
+.g-dice-streak { position: absolute; top: 40px; right: 12px; z-index: 2; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-disp); font-size: clamp(.8rem, 1.6cqi, 1.3rem); letter-spacing: .03em; color: var(--gold);
+  padding: 3px 12px; border-radius: 99px; background: rgba(255,179,64,.12); border: 1px solid rgba(255,179,64,.35);
+  text-shadow: 0 0 12px rgba(255,179,64,.6); }
+.g-dice-streak b { font-weight: 400; color: #fff; }
+.g-dice-streak.g-dice-hot { color: #fff; border-color: var(--gold);
+  background: linear-gradient(90deg, rgba(255,59,167,.4), rgba(255,179,64,.4));
+  box-shadow: 0 0 22px rgba(255,59,167,.45), inset 0 0 12px rgba(255,179,64,.3); animation: g-dice-burn 1.3s ease-in-out infinite; }
+@keyframes g-dice-burn { 50% { box-shadow: 0 0 34px rgba(255,179,64,.65), inset 0 0 16px rgba(255,59,167,.35); } }
+
+/* ---------------------------------------------------------------- readouts under the scene */
+.g-dice-hud { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(6px, 1.1cqi, 14px);
+  padding: 0 clamp(8px, 1.6cqi, 20px) clamp(8px, 1.6cqi, 20px); }
+.g-dice-tile { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; margin: 0;
+  padding: clamp(6px, 1cqi, 14px) clamp(9px, 1.4cqi, 18px); border-radius: var(--r-2); text-align: left;
+  font: inherit; color: var(--text); background: linear-gradient(180deg, rgba(34,38,27,.9), rgba(12,14,9,.95));
+  border: 1px solid var(--ink-4); box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+  transition: border-color .2s, box-shadow .2s, transform .15s var(--ease); }
+.g-dice-k { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: clamp(.6rem, 1.05cqi, .85rem); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-mute); }
+.g-dice-v { display: flex; align-items: baseline; gap: 3px; min-width: 0; white-space: nowrap; overflow: hidden;
+  font-family: var(--font-disp); font-size: clamp(1.05rem, 2.5cqi, 2.2rem); line-height: 1.15; letter-spacing: .02em; }
+.g-dice-v i { font-style: normal; font-size: .75em; color: var(--text-mute); }
+.g-dice .g-dice-in { all: unset; box-sizing: content-box; flex: 0 1 auto; width: 5ch; max-width: 100%; min-width: 2ch; cursor: text;
+  font: inherit; color: inherit; background: none; border: 0; padding: 0; caret-color: var(--green-bright); }
+.g-dice-t-mult .g-dice-v { color: var(--gold); text-shadow: 0 0 14px rgba(255,179,64,.35); }
+.g-dice-t-ch .g-dice-v { color: var(--green-bright); text-shadow: 0 0 14px rgba(198,240,0,.3); }
+.g-dice-t-pr .g-dice-v { color: var(--diamond); text-shadow: 0 0 14px rgba(159,224,255,.3); }
+.g-dice-tile:focus-within { border-color: var(--green-bright); box-shadow: 0 0 0 1px rgba(198,240,0,.4), 0 0 18px rgba(198,240,0,.18); }
+.g-dice-t-dir { cursor: pointer; }
+.g-dice-t-dir:hover { border-color: var(--green-bright); transform: translateY(-1px); }
+.g-dice-t-dir:active { transform: translateY(1px); }
+.g-dice-t-dir:focus-visible { outline: 2px solid var(--diamond); outline-offset: 2px; }
+.g-dice-swap { font-style: normal; font-size: 1.15em; color: var(--green-bright); display: inline-block; transition: transform .3s var(--pop); }
+.g-dice-t-dir:hover .g-dice-swap { transform: rotate(180deg); }
+.g-dice-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+@container gdice (max-width: 420px) {
+  .g-dice-hud { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g-dice-v { font-size: 1.05rem; }
+}
+@container gdice (min-width: 1600px) {
+  .g-dice-streak { top: 46px; }
+}
+/* short boards (landscape phones, small windows): slimmer readouts leave the scene room for the bar */
+@container gdice (max-height: 340px) {
+  .g-dice-hud { gap: 6px; padding: 0 8px 6px; }
+  .g-dice-tile { padding: 4px 9px; gap: 0; }
+  .g-dice-k { font-size: .6rem; letter-spacing: .06em; }
+  .g-dice-v { font-size: 1rem; line-height: 1.1; }
+  .g-dice-streak { top: 36px; padding: 2px 10px; font-size: .8rem; }
+}
+
+/* ---------------------------------------------------------------- controls column */
+.g-dice-ctl { display: flex; flex-direction: column; gap: 10px; }
+.g-dice-ctl .g-dice-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.g-dice-ctl .g-dice-row b { font-family: var(--font-disp); font-weight: 400; font-size: 1.2rem; color: var(--green-bright); text-shadow: 0 0 12px rgba(198,240,0,.35); }
+.g-dice-ctl input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; margin: 0; background: transparent; cursor: pointer; --p: 50%; }
+.g-dice-ctl input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 99px;
+  background: linear-gradient(90deg, var(--green-dark), var(--green-bright) var(--p), #5a1622 var(--p), #24080d);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 0 10px rgba(198,240,0,.15); }
+.g-dice-ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin-top: -6px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #dfe6d4); border: 3px solid var(--green-bright);
+  box-shadow: 0 0 12px rgba(198,240,0,.65), 0 2px 4px rgba(0,0,0,.5); transition: transform .15s var(--pop); }
+.g-dice-ctl input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
+.g-dice-ctl input[type=range]::-moz-range-track { height: 10px; border-radius: 99px; background: linear-gradient(90deg, #5a1622, #24080d); box-shadow: inset 0 1px 2px rgba(0,0,0,.6); }
+.g-dice-ctl input[type=range]::-moz-range-progress { height: 10px; border-radius: 99px; background: linear-gradient(90deg, var(--green-dark), var(--green-bright)); }
+.g-dice-ctl input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #f2f6ec; border: 3px solid var(--green-bright); box-shadow: 0 0 12px rgba(198,240,0,.65); }
+.g-dice-ctl input[type=range]:focus-visible { outline: 2px solid var(--diamond); outline-offset: 3px; border-radius: 99px; }
+.g-dice-ctl .g-dice-pre { flex-wrap: nowrap; gap: 4px; }
+.g-dice-ctl .g-dice-pre button { flex: 1 1 0; min-width: 0; padding: 6px 0; font-size: .78rem; font-weight: 800; color: var(--gold); }
+.g-dice-ctl .g-dice-pre button.on { color: #111; background: linear-gradient(180deg, #ffd27a, var(--gold-deep)); border-color: var(--gold); }
+.g-dice-ctl .g-dice-pays { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: .8rem; color: var(--text-dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  .g-dice-streak.g-dice-hot { animation: none; }
+  .g-dice-tile, .g-dice-swap, .g-dice-ctl input[type=range]::-webkit-slider-thumb { transition: none; }
+  .g-dice-t-dir:hover, .g-dice-t-dir:active { transform: none; }
+  .g-dice-t-dir:hover .g-dice-swap { transform: none; }
+}

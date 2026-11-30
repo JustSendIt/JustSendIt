@@ -55,8 +55,8 @@
     { id: 'unlock', page: '/', chapter: 'Your account', sel: ['#nav-auth'], act: () => (verified() ? 'cheer' : 'point'),
       title: () => (verified() ? 'You’re verified ✅' : 'One step opens everything 🔓'),
       body: () => (verified()
-        ? 'Posting, following, Send Calls, reactions, votes, communities, squads, wallet tracking and Rocket Run are all open to you. Keep the bag: selling it within a day of a buy makes the account read-only for a while.'
-        : 'Reading is open to everyone. Posting, following, Send Calls, reactions, votes, communities, squads, wallet tracking and Rocket Run open once your wallets show $' + floorUsd() + ' of $SEND bought (a buy counts after 24 hours), $' + heldUsd() + ' still held. Selling within a day of a buy makes the account read-only for a while.') },
+        ? 'Posting, following, Send Calls, reactions, votes, communities, squads and wallet tracking are all open to you. Keep the bag: selling it within a day of a buy makes the account read-only for a while.'
+        : 'Reading is open to everyone. Posting, following, Send Calls, reactions, votes, communities, squads and wallet tracking open once your wallets show $' + floorUsd() + ' of $SEND bought (a buy counts after 24 hours), $' + heldUsd() + ' still held. Selling within a day of a buy makes the account read-only for a while.') },
     { id: 'fab', page: '/', chapter: 'Your account', sel: ['#compose-fab'], act: 'point', title: 'Post from anywhere ✏️',
       body: 'This button follows you around the whole site. Tap it to post on the Wall in seconds.' },
     { id: 'wall', page: '/wall', chapter: 'The Send Wall', sel: ['#post-text', '#composer-card'], act: 'sendit', title: 'The Send Wall 🧱',
@@ -77,10 +77,10 @@
       body: 'Private groups for your crew — open, or gated by a token you choose. This tab opens them: make Send Calls only your squad sees, and earn points together.' },
     { id: 'tracker', page: '/tracker', chapter: 'Wallet tracker', sel: ['#trk-add', '#trk-so-form', '#trk-side-h', '#trk-signedout'], act: 'peek', title: 'Track any wallet 👛',
       body: () => 'Add any Robinhood Chain wallet to see its holdings, every trade, its profit and loss, and its value over time — saved for you.' + (verified() ? '' : ' Adding one takes the same $SEND check as posting.') },
-    { id: 'rocket', page: '/arcade', chapter: 'The Arcade', sel: ['#arc-game-h', '#arc-btn', '#arc-game'], act: 'sendit', title: 'Rocket Run 🕹️',
-      body: () => 'Fly the rocket once a day for a Send Power boost for the day. ' + (verified() ? 'Free to play — nothing to buy, nothing at stake.' : 'It takes the same $SEND check as posting, and nothing is ever wagered.') },
-    { id: 'slots', page: '/arcade', chapter: 'The Arcade', sel: ['#slots-h', '#slot-lever', '#slots'], act: 'twirl', title: 'Just Spin It 🎰',
-      body: 'A free slot machine for fun and bragging rights. Score only — never money.' },
+    { id: 'arcade', page: '/arcade', chapter: 'The Arcade', sel: ['#arc-frame', '#arc-play'], act: 'sendit', title: 'The Arcade 🕹️',
+      body: 'Nine games, from Rocket Ride to Blackjack, played with your Send Power: a win adds to it, a loss takes it away. No money is ever involved.' },
+    { id: 'sendygg', page: '/sendygg', chapter: 'Sendy.GG', sel: ['#sendygg-h', '#sendygg'], act: 'twirl', title: 'Sendy.GG 💎',
+      body: 'Sendy’s own 3D game lives on its own site, sendy.gg, with free play money. This page shows it and links out.' },
     { id: 'dash', page: '/profile', chapter: 'Your profile', sel: ['#dtabs', '#gamify-dash'], act: 'point', title: 'Your dashboard 📊',
       body: 'Quests, the leaderboard and every Send Power rule live on Overview. The other tabs hold your wallet, invites, tracked wallets and settings.' },
     { id: 'link', page: '/profile', chapter: 'Your profile', sel: ['#dtab-wallet'], act: 'point', title: () => (verified() ? 'Your wallets 🔗' : 'Link your wallet 🔗'),
@@ -98,7 +98,7 @@
   const pageOf = (s) => val(s.page);
   const onPage = (s) => { const p = pageOf(s); return p === '*' || p === here() || (p === '/' && here() === '/index'); };
   const chapters = [...new Set(STEPS.map((s) => s.chapter))];
-  const PAGE_NAMES = { '/': 'the home page', '/wall': 'the Send Wall', '/dex': 'Send Dex', '/communities': 'Communities', '/tracker': 'the wallet tracker', '/arcade': 'the Arcade', '/profile': 'your profile' };
+  const PAGE_NAMES = { '/': 'the home page', '/wall': 'the Send Wall', '/dex': 'Send Dex', '/communities': 'Communities', '/tracker': 'the wallet tracker', '/arcade': 'the Arcade', '/sendygg': 'the Sendy.GG page', '/profile': 'your profile' };
   const pageName = (p) => PAGE_NAMES[p] || (/^\/u\//.test(p) ? 'your wall' : 'the next page');
 
   /* ---------- the server's record ---------- */
