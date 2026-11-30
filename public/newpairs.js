@@ -972,6 +972,7 @@
       '</span>' +
       '<span class="np-chg-slot">' + chgChipHTML(p.priceChange.h1) + '</span>' +
       '<span class="np-acts">' +
+        (window.SwapKit && SwapKit.quickHTML ? SwapKit.quickHTML(p, { cls: 'np-row-swap' }) : '') +   // a swap in the reader's own wallet, straight from the row (swapkit.js)
         callBtnHTML(p) +
         rowPinHTML(p) +
         (window.Watchlist ? Watchlist.btnHTML(p, 'np-row-watch') : '') +

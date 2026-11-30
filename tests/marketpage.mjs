@@ -100,7 +100,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const WINDOWS = (() => { const db = new DatabaseSync(':memory:'); MD.migrate(db); return MD.createMarketData({ db, fetchJson: async () => ({ ok: false, status: 0, data: null, reason: 'no vendor in this test' }) }); })();
 const CHAIN_WINS = ['24h', '7d', '30d'], TOKEN_WINS = ['24h', '6h', '1h', '5m'];
 /* what the browser walk can make the fake do, as the real server does when a source cannot be read */
-const FAKE = { log: [], unavailable: new Set(), zeroReserve: false, candleGaps: false, customNoCandles: false, searchWhy: null, searchExtra: null, pulse: null, tokensDelay: null, rwaList: null, rwaDown: false, rwaTokenDown: false, rwaDelay: 0, heatmapDown: false, heatmapPatch: null, moversDown: false, moversPatch: null, me: null, callsTop: null, other: [] };
+const FAKE = { log: [], allExtra: false, unavailable: new Set(), zeroReserve: false, candleGaps: false, customNoCandles: false, searchWhy: null, searchExtra: null, pulse: null, tokensDelay: null, rwaList: null, rwaDown: false, rwaTokenDown: false, rwaDelay: 0, heatmapDown: false, heatmapPatch: null, moversDown: false, moversPatch: null, me: null, callsTop: null, other: [] };
 // the logo proxy: DefiLlama's chain icons draw (any PNG will do for the walk) except Solana's, which fails as a missing picture does
 const LOGO_PNG = readFileSync(path.join(PUB, 'assets', 'logo-128.png')), LOGO_BROKEN = /rsz_solana/;
 const none = (why, src, at) => ({ v: null, src, at, why });
@@ -300,6 +300,8 @@ function fakeAnswer(u) {
     const j = FIX('tokens-' + chain + '-' + win + '.json');
     if (win === 'custom') j.window = pw.w;
     let rows = sortRows(j.rows, SORT_FIELD.tokens[sort], dir);
+    // a Base row (Send Dex's Swap: none where no swap is built), the first Ethereum row's copy moved to Base
+    if (FAKE.allExtra && chain === 'all') { const e = j.rows.find((r) => r.chain === 'ethereum'); if (e) rows = [Object.assign({}, e, { chain: 'base', chainName: 'Base', address: '0x' + 'ba'.repeat(20) }), ...rows]; }
     if (sort === 'volume' && dir === 'desc' && q.get('include') !== 'all') rows = rows.filter((r) => !(r.flags || []).includes('wash'));
     if (sort === 'mcap') rows = sortRows(rows.map((r) => ((r.flags || []).includes('global-mcap') ? Object.assign({}, r, { mcap: Object.assign({}, r.mcap, { v: null, why: 'a global, all-chains figure — kept out of a chain-local ranking' }) }) : r)), 'mcap', dir);
     return [200, Object.assign({}, j, { sort, dir, total: rows.length, rows: rows.slice(0, Math.max(1, Math.min(200, Number(q.get('limit')) || 50))) })];
@@ -541,6 +543,8 @@ const LAYOUT = `(() => {
   for (const el of wrap.querySelectorAll('*')) {
     if (el.closest('[hidden]') || el.closest('.sr-only') || el.closest('details:not([open]) > :not(summary)')) continue;
     const r = el.getBoundingClientRect(); if (!r.width && !r.height) continue;
+    // a chip in a strip that scrolls sideways on purpose (a phone's list controls, with the › cue) is past the edge until scrolled to; the strip itself must fit
+    if (el.parentElement && el.parentElement.closest('[data-scroll-cue]')) continue;
     if (r.right > wr.right + 1 || r.left < wr.left - 1) out.push((el.id || String(el.className && el.className.baseVal != null ? el.className.baseVal : el.className) || el.tagName) + ' ' + Math.round(r.left) + '–' + Math.round(r.right));
     const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (hasText && parseFloat(getComputedStyle(el).fontSize) < floor - 0.5) small.push((String(el.className && el.className.baseVal != null ? el.className.baseVal : el.className) || el.tagName) + ' ' + getComputedStyle(el).fontSize);
@@ -1778,6 +1782,25 @@ async function browserWalk() {
       const redrawn = await ev('(() => { const s = document.querySelector("#mkt-map svg.mkt-map-svg"); return s !== window.__map && s.querySelectorAll(".mkt-bub").length === 100; })()');
       check('  ...a change in the window\'s height alone (390×844 → 390×780, a phone\'s address bar folding away) keeps the drawn map; a change in its width draws it again', kept && redrawn, JSON.stringify({ kept, redrawn }));
     });
+    await step('Send Dex: a Swap beside every token a swap can reach', async () => {
+      /* owner, 2026-11-29: "Add a swap button that opens up a swap in their own wallet on every token". Every chain's list: a row on
+         Robinhood Chain, Ethereum or Solana has one, a row on any other chain none (no swap is built there); it opens the site's sheet
+         on that token without opening the token itself, and closing it puts focus back on it. The token's own view has the full button. */
+      FAKE.allExtra = true;   // a Base row among every chain's tokens: no swap is built there
+      await go('/dex?view=trending&tchain=all', 390); await until('document.querySelectorAll("#mkt-list .mkt-row[data-token]").length > 5');
+      const rows = await ev('[...document.querySelectorAll("#mkt-list > li")].filter((li) => li.querySelector(".mkt-row[data-token]")).map((li) => [li.querySelector(".mkt-row").dataset.chain, !!li.querySelector(".swapq-btn[data-swap-quick]"), li.classList.contains("mkt-li-sw")])');
+      const right = rows.every(([c, b, k]) => b === k && b === ['robinhood', 'ethereum', 'solana'].includes(c));
+      const lay = await ev(LAYOUT), url0 = await ev('location.href');
+      const opened = await ev('(async () => { const b = document.querySelector("#mkt-list .swapq-btn"); window.__sw = b; b.click(); await new Promise((r) => setTimeout(r, 300)); const fv = document.getElementById("full-view"); return { open: !!fv && !fv.hidden, addr: (fv.querySelector(".swapq-addr") || {}).textContent, want: b.dataset.swapToken, input: !!fv.querySelector(".tkd-swap input"), go: !!fv.querySelector("[data-swap-go]") }; })()');
+      const stayed = (await ev('location.href')) === url0 + (url0.includes('#') ? '' : '');
+      const closed = await ev('(async () => { document.querySelector("#full-view .tkd-swap [data-swap-close]").click(); await new Promise((r) => setTimeout(r, 200)); return { hidden: document.getElementById("full-view").hidden, back: document.activeElement === window.__sw }; })()');
+      await go('/dex?chain=robinhood&token=0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105', 1280);
+      const big = await ev('(() => { const b = document.querySelector(".mkt-vhead .swapq-big[data-swap-quick]"); return b ? b.textContent + "|" + b.dataset.swapChain + "|" + b.dataset.swapToken : null; })()');
+      check('Send Dex: every token row on a chain a swap reaches (Robinhood Chain, Ethereum, Solana) has a Swap beside it and no other chain\'s does; at 390 px the list still fits; pressing it opens the site\'s sheet on that token (its full address, the amount, the button to sign) without opening the token, its Close puts focus back on it; the token\'s own view has "🚀 Swap in my wallet"',
+        rows.length > 5 && rows.some((r) => r[1]) && rows.some((r) => !r[1]) && right && !lay.out.length && lay.sw === 390 && opened.open && opened.addr === opened.want && opened.input && opened.go && stayed && closed.hidden && closed.back
+        && big === '🚀 Swap in my wallet|robinhood|0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105', JSON.stringify({ rows: rows.filter((r) => r[0] !== 'robinhood').slice(0, 4), right, lay, opened, stayed, closed, big }).slice(0, 900));
+      FAKE.allExtra = false;
+    });
     await step('the bubble map: folded away and back, remembered; a read that fails; reduced motion', async () => {
       await go('/dex?view=map', 1280); await mapReady(100);
       /* Send Dex (owner, 2026-11-29): the map is a view of its own, so there is nothing to fold — its button stays out of sight, and the
@@ -2161,7 +2184,7 @@ async function runSuite() {
     const MAP_PREF = "const mapPref = { get: () => { try { return localStorage.getItem(MAP_KEY); } catch { return null; } }, set: (v) => { try { localStorage.setItem(MAP_KEY, v); } catch {} } };";
     check('  ...no storage: the address bar is the state (?chain=&token=&window=&from=&to=), pushed when the view changes, read back on Back / Forward — the one thing kept in the browser is whether the bubble map is folded away (one key, every read and write behind try/catch)',
       code.split(MAP_PREF).length === 2 && /const MAP_KEY = 'jsi:market-map';/.test(code) && !/localStorage|sessionStorage|indexedDB|document\.cookie/.test(code.replace(MAP_PREF, '')) && /p\.set\('chain', v\.chain\);\s*if \(v\.token\) p\.set\('token', v\.token\);/.test(code) && /history\[push \? 'pushState' : 'replaceState'\]/.test(code)
-      && /window\.addEventListener\('popstate', \(\) => \{ closePick\(true\); readURL\(\);/.test(code) && /q\.get\('from'\)/.test(code) && /q\.get\('to'\)/.test(code));
+      && /window\.addEventListener\('popstate', \(\) => \{ if \(window\.FullView && FullView\.ownStep && FullView\.ownStep\(\)\) return;\n    closePick\(true\); readURL\(\);/.test(code) && /q\.get\('from'\)/.test(code) && /q\.get\('to'\)/.test(code));
     check('  ...a token on Robinhood Chain, Ethereum or Solana gets the Scanner\'s own dashboard (NPCard.dashboardHTML + mountDashboard) from /api/market/scan, only once the reader scrolls to it',
       /const SCANS = \['robinhood', 'ethereum', 'solana'\];/.test(code) && /'\/api\/market\/scan\?chain=' \+ encodeURIComponent\(chain\) \+ '&address=' \+ encodeURIComponent\(addr\)/.test(code)
       && /NPCard\.dashboardHTML\(p, \{ kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!\$\('mkt-rwa-host'\) \}\)/.test(code) && /NPCard\.mountDashboard\(host\)/.test(code) && /new IntersectionObserver\(/.test(code));

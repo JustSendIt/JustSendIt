@@ -760,12 +760,17 @@
   const CALLS_FOOT = 'A Send Call is a member’s public pick on a Robinhood Chain token, with its price at the time. Calls are members’ picks, never advice and never a tip to buy. Make one from a token’s on-chain dashboard.';
   const STAR = ' <span class="mkt-star" title="In your watchlist">★<span class="sr-only"> in your watchlist</span></span>';
   const watching = (addr) => !!(window.Watchlist && Watchlist.hasToken && Watchlist.hasToken(addr));
+  /* the Swap button beside a token's row (owner, 2026-11-29: "a swap button that opens up a swap in their own wallet on every token"):
+     swapkit.js draws it and opens the swap in a small dialog; none on a chain a swap does not reach, nor on an RWA counted on Robinhood
+     Chain (the server marks those rows rwa: true; a pair's own facts say it too). A row with one is a <li class="mkt-li-sw">. */
+  const swapB = (p, o) => (window.SwapKit && SwapKit.quickHTML ? SwapKit.quickHTML(p, o) : '');
+  const swapLi = (row, b) => '<li' + (b ? ' class="mkt-li-sw"' : '') + '>' + row + b + '</li>';
   // a row that opens the site's token popup (not the main view): the token, and where in this tab's answer its row is
-  function tmRowHTML(i, kind, addr, nm, sym, sub, figHTML, tip) {
-    return '<li><button class="mkt-row" type="button" data-tm-token="' + esc(addr) + '" data-tm-' + kind + '="' + i + '" aria-haspopup="dialog" data-tip="' + esc(tip) + '">' +
+  function tmRowHTML(i, kind, addr, nm, sym, sub, figHTML, tip, sw) {
+    return swapLi('<button class="mkt-row" type="button" data-tm-token="' + esc(addr) + '" data-tm-' + kind + '="' + i + '" aria-haspopup="dialog" data-tip="' + esc(tip) + '">' +
       '<span class="mkt-rank">' + (i + 1) + '</span>' + avaHTML(sym || nm, null) +
       '<span class="mkt-nm"><b>' + esc(nm) + (sym ? ' <span class="mkt-sym">$' + esc(sym) + '</span>' : '') + (watching(addr) ? STAR : '') + '</b><small>' + sub + '</small></span>' +
-      '<span class="mkt-fig">' + figHTML + '</span></button></li>';
+      '<span class="mkt-fig">' + figHTML + '</span></button>', sw || '');
   }
   const moveHTML = (price, ch) => (price != null ? '<b>' + esc(usd(price)) + '</b>' : '<b class="mkt-na">Not available</b>') + '<small>' + (ch != null ? esc(pct(ch)) + ' in 24 h' : '24 h move not given') + '</small>';
   function paintWatch() {
@@ -778,7 +783,7 @@
       const price = m.priceUsd != null && isFinite(m.priceUsd) ? Number(m.priceUsd) : null, ch = p.priceChange && p.priceChange.h24 != null && isFinite(p.priceChange.h24) ? Number(p.priceChange.h24) : null;
       const sub = '<code>' + esc(short(t.address)) + '</code>' + (m.liquidityUsd != null && isFinite(m.liquidityUsd) ? ' · Liq ' + esc(usd(Number(m.liquidityUsd))) : '') + (saved ? ' · your saved snapshot, not a live read' : '');
       return tmRowHTML(i, 'w', t.address, t.name || t.symbol || short(t.address), t.symbol, sub, saved ? '<b class="mkt-na">Not live</b><small>saved snapshot</small>' : moveHTML(price, ch),
-        'Opens ' + (t.name || t.symbol || 'this token') + '’s on-chain dashboard: the Scanner’s read, its chart, Watch and Send Call');
+        'Opens ' + (t.name || t.symbol || 'this token') + '’s on-chain dashboard: the Scanner’s read, its chart, Watch and Send Call', swapB(Object.assign({}, p, { chain: 'robinhood' })));
     }).join('');
     more.innerHTML = moreHTML(items.length);
   }
@@ -795,7 +800,8 @@
       const m = r.market || null, price = m ? val(m.price) : null, ch = m ? val(m.change24h) : null, mine = S.mine && S.mine.has(String(r.token).toLowerCase());
       const n = Number(r.callers) || 0, sub = '📣 ' + n + ' member' + (n === 1 ? '' : 's') + ' called it' + (mine ? ' · <b>you called it</b>' : '') + (r.lastAt ? ' · last ' + agoEl(r.lastAt) : '');
       return tmRowHTML(i, 'c', r.token, r.name || r.symbol || short(r.token), r.symbol, sub, m ? moveHTML(price, ch) : '<b class="mkt-na">Not available</b><small>' + esc((r.marketWhy || (m === null && r.why)) || 'price not read just now') + '</small>',
-        'Opens ' + (r.name || r.symbol || 'this token') + '’s on-chain dashboard: the calls on its chart, the Scanner’s read and a Send Call of your own');
+        'Opens ' + (r.name || r.symbol || 'this token') + '’s on-chain dashboard: the calls on its chart, the Scanner’s read and a Send Call of your own',
+        swapB({ chain: 'robinhood', token: { address: r.token, symbol: r.symbol, name: r.name }, market: { priceUsd: price } }));
     }).join('');
     more.innerHTML = moreHTML(rows.length);
   }
@@ -882,12 +888,12 @@
       const nm = r.name || r.symbol || short(r.address), on = r.chain || j.chain;
       const flags = (r.flags || []).filter((x) => FLAG[x]).map((x) => '<span class="mkt-flag" title="' + esc(FLAG[x][1]) + '">⚠ ' + esc(FLAG[x][0]) + '</span>').join('');
       const cur = S.view.token && S.view.chain === on && sameToken(S.view.token, r.address);
-      return '<li><button class="mkt-row" type="button" data-chain="' + esc(on) + '" data-token="' + esc(r.address) + '"' + (cur ? ' aria-current="true"' : '') + ' data-tip="Opens ' + esc(nm) + (all ? ' on ' + esc(r.chainName || chainName(on)) : '') + ' in the main view: price, pools, a chart and the Scanner’s read">' +
+      return swapLi('<button class="mkt-row" type="button" data-chain="' + esc(on) + '" data-token="' + esc(r.address) + '"' + (cur ? ' aria-current="true"' : '') + ' data-tip="Opens ' + esc(nm) + (all ? ' on ' + esc(r.chainName || chainName(on)) : '') + ' in the main view: price, pools, a chart and the Scanner’s read">' +
         '<span class="mkt-rank">' + (i + 1) + '</span>' + avaHTML(r.symbol || r.name, logoFor(r, on)) +
         '<span class="mkt-nm"><b>' + esc(nm) + (r.symbol ? ' <span class="mkt-sym">$' + esc(r.symbol) + '</span>' : '') + (on === 'robinhood' && watching(r.address) ? STAR : '') + '</b><small>' + (all ? chainBadge(r) : '') + '<code>' + esc(short(r.address)) + '</code>' +
           (s2.v != null ? ' · ' + (sec === 'liquidity' ? 'Liq ' : 'Vol ') + esc(usd(s2.v)) + (sec === 'liquidity' && r.liquidity && r.liquidity.pools ? ' in ' + r.liquidity.pools + ' pool' + (r.liquidity.pools === 1 ? '' : 's') : '') : '') + '</small>' + (flags ? '<span class="mkt-flags">' + flags + '</span>' : '') + '</span>' +
         '<span class="mkt-fig">' + (main != null ? '<b>' + esc(main) + '</b>' + (sortF === 'mcap' && (r.flags || []).includes('global-mcap') ? '<small>global, all chains</small>' : '') : '<b class="mkt-na">Not available</b><small>' + whyOf(f) + '</small>') + '</span>' +
-      '</button></li>';
+      '</button>', swapB({ chain: on, token: { address: r.address, symbol: r.symbol, name: r.name }, market: { priceUsd: val(r.priceUsd) }, rwa: r.rwa === true }));
     }).join('');
     more.innerHTML = moreHTML(rows.length);
     wireLogos(list);
@@ -974,11 +980,12 @@
   // a token paired with an RWA: every row says it is NOT one (the server's own words, "Not an RWA — paired with $TSLA")
   function rwaConnRow(c, i, key) {
     const sym = c.symbol || '', nm = c.name || sym || short(c.address), f = key === 'volume' ? c.volume24h : c.reserveUsd, v = val(f), rw = c.rwa || {};
-    return '<li><button class="mkt-row" type="button" data-chain="robinhood" data-token="' + esc(c.address) + '"' + (rwaCur(c.address) ? ' aria-current="true"' : '') + ' data-tip="Opens ' + esc(nm) + ' in the main view — a token paired with $' + esc(rw.symbol || short(rw.address)) + ' in a pool, not an RWA itself">' +
+    return swapLi('<button class="mkt-row" type="button" data-chain="robinhood" data-token="' + esc(c.address) + '"' + (rwaCur(c.address) ? ' aria-current="true"' : '') + ' data-tip="Opens ' + esc(nm) + ' in the main view — a token paired with $' + esc(rw.symbol || short(rw.address)) + ' in a pool, not an RWA itself">' +
       '<span class="mkt-rank">' + (i + 1) + '</span>' + avaHTML(sym || nm, c.logo) +
       '<span class="mkt-nm"><b>' + esc(nm) + (sym && sym !== nm ? ' <span class="mkt-sym">$' + esc(sym) + '</span>' : '') + '</b><small><code>' + esc(short(c.address)) + '</code> · ' + esc(c.dex || 'a DEX') + ' pool <code title="' + esc(c.pool) + '">' + esc(short(c.pool)) + '</code></small>' +
         '<span class="mkt-flags"><span class="mkt-flag mkt-notrwa">' + esc(c.label || 'Not an RWA') + '</span></span></span>' +
-      '<span class="mkt-fig">' + (v != null ? '<b>' + esc(usd(v)) + '</b><small>' + (key === 'volume' ? 'the pool’s 24h volume' : 'the pool’s reserve') + '</small>' : '<b class="mkt-na">Not available</b><small>' + whyOf(f) + '</small>') + '</span></button></li>';
+      '<span class="mkt-fig">' + (v != null ? '<b>' + esc(usd(v)) + '</b><small>' + (key === 'volume' ? 'the pool’s 24h volume' : 'the pool’s reserve') + '</small>' : '<b class="mkt-na">Not available</b><small>' + whyOf(f) + '</small>') + '</span></button>',
+      swapB({ chain: 'robinhood', token: { address: c.address, symbol: c.symbol, name: c.name } }));
   }
   // a fiat-backed stablecoin: listed apart, never counted as an RWA (the server's words on every row)
   function rwaStableRow(x, i, key) {
@@ -989,7 +996,8 @@
       // circulating is DefiLlama's own figure (not the supply read on the chain); liquidity is the pools holding it, both sides of each
       '<span class="mkt-fig">' + (v != null ? '<b>' + esc(usd(v)) + '</b><small>' + (key === 'liquidity' ? 'in the pools holding it, both sides' : 'circulating, per DefiLlama') + ' (' + srcLine(f) + ')</small>' : '<b class="mkt-na">Not available</b><small>' + whyOf(f) + '</small>') + '</span>';
     if (!EVM_ADDR.test(String(x.address || ''))) return '<li><div class="mkt-row mkt-row-off">' + body + '<small class="mkt-off">Not opened here: this site does not know its address on Robinhood Chain.</small></div></li>';
-    return '<li><button class="mkt-row" type="button" data-chain="robinhood" data-token="' + esc(String(x.address).toLowerCase()) + '"' + (rwaCur(x.address) ? ' aria-current="true"' : '') + ' data-tip="Opens ' + esc(nm) + ' in the main view — a fiat-backed stablecoin, listed apart from the RWAs">' + body + '</button></li>';
+    return swapLi('<button class="mkt-row" type="button" data-chain="robinhood" data-token="' + esc(String(x.address).toLowerCase()) + '"' + (rwaCur(x.address) ? ' aria-current="true"' : '') + ' data-tip="Opens ' + esc(nm) + ' in the main view — a fiat-backed stablecoin, listed apart from the RWAs">' + body + '</button>',
+      swapB({ chain: 'robinhood', token: { address: String(x.address).toLowerCase(), symbol: x.symbol, name: x.name } }));
   }
   const RWA_ROW = { assets: rwaAssetRow, tokens: rwaTokenRow, connected: rwaConnRow, stables: rwaStableRow };
   // the Issuer chips: every issuer the answer names (it names them before its own filter), and the one chosen even when it has none
@@ -1423,10 +1431,11 @@
     return '<section class="mkt-card mkt-top" aria-labelledby="mkt-tt-h"><div class="mkt-card-h"><h3 class="mkt-h3" id="mkt-tt-h">🪙 Top tokens on ' + esc(d.name || chainName(d.key)) + '</h3>' + (t.basis ? '<p class="mkt-s">By 24h volume, from ' + esc(t.basis) + '</p>' : '') + '</div>' +
       (rows.length ? '<ol class="mkt-list mkt-list-in">' + rows.map((r, i) => {
         const nm = r.name || r.symbol || short(r.address), v = val(r.volume), l = val(r.liquidity);
-        return '<li><button class="mkt-row" type="button" data-open-token="' + esc(r.address) + '" data-chain="' + esc(r.chain || d.key) + '" data-tip="Opens ' + esc(nm) + ' in the main view">' +
+        return swapLi('<button class="mkt-row" type="button" data-open-token="' + esc(r.address) + '" data-chain="' + esc(r.chain || d.key) + '" data-tip="Opens ' + esc(nm) + ' in the main view">' +
           '<span class="mkt-rank">' + (i + 1) + '</span>' + avaHTML(r.symbol || r.name, logoFor(r, r.chain || d.key)) +
           '<span class="mkt-nm"><b>' + esc(nm) + (r.symbol ? ' <span class="mkt-sym">$' + esc(r.symbol) + '</span>' : '') + '</b><small><code>' + esc(short(r.address)) + '</code>' + (l != null ? ' · Liq ' + esc(usd(l)) : '') + '</small></span>' +
-          '<span class="mkt-fig">' + (v != null ? '<b>' + esc(usd(v)) + '</b><small>24h volume</small>' : '<b class="mkt-na">Not available</b><small>' + whyOf(fig(r.volume)) + '</small>') + '</span></button></li>';
+          '<span class="mkt-fig">' + (v != null ? '<b>' + esc(usd(v)) + '</b><small>24h volume</small>' : '<b class="mkt-na">Not available</b><small>' + whyOf(fig(r.volume)) + '</small>') + '</span></button>',
+          swapB({ chain: r.chain || d.key, token: { address: r.address, symbol: r.symbol, name: r.name }, market: { priceUsd: val(r.priceUsd) }, rwa: r.rwa === true }));
       }).join('') + '</ol>' : '<p class="mkt-empty">' + (t.why ? esc(cap1(String(t.why).replace(/\.$/, ''))) + '.' : 'No token list for this chain yet.') + '</p>') +
       '<p class="mkt-acts"><button class="btn btn-sm btn-ghost" type="button" data-all-tokens="1" data-tip="Switches the side list to this chain’s tokens, with its sorting and time frames">All tokens, sorted your way →</button></p></section>';
   }
@@ -1444,7 +1453,9 @@
         const t0 = typeof r.token0 === 'object' && r.token0 ? r.token0.address : r.token0, t1 = typeof r.token1 === 'object' && r.token1 ? r.token1.address : r.token1;
         const s0 = (typeof r.token0 === 'object' && r.token0 && r.token0.symbol) || tokName(t0), s1 = (typeof r.token1 === 'object' && r.token1 && r.token1.symbol) || tokName(t1);
         const other = QUOTE[String(t1 || '').toLowerCase()] ? t0 : t1;   // the side that is not WETH / USDG / ETH
-        const openB = other && TOKEN_ADDR.test(other) && !QUOTE[String(other).toLowerCase()] ? ' <button class="btn btn-sm btn-ghost mkt-mini" type="button" data-open-token="' + esc(other) + '" data-chain="' + esc(r.chain || d.key) + '" data-tip="Opens this pool’s token in the main view">Open</button>' : '';
+        const tok = other && TOKEN_ADDR.test(other) && !QUOTE[String(other).toLowerCase()];
+        const openB = tok ? ' <button class="btn btn-sm btn-ghost mkt-mini" type="button" data-open-token="' + esc(other) + '" data-chain="' + esc(r.chain || d.key) + '" data-tip="Opens this pool’s token in the main view">Open</button>' +
+          ' ' + swapB({ chain: r.chain || d.key, token: { address: other, symbol: other === t0 ? s0 : s1 }, rwa: r.rwa === true }) : '';
         const when = r.block != null ? 'block ' + Number(r.block).toLocaleString('en-US') + (r.firstSeen ? ' · seen ' + agoEl(r.firstSeen) : '') : r.createdAt ? agoEl(typeof r.createdAt === 'number' ? r.createdAt : Date.parse(r.createdAt)) : '—';
         return '<tr><th scope="row" data-l="Pair"><code>' + esc(s0) + '</code> / <code>' + esc(s1) + '</code>' + openB + '</th><td data-l="Venue">' + esc(r.version || r.dex || '—') + '</td><td data-l="When">' + when + '</td><td data-l="Pool"><code title="' + esc(r.pool) + '">' + esc(short(r.pool)) + '</code></td></tr>';
       }).join('') + '</tbody></table>';
@@ -1478,7 +1489,10 @@
       '<div class="mkt-vt"><p class="mkt-kicker">🪙 Token · ' + esc(chainName(chain)) + (rwa ? (rwa.confidence === 'confirmed' ? ' · 🏛️ Real-world asset' : rwa.confidence === 'issuer-listed' ? ' · 🏛️ Real-world asset, not checked on the chain yet' : ' · 🏛️ Listed as a real-world asset, not confirmed yet') : '') + '</p>' +
       '<h2 class="mkt-h" id="mkt-vh" tabindex="-1">' + esc(nm) + (d.symbol && d.name ? ' <span class="mkt-sym">$' + esc(d.symbol) + '</span>' : '') + '</h2>' +
       '<p class="mkt-vsub"><code class="mkt-addr">' + esc(d.address || S.view.token) + '</code> <button class="copy-btn" type="button" data-copy="' + esc(d.address || S.view.token) + '" aria-label="Copy the token address" data-tip="Copies the token’s contract address to your clipboard">⧉</button>' +
-      (d.at ? ' · gathered ' + agoEl(d.at) : '') + '</p></div></header>';
+      (d.at ? ' · gathered ' + agoEl(d.at) : '') + '</p>' + (function () {
+        const b = swapB({ chain, token: { address: d.address || S.view.token, symbol: d.symbol, name: d.name }, market: { priceUsd: val(d.priceUsd) }, rwa: rwa || null }, { big: true });
+        return b ? '<p class="mkt-vacts">' + b + (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this token at the top of Send Dex: holders, contract powers and the rest">🔎 Scan it</a>' : '') + '</p>' : '';
+      })() + '</div></header>';
     const stats = '<dl class="mkt-stats">' +
       stat('Price', d.priceUsd, usd) +
       stat('Market cap', d.mcap, usd) +
@@ -2851,7 +2865,10 @@
   // the RWA tab is (tab=rwa): an address with it shows that tab with its choices, and leaving it goes where the address points — Top
   // tokens for a token or a chain filter, else Top chains. An open chain list closes first — left open, its tick and the focus would
   // be on a chain that is no longer the one chosen
-  window.addEventListener('popstate', () => { closePick(true); readURL(); syncControls(); loadView(false);
+  /* A pop-up's own history step (app.js FullView: the swap sheet, a chart's full screen) taken back as it closes lands on the address the
+     page already shows: nothing to read again — read again, the list was drawn anew and focus lost the button that opened the pop-up */
+  window.addEventListener('popstate', () => { if (window.FullView && FullView.ownStep && FullView.ownStep()) return;
+    closePick(true); readURL(); syncControls(); loadView(false);
     if (S.urlTab) { if (S.tab !== S.urlTab) setTab(S.urlTab, false); else { S.shown = pageSize(); loadList(); } return; }
     if (URL_TABS.includes(S.tab)) { setTab(S.view.token || S.tokens.tchain ? 'tokens' : 'chains', false); return; }
     if (S.tchainMoved && S.tab !== 'tokens') setTab('tokens', false); else loadList(); });

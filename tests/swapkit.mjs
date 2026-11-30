@@ -145,6 +145,19 @@ const RWA_T = '0x322f0929c4625ed5bad873c95208d54e1c003b2d';   // TSLA, Robinhood
     btn({ risk: { health: null, triage: null, noScore: { rwa: true, why: RW.NOSCORE_WHY } } }) === '' && btn({ rwa: { issuer, confidence: 'confirmed' } }) === '' && btn({ rwa: { issuer, confidence: 'issuer-listed' } }) === ''
     && /data-swap-open/.test(btn({ rwa: { issuer, confidence: 'not-confirmed' } })) && /data-swap-open/.test(btn({ rwa: { notRwa: true, why: 'Same ticker as $TSLA, but not issued by Robinhood Assets (Jersey)' } })) && /data-swap-open/.test(btn({}))
     && /data-swap-open/.test(btn({ chain: 'ethereum', risk: { noScore: { rwa: true } }, rwa: { issuer, confidence: 'confirmed' } })) && SKC.rwaCounted(prof({ rwa: { issuer, confidence: 'confirmed' } })) === true);
+  // Send Dex's Swap beside every token in a list (owner, 2026-11-29): the same rules, and only where a swap can be built
+  const q = (o, opt) => SKC.quickHTML(Object.assign({ chain: 'robinhood', token: { address: '0x' + 'ab'.repeat(20), symbol: 'PONS', name: 'Pons' }, market: { priceUsd: 0.5 } }, o), opt);
+  const SOLT = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+  check('Send Dex\'s list Swap (SwapKit.quickHTML): a button on Robinhood Chain, Ethereum and Solana tokens (data-swap-quick, the token, its symbol and price, a name a reader hears: "Swap for $PONS in your wallet"); none on a chain no swap reaches (Base), on a row the server marked rwa: true, on a counted RWA by its own facts, or on an address that is not the chain\'s; the token view\'s is the full "🚀 Swap in my wallet"',
+    /^<button type="button" class="swapq-btn" data-swap-quick data-swap-chain="robinhood" data-swap-token="0x(ab){20}" data-swap-symbol="PONS" data-swap-name="Pons" data-swap-usd="0.5" aria-haspopup="dialog" aria-label="Swap for \$PONS in your wallet" data-tip="[^"]{20,}">/.test(q({}))
+    && /data-swap-chain="ethereum"/.test(q({ chain: 'ethereum' })) && /data-swap-chain="solana"/.test(q({ chain: 'solana', token: { address: SOLT, symbol: 'BONK' } }))
+    && q({ chain: 'base' }) === '' && q({ rwa: true }) === '' && q({ rwa: { issuer, confidence: 'confirmed' } }) === '' && q({ token: { address: 'not-an-address' } }) === '' && q({ chain: 'solana' }) === ''
+    && /🚀 Swap in my wallet<\/button>$/.test(q({}, { big: true })) && /<span aria-hidden="true">🚀<\/span> Swap<\/button>$/.test(q({})));
+  // the pop-up is the site's own sheet (app.js FullView: under the wallet picker, the toasts and the tips), never a top-layer <dialog>
+  const SKS = PUB('swapkit.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/ [^\n]*/g, '');   // the code, not its comments (one says why not showModal)
+  check('  ...and it opens in the site\'s own pop-up (FullView, a sheet: Esc, ✕, the dimmed edge, Back and the panel\'s Close close it), never <dialog>.showModal() — whose top layer would hide the wallet picker the swap needs; a press on it in a radar row swaps and does nothing else (capture, before the row\'s own handler)',
+    /FullView\.open\(o\)/.test(SKS) && /size: 'sheet'/.test(SKS) && !/showModal/.test(SKS) && /\[data-swap-close\]'\)\) \{ FullView\.close\(/.test(SKS)
+    && /e\.preventDefault\(\); e\.stopPropagation\(\); quickOpen\(b\);\n  \}, true\);/.test(SKS));
 }
 
 /* ═══ 3. a server of its own, every upstream faked ═══

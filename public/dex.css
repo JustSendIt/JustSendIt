@@ -26,6 +26,10 @@ body.dex #main { padding-top: 0; }
   border: 1px solid var(--hair, rgba(255,255,255,0.12)); background: var(--ink-2, rgba(255,255,255,0.03));
 }
 .dex-search > #sc-scan { padding-top: 0; }
+/* the old Scanner page's foot room (for its floating buttons) is not wanted inside the frame, nor an empty status line or result */
+body.dex .dex-search > #sc-scan { padding-bottom: 0.2rem; }
+body.dex #sc-status:empty { min-height: 0; margin: 0; }
+body.dex #sc-result:empty { margin: 0; }
 .dex-search .sc-foot-note, .dex-search .np-runners-foot { font-size: max(var(--text-floor), 0.82rem); }
 /* the console's long notes (what it reads, what is kept, the small print) fold under "How the scan works", so the views sit near the top */
 #sc-scan > .dex-scan-more { margin: 0.5rem 0 0; }
@@ -38,6 +42,8 @@ body.dex #main { padding-top: 0; }
   /* one column: the Scanner page's second column held its help note, which folds under "How the scan works" here */
   body.dex .np-wrap > #sc-scan { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   body.dex #sc-scan > .sc-form { max-width: 56rem; }
+  /* the masthead starts on the same edge as the console and everything under it (the wide console's column, responsive.css) */
+  .dex-hero { width: var(--sc-measure, 100%); max-width: none; padding-inline: 0; }
 }
 
 /* ---------- the views: one row, under the nav while the page scrolls (not on a short landscape phone, where it would take the room) ---------- */
@@ -45,8 +51,11 @@ body.dex #main { padding-top: 0; }
   display: flex; gap: 0.35rem; margin: 0.3rem 0 0.9rem; padding: 0.45rem 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
   background: var(--ink, #050604); z-index: 40;
 }
-/* a desktop shows every view: the row wraps rather than hiding one past its edge (the text floor is large there) */
-@media (min-width: 1024px) { .dex-tabs { flex-wrap: wrap; overflow-x: visible; } }
+/* a desktop shows every view in one line: the tabs share the row (none left alone on a second line); a phone's row scrolls, with its › cue */
+@media (min-width: 1024px) {
+  .dex-tabs { gap: 0.25rem; }
+  body.dex .dex-tab { flex: 1 0 auto; justify-content: center; gap: 0.25rem; padding: 0 0.35rem; }   /* the rem is large here (the text floor): 0.35rem is ~9px */
+}
 @media (min-height: 600px) {
   .dex-tabs { position: sticky; top: var(--nav-h, 58px); }   /* under the nav and the movers strip (nav.js counts both in --nav-h) */
 }
@@ -67,6 +76,31 @@ body.dex .mkt-tabs { display: none; }
 body.dex #mkt-map-tog { display: none; }
 .dex-view { max-width: none; }
 body.dex .mkt-search { margin-top: 0; }
+/* the side column, sticky from 1280px (market.css), stays under the view row as well as the nav */
+@media (min-width: 1280px) and (min-height: 700px) {
+  body.dex .mkt-side { top: calc(var(--nav-h, 60px) + var(--dex-tabs-h, 0px) + 0.75rem); max-height: calc(100vh - var(--nav-h, 60px) - var(--dex-tabs-h, 0px) - 1.5rem); }
+}
+/* the console reads from the left edge like the rest of the page (its chains and examples were centred, under a left-hand masthead) */
+body.dex .dex-search > #sc-scan { max-width: none; margin: 0; padding-inline: 0; }   /* the frame gives the room; the panel's own side padding doubled it */
+body.dex .dex-search .sc-form { max-width: 56rem; margin: 0; }
+body.dex .dex-search .sc-chains, body.dex .dex-search .sc-try { justify-content: flex-start; text-align: left; margin-left: 0; margin-right: 0; }
+/* a phone's Swap button beside a row stands narrow: the rocket over the word, so the row keeps its room */
+@media (max-width: 639px) {
+  body.dex .mkt-li-sw > .swapq-btn { flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.4rem; min-width: 3.4rem; font-size: max(var(--text-floor), 0.8rem); }
+}
+/* Under 1280px the list's controls sit above the list: each group is one line, its name beside its chips, so the tokens come sooner;
+   on a phone a group's chips scroll sideways in that line, with the › cue (app.js scrollCue) saying there are more */
+@media (max-width: 1279px) {
+  body.dex .mkt-group:has(> .mkt-group-l):not([hidden]) { display: grid; grid-template-columns: 6.4rem minmax(0, 1fr); align-items: center; column-gap: 0.6rem; margin-bottom: 0.45rem; }
+  body.dex .mkt-group:has(> .mkt-group-l) > .mkt-group-l { margin: 0; line-height: 1.25; }
+  body.dex .mkt-group:has(> .mkt-group-l) > :not(.mkt-group-l):not(.mkt-chips):not(.mkt-cpick) { grid-column: 1 / -1; }
+}
+body.dex .mkt-chips[data-scroll-cue] { --cue-bg: var(--ink-2); }   /* the side panel's own fill, for the cue's fade */
+@media (max-width: 639px) {
+  body.dex .mkt-group > .mkt-chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-block: 3px; }
+  body.dex .mkt-group > .mkt-chips::-webkit-scrollbar { display: none; }
+  body.dex .mkt-group > .mkt-chips > * { flex: 0 0 auto; }
+}
 
 /* the radar's Hot Feed fills the screen under the nav, as it did on the Scanner page: what sits above it steps aside */
 body.np-mode-feed .dex-hero, body.np-mode-feed .dex-search, body.np-mode-feed #mkt-glance, body.np-mode-feed .dex-tabs { display: none !important; }

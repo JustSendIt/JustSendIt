@@ -117,6 +117,19 @@ const TAPE_LIB = require('./lib/tape.js');
 const BOUGHT_LIB = require('./lib/bought.js');
 let TAPE = null, BOUGHT = null;
 const RWA = require('./lib/rwa.js');          // what counts as a real-world asset on evidence: no health score, no swap for one (lib/rwa.js counted)
+/* A Send Dex list row (the token list, a chain's top tokens) of a real-world asset counted on Robinhood Chain is marked rwa: true, so the
+   page draws no Swap button beside it (owner, 2026-11-03: no swap for an RWA on Robinhood Chain — /api/swap refuses one whatever a page
+   draws). Copies only: the market module's answers are cached and shared. */
+function mktMarkRwa(r) {
+  try {
+    if (!r || r.status !== 200 || !r.body || typeof r.body !== 'object') return r;
+    const mark = (rows, chain) => rows.map((x) => (x && (x.chain || chain) === 'robinhood' && MKT.rwaCounted(x.address) ? Object.assign({}, x, { rwa: true }) : x));
+    const b = r.body;
+    if (Array.isArray(b.rows)) return Object.assign({}, r, { body: Object.assign({}, b, { rows: mark(b.rows, b.chain) }) });
+    if (b.topTokens && Array.isArray(b.topTokens.rows)) return Object.assign({}, r, { body: Object.assign({}, b, { topTokens: Object.assign({}, b.topTokens, { rows: mark(b.topTokens.rows, b.key) }) }) });
+  } catch {}
+  return r;
+}
 const GA4 = require('./lib/ga.js');           // Google Analytics: the admin page's reports (lib/ga.js)
 const PAGE_NAMES = ROUTES.pageNames(PUBLIC_DIR);   // read once at boot: a page added to public/ is served after a restart
 let DATA_KEY_SOURCE = 'generated';   // where the key came from: 'env', 'file' (DATA_KEY_FILE), 'data-dir' (beside the database) — shown to the admin, never the key
@@ -12579,7 +12592,7 @@ const sendyHtmlToText = (h) => h.replace(/<script[\s\S]*?<\/script>/gi, '').repl
 const SENDY_SITE_MAP = `PAGES — point people to these by path:
 / — home, about $SEND: an OG banner over the top while the open OG window needs only $SEND (its name, what it pays, its countdown, a link to the OG rules), then Mission Control (a dashboard: the live $SEND market cap across the top, then one tile per section or page with a one-line glance or a live reading and a button in), what $Send is, the How to Buy guide (/guide), the swap (/swap: ETH to $SEND), the $SEND card and its live chart (/tokens), the beta board (/beta), Rocketize your pic (/rocketize: add rockets to a picture, in the browser, and make it your profile pic), the feature video, and the Send Wall, JustSendItCoin.com and X links
 /about — how everything works: Send Power, Send Calls, the holder boost, the rules
-/dex — Send Dex: the Scanner and Market Data as one page (owner, 2026-11-29; /newpairs and /market redirect here). At the top, the Scanner: paste any token or pool address on Robinhood Chain, Ethereum or Solana for its on-chain profile (the pools Dexscreener lists for it, up to 30; Ethereum tokens are framed blue, Solana purple); every token's detail has a 🚀 Swap in my wallet button that quotes a buy with ETH or SOL and builds it for the person's own wallet to review and sign (the site never holds funds; it is a tool, not a tip); under it the market at a glance, then one row of views: 🔥 Trending (the most-traded tokens, Robinhood Chain first), 🔗 Chains, 🆕 New Pairs (the members' radar), 🏛️ RWAs, 🫧 Market Map, ⭐ Watchlist and 📣 Calls — Market Data's lists, each opening a chain or a token in full beside the list. Not your keys, not your crypto: every swap is signed in the person's own wallet
+/dex — Send Dex: the Scanner and Market Data as one page (owner, 2026-11-29; /newpairs and /market redirect here). At the top, the Scanner: paste any token or pool address on Robinhood Chain, Ethereum or Solana for its on-chain profile (the pools Dexscreener lists for it, up to 30; Ethereum tokens are framed blue, Solana purple); every token's detail has a 🚀 Swap in my wallet button, and every token in the lists below a 🚀 Swap beside it (Robinhood Chain, Ethereum, Solana), that quotes a buy with ETH or SOL and builds it for the person's own wallet to review and sign (the site never holds funds; it is a tool, not a tip); under it the market at a glance, then one row of views: 🔥 Trending (the most-traded tokens, Robinhood Chain first), 🔗 Chains, 🆕 New Pairs (the members' radar), 🏛️ RWAs, 🫧 Market Map, ⭐ Watchlist and 📣 Calls — Market Data's lists, each opening a chain or a token in full beside the list. Not your keys, not your crypto: every swap is signed in the person's own wallet
 /wall — the Send Wall: every Send Call, live
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
@@ -20196,8 +20209,8 @@ const server = http.createServer(async (req, res) => {
         if (!rateLimit('mkt:' + clientIp(req), 120, 6e4)) return bad(res, 'slow down', 429);
         let r = null;
         if (p === '/api/market/chains') r = MKT.chains(mq);
-        else if (p === '/api/market/chain') r = MKT.chain(mq);
-        else if (p === '/api/market/tokens') r = MKT.tokens(mq);
+        else if (p === '/api/market/chain') r = mktMarkRwa(MKT.chain(mq));
+        else if (p === '/api/market/tokens') r = mktMarkRwa(MKT.tokens(mq));
         else if (p === '/api/market/new-pools') r = MKT.newPools(mq);
         else if (p === '/api/market/status') r = MKT.status();
         else if (p === '/api/market/token') { if (!rateLimit('mkttok:' + clientIp(req), 30, 6e4)) return bad(res, 'too many token reads — slow down', 429); r = await MKT.token(mq); }

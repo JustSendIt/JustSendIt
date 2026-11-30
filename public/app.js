@@ -852,11 +852,16 @@
      — answers Esc and Back itself; the pop-up underneath stays put (and so does its scroll lock) until it is the top layer. */
   const above = () => document.documentElement.classList.contains('age-open') || !!document.querySelector('#invite-overlay[data-open], .wc-overlay:not([hidden]), .bp-overlay:not([hidden]), #auth-modal:not([hidden])');
   // Back closes it; the step we took back ourselves is just let go; a Back meant for a layer above leaves it open (step put back)
+  /* ownStep: this Back only took the pop-up's own step away (its ✕, or Back closing it), so the address is the one the page already
+     showed — a page that redraws on Back (Send Dex's lists) asks FullView.ownStep() and leaves itself be: redrawn, the button that
+     opened the pop-up was gone and focus with it. True only while this popstate is being handled. */
+  let own = false;
+  const ownStep = () => { own = true; setTimeout(() => { own = false; }, 0); };
   window.addEventListener('popstate', () => {
-    if (backing) { backing = false; return; }
+    if (backing) { backing = false; ownStep(); return; }
     if (!view || !view.pushed) return;
     if (above()) { try { history.pushState({ cf: 1 }, ''); } catch {} return; }
-    close('history');
+    ownStep(); close('history');
   });
   // focus somewhere outside it (a press on a part of the page that takes none): Esc still closes it — unless it is a layer's above
   document.addEventListener('keydown', (e) => { if (view && e.key === 'Escape' && !e.defaultPrevented && root && !root.contains(e.target) && !above()) close('key'); });
@@ -868,7 +873,7 @@
     if (e.target.closest && e.target.closest('#age-gate, .wc-overlay, .bp-overlay, #auth-modal, #invite-overlay, #toast-zone, .tip-bubble')) return;
     try { dialog.focus({ preventScroll: true }); } catch {}
   });
-  window.FullView = { open, swap, close: (how) => close(how || 'key'), isOpen: () => !!view, contains: (el) => !!(root && root.contains(el)) };
+  window.FullView = { open, swap, close: (how) => close(how || 'key'), isOpen: () => !!view, contains: (el) => !!(root && root.contains(el)), ownStep: () => own };
 })();
 
 /* ===== Full-screen charts (owner, 2026-10-14: "Allow a user to expand any chart to full screen pop up and easily be able to

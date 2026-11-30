@@ -334,14 +334,18 @@
   }
 
   /* ---- wiring: one delegated listener per dashboard ---- */
+  // a new panel takes its token from the button that opened it, and quotes as the amount is typed (Enter quotes, then builds)
+  function wirePanel(panel, btn) {
+    panel.dataset.token = btn.dataset.swapToken; panel.dataset.symbol = btn.dataset.swapSymbol || ''; if (btn.dataset.swapUsd) panel.dataset.usd = btn.dataset.swapUsd; if (btn.dataset.swapTax != null) panel.dataset.tax = btn.dataset.swapTax;
+    panel.querySelector('input').addEventListener('input', () => { clearTimeout(panel._t); panel._t = setTimeout(() => quote(panel), 450); });
+    panel.querySelector('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(panel._t); quote(panel).then(() => { if (panel._q) go(panel); }); } });
+  }
   function open(btn) {
     const bar = btn.closest('.tkd-actbar') || btn.parentElement;
     let panel = bar.querySelector('.tkd-swap');
     if (!panel) {
       bar.insertAdjacentHTML('beforeend', panelHTML(btn.dataset.swapChain, btn.dataset.swapSymbol));
-      panel = bar.querySelector('.tkd-swap'); panel.dataset.token = btn.dataset.swapToken; panel.dataset.symbol = btn.dataset.swapSymbol || ''; if (btn.dataset.swapUsd) panel.dataset.usd = btn.dataset.swapUsd; if (btn.dataset.swapTax != null) panel.dataset.tax = btn.dataset.swapTax;
-      panel.querySelector('input').addEventListener('input', () => { clearTimeout(panel._t); panel._t = setTimeout(() => quote(panel), 450); });
-      panel.querySelector('input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(panel._t); quote(panel).then(() => { if (panel._q) go(panel); }); } });
+      panel = bar.querySelector('.tkd-swap'); wirePanel(panel, btn);
       btn.setAttribute('aria-expanded', 'true'); panel.querySelector('input').focus();
       return;
     }
@@ -364,5 +368,46 @@
     dashes.forEach((dash) => { if (dash._swapWired) return; dash._swapWired = true; dash.addEventListener('click', onClick); });
   }
 
-  window.SwapKit = { buttonHTML, rwaCounted, panelHTML, mount, CH, TO_OK, SLIP, IMPACT_WARN, b58enc, fmt, units, solTxKeys, hexChain, _solWallets: solWallets };
+  /* ---- a Swap button on any token in a list (Send Dex, owner 2026-11-29: "Add a swap button that opens up a swap in their own wallet
+     on every token") ----
+     The same panel, in a small dialog of its own, so a row never has to be opened first: the token's name, chain and full address at
+     the top (what the wallet will be asked to buy), then the panel. Only on the chains a swap reaches (Robinhood Chain, Ethereum,
+     Solana) and never on a real-world asset counted on Robinhood Chain — the caller says so with rwa: true (the server's mark on a list
+     row) or the pair's own facts (rwaCounted). quickHTML(p, { big }) takes a pair's shape: { chain, token: { address, symbol, name },
+     market: { priceUsd }, rwa }; a missing chain is Robinhood Chain's, a chain this file does not know gets no button. */
+  function quickHTML(p, o) {
+    o = o || {};
+    const chain = p && p.chain ? (CH[p.chain] ? p.chain : null) : 'robinhood', t = (p && p.token) || {};
+    if (!chain || !t.address || (p && p.rwa === true) || rwaCounted(Object.assign({}, p, { chain }))) return '';
+    if (CH[chain].evm ? !/^0x[0-9a-fA-F]{40}$/.test(t.address) : !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(t.address)) return '';
+    const c = CH[chain], sym = t.symbol ? '$' + t.symbol : 'this token';
+    const px = p.market && Number(p.market.priceUsd) > 0 ? Number(p.market.priceUsd) : null;
+    return '<button type="button" class="' + (o.big ? 'btn btn-sm btn-primary swapq-big' : 'swapq-btn') + (o.cls ? ' ' + o.cls : '') + '" data-swap-quick data-swap-chain="' + esc(chain) + '" data-swap-token="' + esc(t.address) + '" data-swap-symbol="' + esc(t.symbol || '') + '" data-swap-name="' + esc(t.name || '') + '"' + (px ? ' data-swap-usd="' + px + '"' : '') +
+      ' aria-haspopup="dialog" aria-label="' + esc('Swap for ' + sym + ' in your wallet') + '" data-tip="' + esc('Opens a swap of ' + c.native + ' for ' + sym + ' on ' + c.name + ', built for your own wallet to check and sign — nothing moves until you confirm there') + '">' +
+      (o.big ? '🚀 Swap in my wallet' : '<span aria-hidden="true">🚀</span> Swap') + '</button>';
+  }
+  /* The pop-up is the site's own (app.js FullView, a centred sheet): a plain layer under the wallet picker, the toasts and the tips —
+     not <dialog>.showModal(), whose top layer would hide the picker this swap needs. Esc, ✕, the dimmed edge, the panel's Close and
+     the browser's Back all close it; focus goes back to the button. */
+  function quickOpen(btn) {
+    const chain = btn.dataset.swapChain, c = CH[chain]; if (!c || !window.FullView) return;
+    const sym = btn.dataset.swapSymbol, name = btn.dataset.swapName, addr = btn.dataset.swapToken;
+    const o = { title: '🚀 Swap in my wallet', size: 'sheet', opener: btn, closeLabel: 'Close the swap', fill(stage) {
+      const box = document.createElement('div'); box.className = 'swapq-in'; box.dataset.chain = chain;
+      box.innerHTML = '<p class="swapq-tok"><b>' + esc(sym ? '$' + sym : name || 'This token') + '</b>' + (name && sym && name !== sym ? ' · ' + esc(name) : '') + ' <span class="swapq-on">on ' + esc(c.name) + '</span>' +
+        '<code class="swapq-addr">' + esc(addr) + '</code></p>' + panelHTML(chain, sym);
+      stage.appendChild(box);
+      const panel = box.querySelector('.tkd-swap'); wirePanel(panel, btn);
+      box.addEventListener('click', (e) => { if (e.target.closest('[data-swap-close]')) { FullView.close(e.detail > 0 ? 'pointer' : 'key'); return; } onClick(e); });
+      return () => { clearTimeout(panel._t); panel._seq = (panel._seq || 0) + 1; };   // a quote still on its way lands nowhere
+    } };
+    if (FullView.isOpen()) FullView.swap(o); else FullView.open(o);
+  }
+  // capture: a Swap button inside a row (the radar's rows are <summary>s that open a popup) swaps and does nothing else
+  if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-swap-quick]') : null; if (!b) return;
+    e.preventDefault(); e.stopPropagation(); quickOpen(b);
+  }, true);
+
+  window.SwapKit = { buttonHTML, quickHTML, quickOpen, rwaCounted, panelHTML, mount, CH, TO_OK, SLIP, IMPACT_WARN, b58enc, fmt, units, solTxKeys, hexChain, _solWallets: solWallets };
 })();

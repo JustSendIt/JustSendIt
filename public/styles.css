@@ -6157,6 +6157,29 @@ button.sc-chain--ethereum.is-on, button.sc-chain--solana.is-on { background: col
 .tkd-swap-note { margin: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.82rem); line-height: 1.5; }
 .tkd-swap-wallets { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; vertical-align: middle; }
 @media (max-width: 420px) { .tkd-swap-lines { grid-template-columns: 1fr; gap: 0.1rem; } .tkd-swap-lines dd { margin-bottom: 0.35rem; } }
+/* The Swap button beside a token in a list, and the pop-up it opens (swapkit.js quickHTML / quickOpen; owner, 2026-11-29: "a swap button
+   that opens up a swap in their own wallet on every token"): the site's own sheet (app.js FullView) holding the token's name, chain and
+   full address, then the panel above. */
+.swapq-btn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; min-width: 44px; min-height: 44px; padding: 0 0.75rem; box-sizing: border-box;
+  border-radius: 12px; border: 1.5px solid color-mix(in srgb, var(--green) 60%, var(--ink-4)); background: color-mix(in srgb, var(--green) 12%, var(--ink-1));
+  color: var(--green-bright); font: inherit; font-weight: 800; font-size: max(var(--text-floor), 0.88rem); line-height: 1.1; white-space: nowrap; cursor: pointer;
+}
+.swapq-btn:hover { background: var(--green); border-color: var(--green); color: var(--on-green, #0b0d0a); }
+.swapq-btn:focus-visible { outline: 3px solid var(--green-bright); outline-offset: 2px; }
+.cf.is-sheet .cf-dialog:has(.swapq-in) { max-width: 32rem; }   /* the swap's sheet is a phone's width wherever it opens */
+.swapq-in { display: grid; gap: 0.55rem; }
+.swapq-in[data-chain="ethereum"] { --chain: #627eea; }
+.swapq-in[data-chain="solana"] { --chain: #9945ff; }
+.swapq-tok { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.92rem); line-height: 1.4; }
+.swapq-tok b { color: var(--text); font-size: max(var(--text-floor), 1.02rem); }
+.swapq-addr { flex-basis: 100%; overflow-wrap: anywhere; font-size: max(var(--text-floor), 0.8rem); color: var(--text-dim); }
+.swapq-in .tkd-swap { margin-top: 0; }
+/* in the sheet the amounts sit in an even grid, the figures keep two columns, and the button to sign stays in view at the foot */
+.swapq-in .tkd-swap-presets > .btn { flex: 1 0 auto; white-space: nowrap; padding-inline: 0.6rem; }
+.swapq-in .tkd-swap-lines { grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.8rem; }
+.swapq-in .tkd-swap-lines dd { margin-bottom: 0; }
+.swapq-in .tkd-swap-go { position: sticky; bottom: 0; z-index: 1; margin: 0 -1rem; padding: 0.55rem 1rem; background: color-mix(in srgb, var(--chain, var(--green)) 7%, var(--ink-1)); border-top: 1px solid var(--hair); }
 
 /* ===== Contract facts: owner powers a renounce neutralised, who holds the LP (owner, 2026-10-24) ===== */
 .tkd-neutral { color: var(--text-dim); }

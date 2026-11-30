@@ -49,7 +49,9 @@ try {
   check('  ...it closes on ✕, on the dimmed edge, on Esc (after the chart\'s own Esc, which clears a crosshair or zoom first), and on Back',
     /root\.addEventListener\('click', \(e\) => \{ if \(e\.target\.closest\('\[data-cf-close\]'\)\) close\(e\.detail > 0 \? 'pointer' : 'key'\); \}\);/.test(APP) && /'<div class="cf-backdrop" data-cf-close><\/div>'/.test(APP)
     && /if \(!e\.defaultPrevented\) \{ e\.preventDefault\(\); close\('key'\); \}/.test(APP) && /history\.pushState\(\{ cf: 1 \}, ''\)/.test(APP)
-    && /if \(backing\) \{ backing = false; return; \}\n    if \(!view \|\| !view\.pushed\) return;/.test(APP) && /    close\('history'\);\n  \}\);/.test(APP)
+    && /if \(backing\) \{ backing = false; ownStep\(\); return; \}\n    if \(!view \|\| !view\.pushed\) return;/.test(APP) && /    ownStep\(\); close\('history'\);\n  \}\);/.test(APP)
+    // the step it takes back is said to be its own (FullView.ownStep(), true only while that popstate is handled): Send Dex's lists do not redraw for it
+    && /const ownStep = \(\) => \{ own = true; setTimeout\(\(\) => \{ own = false; \}, 0\); \};/.test(APP) && /ownStep: \(\) => own \};/.test(APP)
     && /if \(v\.pushed && how !== 'history'\) \{ try \{ if \(history\.state && history\.state\.cf\) \{ backing = true; history\.back\(\); \} \} catch \{\} \}/.test(APP));
   check('  ...only Esc is kept from the page underneath (the chart\'s tab and radio arrows still reach the shared handler); the Hot Feed steps aside while it is open',
     /if \(e\.key !== 'Escape' && e\.key !== 'Esc'\) return;/.test(APP) && /if \(window\.ChartFull && ChartFull\.isOpen\(\)\) return;/.test(NP));

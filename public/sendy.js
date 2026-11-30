@@ -37,7 +37,7 @@
     },
     'send dex': {
       keywords: ['send dex', 'dex', 'trending', 'charts', 'dexscreener', 'dextools', 'trade', 'trading', 'swap in my wallet'],
-      answer: 'Send Dex (/dex) is the Scanner and Market Data in one page, Robinhood Chain first. The search at the top reads any token or pool on Robinhood Chain, Ethereum or Solana, or a token name; under it are Trending, Chains, New Pairs, RWAs, the Map, your Watchlist and Calls. A token\'s full read has a 🚀 Swap in my wallet button that builds the trade for your own wallet to check and sign — not your keys, not your crypto. Nothing on it tells you to buy.'
+      answer: 'Send Dex (/dex) is the Scanner and Market Data in one page, Robinhood Chain first. The search at the top reads any token or pool on Robinhood Chain, Ethereum or Solana, or a token name; under it are Trending, Chains, New Pairs, RWAs, the Map, your Watchlist and Calls. Every token on Robinhood Chain, Ethereum or Solana has a 🚀 Swap beside it (in the lists and on its own view) that builds the trade for your own wallet to check and sign — not your keys, not your crypto. Nothing on it tells you to buy.'
     },
     'wallet': {
       keywords: ['wallet', 'link wallet', 'track', 'holdings', 'pnl', 'tracker', 'cost basis'],

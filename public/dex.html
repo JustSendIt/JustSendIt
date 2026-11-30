@@ -175,7 +175,7 @@
           <div class="mkt-ctl" id="mkt-ctl-chains">
             <div class="mkt-group" role="group" aria-labelledby="mkt-cs-l">
               <p class="mkt-group-l" id="mkt-cs-l">Rank by</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-sort="tvl" data-tip="Ranks by DeFi TVL: what is deposited in the chain’s apps (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>TVL</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-sort="volume" data-tip="Ranks by DEX trading volume over the time frame (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-sort="liquidity" data-tip="Ranks by DEX liquidity: the TVL of the chain’s DEX protocols (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
@@ -185,14 +185,14 @@
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-cd-l">
               <p class="mkt-group-l" id="mkt-cd-l">Order</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-dir="desc" data-tip="Puts the biggest figure at the top"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↓ Highest</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-dir="asc" data-tip="Puts the smallest figure at the top; a chain with no figure stays last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↑ Lowest</button>
               </div>
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-cw-l">
               <p class="mkt-group-l" id="mkt-cw-l">Time frame</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-win="24h" data-tip="Uses the last full UTC day"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>24h</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-win="7d" data-tip="Adds up the last 7 full UTC days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>7d</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-win="30d" data-tip="Adds up the last 30 full UTC days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>30d</button>
@@ -221,7 +221,7 @@
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-ts-l">
               <p class="mkt-group-l" id="mkt-ts-l">Rank by</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-sort="volume" data-tip="Ranks by trading volume over the time frame, added up across the token’s pools"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-sort="liquidity" data-tip="Ranks by liquidity: what the token’s listed pools hold, added up"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-sort="mcap" data-tip="Ranks by market cap where the source gives one; tokens without one come last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Market cap</button>
@@ -231,14 +231,14 @@
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-td-l">
               <p class="mkt-group-l" id="mkt-td-l">Order</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-dir="desc" data-tip="Puts the biggest figure at the top"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↓ Highest</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-dir="asc" data-tip="Puts the smallest figure at the top; a token with no figure stays last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↑ Lowest</button>
               </div>
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-tw-l">
               <p class="mkt-group-l" id="mkt-tw-l">Time frame</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="false" data-win="5m" data-tip="Uses the last five minutes of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>5m</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-win="1h" data-tip="Uses the last hour of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>1h</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-win="6h" data-tip="Uses the last six hours of trading"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>6h</button>
@@ -264,7 +264,7 @@
             <p class="mkt-note mkt-rwa-lede">Robinhood Chain’s real-world-asset tokens — shares, ETFs, bond and commodity funds — counted on evidence, never on a name. Not affiliated with, endorsed by, or sponsored by Robinhood Markets, Inc. Not advice, never a tip to buy.</p>
             <div class="mkt-group" role="group" aria-labelledby="mkt-rv-l">
               <p class="mkt-group-l" id="mkt-rv-l">Show</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-rview="assets" data-tip="One row per underlying asset — Tesla, the S&amp;P 500, gold — with every issuer’s token of it added together"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Top RWAs</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-rview="tokens" data-tip="One row per token, each with its issuer, how sure this site is that it is the real one, and its own figures"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>All RWA tokens</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-rview="connected" data-tip="Lists tokens that trade in a pool against an RWA, such as memecoins paired with TSLA — none of them is an RWA, and none is counted"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Connected tokens</button>
@@ -273,7 +273,7 @@
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-rs-l" id="mkt-rs-g">
               <p class="mkt-group-l" id="mkt-rs-l">Rank by</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-rsort="value" data-tip="Ranks by the supply read on the chain times the DEX price — not the company’s own market value"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Value on chain</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-rsort="tvl" data-tip="Ranks by what is deposited in DeFi apps on the chain, such as lending markets (DefiLlama, matched by symbol)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>TVL in DeFi</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-rsort="liquidity" data-tip="Ranks by the USD in the DEX pools holding the token (GeckoTerminal)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
@@ -284,14 +284,14 @@
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-rsc-l" id="mkt-rsc-g" hidden>
               <p class="mkt-group-l" id="mkt-rsc-l">Rank by</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-rsort="liquidity" data-tip="Ranks the pools pairing a token with an RWA by what the pool holds, both sides"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Pool reserve</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-rsort="volume" data-tip="Ranks the pools pairing a token with an RWA by their trading over the last 24 hours"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Volume 24h</button>
               </div>
             </div>
             <div class="mkt-group" role="group" aria-labelledby="mkt-rss-l" id="mkt-rss-g" hidden>
               <p class="mkt-group-l" id="mkt-rss-l">Rank by</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-rsort="value" data-tip="Ranks the stablecoins by what circulates on Robinhood Chain (DefiLlama)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Circulating</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-rsort="liquidity" data-tip="Ranks the stablecoins by the USD in the DEX pools holding them (GeckoTerminal)"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Liquidity</button>
               </div>
@@ -302,14 +302,14 @@
               <div class="mkt-filters-b">
                 <div class="mkt-group" role="group" aria-labelledby="mkt-rd-l">
                   <p class="mkt-group-l" id="mkt-rd-l">Order</p>
-                  <div class="mkt-chips">
+                  <div class="mkt-chips" data-scroll-cue>
                     <button class="np-chip" type="button" aria-pressed="true" data-rdir="desc" data-tip="Puts the biggest figure at the top"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↓ Highest first</button>
                     <button class="np-chip" type="button" aria-pressed="false" data-rdir="asc" data-tip="Puts the smallest figure at the top; a token with no figure stays last"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>↑ Lowest first</button>
                   </div>
                 </div>
                 <div class="mkt-group" role="group" aria-labelledby="mkt-rk-l" id="mkt-rk-g">
                   <p class="mkt-group-l" id="mkt-rk-l">Kind</p>
-                  <div class="mkt-chips">
+                  <div class="mkt-chips" data-scroll-cue>
                     <button class="np-chip" type="button" aria-pressed="true" data-rkind="all" data-tip="Lists every kind of real-world asset together"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>All</button>
                     <button class="np-chip" type="button" aria-pressed="false" data-rkind="stock" data-tip="Lists only tokens of company shares, depositary receipts included"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Stocks</button>
                     <button class="np-chip" type="button" aria-pressed="false" data-rkind="etf" data-tip="Lists only tokens of index and sector funds traded on an exchange"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>ETFs</button>
@@ -338,7 +338,7 @@
             <p class="mkt-note">Send Calls are members’ public picks on Robinhood Chain tokens. Not advice, never a tip to buy.</p>
             <div class="mkt-group" role="group" aria-labelledby="mkt-kw-l">
               <p class="mkt-group-l" id="mkt-kw-l">Time frame</p>
-              <div class="mkt-chips">
+              <div class="mkt-chips" data-scroll-cue>
                 <button class="np-chip" type="button" aria-pressed="true" data-cwin="24h" data-tip="Counts the calls made in the last 24 hours"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>24h</button>
                 <button class="np-chip" type="button" aria-pressed="false" data-cwin="7d" data-tip="Counts the calls made in the last 7 days"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>7 days</button>
               </div>
@@ -372,14 +372,14 @@
         <div class="mkt-map-ctl">
           <div class="mkt-group" role="group" aria-labelledby="mkt-map-n-l">
             <p class="mkt-group-l" id="mkt-map-n-l">Coins</p>
-            <div class="mkt-chips">
+            <div class="mkt-chips" data-scroll-cue>
               <button class="np-chip" type="button" aria-pressed="false" data-map-top="50" data-tip="Draws only the 50 largest coins, so each bubble gets more room"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Top 50</button>
               <button class="np-chip" type="button" aria-pressed="true" data-map-top="100" data-tip="Draws every one of the 100 largest coins"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Top 100</button>
             </div>
           </div>
           <div class="mkt-group" role="group" aria-labelledby="mkt-map-s-l">
             <p class="mkt-group-l" id="mkt-map-s-l">Stablecoins</p>
-            <div class="mkt-chips">
+            <div class="mkt-chips" data-scroll-cue>
               <button class="np-chip" id="mkt-map-stables" type="button" aria-pressed="false" data-tip="Leaves out the coins CoinGecko files as stablecoins, so the coins that move get the room"><span class="mkt-tick" aria-hidden="true">✓&nbsp;</span>Hide stablecoins</button>
             </div>
           </div>
