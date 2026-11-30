@@ -9,3 +9,8 @@
 body.playing { height: 100vh; height: 100dvh; }
 .framed .hero { display: none; }
 .framed main { padding-top: 16px; }
+/* a game's card: its tag and icon keep a band of their own at the top, so a long name ("Just Spin It") or a long line never runs
+   under them however narrow the card gets */
+.card { padding-top: 78px; min-height: 0; justify-content: flex-start; }
+.card h3 { overflow-wrap: anywhere; line-height: 1.1; }
+.lobby { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }

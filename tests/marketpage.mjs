@@ -534,7 +534,7 @@ function findChrome() {
 // how far the bubble map (above the two columns) moves everything under it: offsets measured before it was added are kept by adding it
 /* what sits above the lists and moves them down: the bubble map, and since 2026-11-17 the movers banner (with its source line) and the
    market-at-a-glance tiles — each one's height and its margins */
-const MAPSHIFT = '(() => { let n = 0; for (const id of ["#mkt-map", "#mkt-movers", "#mkt-movers-src", "#mkt-glance", ".dex-hero", ".dex-search", "#dex-tabs"]) { const m = document.querySelector(id); if (m && m.getClientRects().length) { const cs = getComputedStyle(m); n += m.getBoundingClientRect().height + parseFloat(cs.marginBottom) + (id === "#mkt-map" ? 0 : parseFloat(cs.marginTop)); } } return n; })()';
+const MAPSHIFT = '(() => { let n = 0; for (const id of ["#mkt-map", "#mkt-movers", "#mkt-movers-src", "#mkt-glance", ".dex-top", "#dex-tabs"]) { const m = document.querySelector(id); if (m && m.getClientRects().length) { const cs = getComputedStyle(m); n += m.getBoundingClientRect().height + parseFloat(cs.marginBottom) + (id === "#mkt-map" ? 0 : parseFloat(cs.marginTop)); } } return n; })()';
 const LAYOUT = `(() => {
   const wrap = document.querySelector('.mkt-wrap'), wr = wrap.getBoundingClientRect();
   const probe = document.createElement('span'); probe.style.fontSize = 'var(--text-floor)'; document.body.appendChild(probe);

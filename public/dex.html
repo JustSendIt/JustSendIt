@@ -68,14 +68,6 @@
   <button class="nav-toggle" type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu" data-tip="Shows or hides the page links menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
 </nav>
 
-<header class="dex-hero">
-  <h1 class="section-title display green dex-h1">Send Dex 📈</h1>
-  <p class="dex-lede">Robinhood Chain first: live charts, a scan of any token and the whole market, with swaps you sign in your own wallet.</p>
-  <p class="dex-keys">🔐 <b>Not your keys, not your crypto.</b> Every swap is built for your own wallet to check and sign. This site never holds your coins or your keys.</p>
-  <details class="dex-more"><summary data-tip="Shows what Send Dex reads and what it is not">Read more</summary>
-    <p>A scan is a reading of public chain data and price feeds, not an audit and not advice. Figures can be late, wrong or missing, and a missing one is shown as missing, never as zero. Most new tokens go to zero. We flag the obvious traps, and we never tell you to buy. <b>Do your own research.</b></p>
-  </details>
-</header>
 
 <main id="main" tabindex="-1">
   <div class="dex-wrap">
@@ -85,52 +77,64 @@
          Market Data's lists and main view, the New Pairs radar and the bubble map. dex.js switches the views and keeps ?view= in the
          address; market.js and scanner.js run as they did on their own pages. Their own tab rows stay in the page for the scripts,
          out of sight: the row below is the one people use. -->
-    <div class="dex-search np-wrap" role="search" aria-label="Scan any token">
-    <div class="dex-sctabs" hidden>
-    <div class="sc-tabs" role="tablist" aria-label="Scanner sections">
-      <button class="sc-tab is-on" id="sc-tab-scan" type="button" role="tab" aria-selected="true" aria-controls="sc-scan" data-tip="Scan any single token or pool address on the chain">🔎 Scan an address</button>
-      <button class="sc-tab" id="sc-tab-new" type="button" role="tab" aria-selected="false" aria-controls="sc-new" tabindex="-1" data-tip="The live radar of brand-new pools — for members; sign in to use it">📡 New Pairs <span class="sc-lock" id="sc-lock" aria-hidden="true">🔒</span></button>
-    </div>
-    </div>
-    <section class="sc-panel" id="sc-scan" role="tabpanel" aria-labelledby="sc-tab-scan">
-      <form class="sc-form" id="sc-form" autocomplete="off">
-        <label class="sr-only" for="sc-addr">Token or pool address, or a token's name</label>
-        <div class="sc-field">
-          <input class="sc-addr" id="sc-addr" type="text" inputmode="text" spellcheck="false" autocapitalize="off" maxlength="44" placeholder="Any address, or a token name" aria-describedby="sc-help">
-          <button class="sc-clear" id="sc-clear" type="button" aria-label="Clear the box" data-tip="Clears the box (Esc does too)" hidden>✕</button>
+    <!-- the masthead and the search: one above the other on a phone, side by side from 1280px (the market and its lists come up
+         sooner); a scan's result takes the full width again (dex.css .dex-top) -->
+    <div class="dex-top">
+      <header class="dex-hero">
+        <h1 class="section-title display green dex-h1">Send Dex 📈</h1>
+        <p class="dex-lede">Robinhood Chain first: live charts, a scan of any token and the whole market, with swaps you sign in your own wallet.</p>
+        <p class="dex-keys">🔐 <b>Not your keys, not your crypto.</b> Every swap is built for your own wallet to check and sign. This site never holds your coins or your keys.</p>
+        <details class="dex-more"><summary data-tip="Shows what Send Dex reads and what it is not">Read more</summary>
+          <p>A scan is a reading of public chain data and price feeds, not an audit and not advice. Figures can be late, wrong or missing, and a missing one is shown as missing, never as zero. Most new tokens go to zero. We flag the obvious traps, and we never tell you to buy. <b>Do your own research.</b></p>
+        </details>
+      </header>
+      <div class="dex-search np-wrap" role="search" aria-label="Scan any token">
+      <div class="dex-sctabs" hidden>
+      <div class="sc-tabs" role="tablist" aria-label="Scanner sections">
+        <button class="sc-tab is-on" id="sc-tab-scan" type="button" role="tab" aria-selected="true" aria-controls="sc-scan" data-tip="Scan any single token or pool address on the chain">🔎 Scan an address</button>
+        <button class="sc-tab" id="sc-tab-new" type="button" role="tab" aria-selected="false" aria-controls="sc-new" tabindex="-1" data-tip="The live radar of brand-new pools — for members; sign in to use it">📡 New Pairs <span class="sc-lock" id="sc-lock" aria-hidden="true">🔒</span></button>
+      </div>
+      </div>
+      <section class="sc-panel" id="sc-scan" role="tabpanel" aria-labelledby="sc-tab-scan">
+        <form class="sc-form" id="sc-form" autocomplete="off">
+          <label class="sr-only" for="sc-addr">Token or pool address, or a token's name</label>
+          <div class="sc-field">
+            <input class="sc-addr" id="sc-addr" type="text" inputmode="text" spellcheck="false" autocapitalize="off" maxlength="44" placeholder="Any address, or a token name" aria-describedby="sc-help">
+            <button class="sc-clear" id="sc-clear" type="button" aria-label="Clear the box" data-tip="Clears the box (Esc does too)" hidden>✕</button>
+          </div>
+          <button class="btn btn-primary btn-sm sc-go" id="sc-go" type="submit" data-tip="Looks the address up and shows its profile, or lists every token with that name">Scan 🔎</button>
+        </form>
+        <!-- the chain the address is read on (owner, 2026-10-23): Auto reads it from the address — a Solana address is Solana's, a 0x
+             address is tried on Robinhood Chain and then on Ethereum — or one chain is named. A token read on Ethereum is framed in
+             Ethereum blue, one on Solana in Solana purple, so the chain is never a surprise. -->
+        <div class="sc-chains" role="group" aria-label="Chain">
+          <button class="sc-chain is-on" type="button" aria-pressed="true" data-chain="auto" data-tip="Reads the chain from the address: a Solana address is Solana’s; a 0x address is tried on Robinhood Chain, then on Ethereum">🧭 Auto</button>
+          <button class="sc-chain" type="button" aria-pressed="false" data-chain="robinhood" data-tip="Reads a 0x address on Robinhood Chain only">🏹 Robinhood Chain</button>
+          <button class="sc-chain sc-chain--ethereum" type="button" aria-pressed="false" data-chain="ethereum" data-tip="Reads a 0x address on Ethereum only">Ξ Ethereum</button>
+          <button class="sc-chain sc-chain--solana" type="button" aria-pressed="false" data-chain="solana" data-tip="Reads a Solana token or pool address">◎ Solana</button>
         </div>
-        <button class="btn btn-primary btn-sm sc-go" id="sc-go" type="submit" data-tip="Looks the address up and shows its profile, or lists every token with that name">Scan 🔎</button>
-      </form>
-      <!-- the chain the address is read on (owner, 2026-10-23): Auto reads it from the address — a Solana address is Solana's, a 0x
-           address is tried on Robinhood Chain and then on Ethereum — or one chain is named. A token read on Ethereum is framed in
-           Ethereum blue, one on Solana in Solana purple, so the chain is never a surprise. -->
-      <div class="sc-chains" role="group" aria-label="Chain">
-        <button class="sc-chain is-on" type="button" aria-pressed="true" data-chain="auto" data-tip="Reads the chain from the address: a Solana address is Solana’s; a 0x address is tried on Robinhood Chain, then on Ethereum">🧭 Auto</button>
-        <button class="sc-chain" type="button" aria-pressed="false" data-chain="robinhood" data-tip="Reads a 0x address on Robinhood Chain only">🏹 Robinhood Chain</button>
-        <button class="sc-chain sc-chain--ethereum" type="button" aria-pressed="false" data-chain="ethereum" data-tip="Reads a 0x address on Ethereum only">Ξ Ethereum</button>
-        <button class="sc-chain sc-chain--solana" type="button" aria-pressed="false" data-chain="solana" data-tip="Reads a Solana token or pool address">◎ Solana</button>
+        <!-- every example names its chain: a chip with none was scanned through the chooser above, so with it left on Ethereum the $SEND chip looked for $SEND on Ethereum -->
+        <p class="sc-try">Try one: <button class="np-chip" type="button" data-scan="0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105" data-scan-chain="robinhood" data-tip="Scans $SEND on Robinhood Chain">$SEND</button> <button class="np-chip" type="button" data-scan="0x61339f11384dde4b2dc3a33e75b4dc23cc620f22" data-scan-chain="robinhood" data-tip="Scans $GWC on Robinhood Chain">$GWC</button></p>
+        <!-- the other chains' examples sit in a row of their own: beside $SEND and $GWC they read as picks, and they are only example reads -->
+        <p class="sc-try">Example reads on other chains: <button class="np-chip" type="button" data-scan="0x6982508145454ce325ddbe47a25d4ec3d2311933" data-scan-chain="ethereum" data-tip="Scans PEPE on Ethereum — a widely traded token used only as an example read, not a pick">PEPE · Ξ</button> <button class="np-chip" type="button" data-scan="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" data-scan-chain="solana" data-tip="Scans BONK on Solana — a widely traded token used only as an example read, not a pick">BONK · ◎</button></p>
+        <p class="sc-status" id="sc-status" role="status" aria-live="polite"></p>
+        <div class="sc-result" id="sc-result"></div>
+        <div class="sc-recent" id="sc-recent" hidden>
+          <span class="sc-recent-lead">Recent scans on this device:</span>
+          <span class="sc-recent-list" id="sc-recent-list"></span>
+        </div>
+        <div class="sc-recent sc-community" id="sc-community" hidden>
+          <span class="sc-recent-lead">🌐 Scanned by the community:</span>
+          <span class="sc-recent-list" id="sc-community-list"></span>
+        </div>
+        <details class="dex-more dex-scan-more"><summary data-tip="Shows what the scan reads, on which chains, and what is kept">How the scan works</summary>
+          <p class="sc-lead">Paste any token or pool address on Robinhood Chain, Ethereum or Solana and read its profile — market cap, liquidity, holders, the contract’s powers, LP lock, block-0 buyers (on Robinhood Chain) and honeypot flags — from public chain data plus third-party price and security feeds. The same detail the site shows for every coin; no sign-in needed. <span class="section-sub-note">🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there.</span></p>
+    <p class="sc-help" id="sc-help">Any token, or any pool, on Robinhood Chain, Ethereum or Solana — a pool address resolves to the token it prices, and on Ethereum and Solana the pools Dexscreener lists for it (up to 30) are listed. Or type a name to list the Robinhood Chain tokens called that — traded or not — with their market cap, volume and holders. Copy an address from the token’s own page or the explorer, never from a chat.</p>
+    <p class="sc-foot-note">Every scan re-reads the chain and is kept for everyone, so a coin someone already scanned pulls up with its latest read — and each new scan updates it. What is kept is the token, the time and the count; never who scanned it.</p>
+          <p class="np-runners-foot">🎉 Entertainment only · nothing here is a recommendation — most new tokens go to zero. DYOR.</p>
+        </details>
+      </section>
       </div>
-      <!-- every example names its chain: a chip with none was scanned through the chooser above, so with it left on Ethereum the $SEND chip looked for $SEND on Ethereum -->
-      <p class="sc-try">Try one: <button class="np-chip" type="button" data-scan="0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105" data-scan-chain="robinhood" data-tip="Scans $SEND on Robinhood Chain">$SEND</button> <button class="np-chip" type="button" data-scan="0x61339f11384dde4b2dc3a33e75b4dc23cc620f22" data-scan-chain="robinhood" data-tip="Scans $GWC on Robinhood Chain">$GWC</button></p>
-      <!-- the other chains' examples sit in a row of their own: beside $SEND and $GWC they read as picks, and they are only example reads -->
-      <p class="sc-try">Example reads on other chains: <button class="np-chip" type="button" data-scan="0x6982508145454ce325ddbe47a25d4ec3d2311933" data-scan-chain="ethereum" data-tip="Scans PEPE on Ethereum — a widely traded token used only as an example read, not a pick">PEPE · Ξ</button> <button class="np-chip" type="button" data-scan="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" data-scan-chain="solana" data-tip="Scans BONK on Solana — a widely traded token used only as an example read, not a pick">BONK · ◎</button></p>
-      <p class="sc-status" id="sc-status" role="status" aria-live="polite"></p>
-      <div class="sc-result" id="sc-result"></div>
-      <div class="sc-recent" id="sc-recent" hidden>
-        <span class="sc-recent-lead">Recent scans on this device:</span>
-        <span class="sc-recent-list" id="sc-recent-list"></span>
-      </div>
-      <div class="sc-recent sc-community" id="sc-community" hidden>
-        <span class="sc-recent-lead">🌐 Scanned by the community:</span>
-        <span class="sc-recent-list" id="sc-community-list"></span>
-      </div>
-      <details class="dex-more dex-scan-more"><summary data-tip="Shows what the scan reads, on which chains, and what is kept">How the scan works</summary>
-        <p class="sc-lead">Paste any token or pool address on Robinhood Chain, Ethereum or Solana and read its profile — market cap, liquidity, holders, the contract’s powers, LP lock, block-0 buyers (on Robinhood Chain) and honeypot flags — from public chain data plus third-party price and security feeds. The same detail the site shows for every coin; no sign-in needed. <span class="section-sub-note">🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there.</span></p>
-  <p class="sc-help" id="sc-help">Any token, or any pool, on Robinhood Chain, Ethereum or Solana — a pool address resolves to the token it prices, and on Ethereum and Solana the pools Dexscreener lists for it (up to 30) are listed. Or type a name to list the Robinhood Chain tokens called that — traded or not — with their market cap, volume and holders. Copy an address from the token’s own page or the explorer, never from a chat.</p>
-  <p class="sc-foot-note">Every scan re-reads the chain and is kept for everyone, so a coin someone already scanned pulls up with its latest read — and each new scan updates it. What is kept is the token, the time and the count; never who scanned it.</p>
-        <p class="np-runners-foot">🎉 Entertainment only · nothing here is a recommendation — most new tokens go to zero. DYOR.</p>
-      </details>
-    </section>
     </div>
 
     <section class="mkt-glance" id="mkt-glance" aria-labelledby="mkt-glance-h">

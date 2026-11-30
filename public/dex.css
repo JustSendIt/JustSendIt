@@ -7,7 +7,7 @@ body.dex #main { padding-top: 0; }
 .dex-wrap { max-width: var(--dash-max, 1280px); margin: 0 auto; box-sizing: border-box; }   /* #main gives the sides their 1rem */
 
 /* ---------- the masthead: a name, one line, the self-custody promise, the small print folded ---------- */
-.dex-hero { max-width: var(--dash-max, 1280px); margin: 0 auto; padding: 1.2rem 1rem 0.4rem; box-sizing: border-box; text-align: left; }
+.dex-hero { margin: 0; padding: 1.2rem 0 0.4rem; box-sizing: border-box; text-align: left; }   /* in the page column (.dex-wrap): #main gives the sides */
 .dex-h1 { margin: 0 0 0.3rem; text-align: left; }
 .dex-lede { margin: 0 0 0.45rem; max-width: 70ch; color: var(--text); font-size: max(var(--text-floor), 1.02rem); line-height: 1.45; }
 .dex-keys {
@@ -19,6 +19,15 @@ body.dex #main { padding-top: 0; }
 .dex-more { max-width: 76ch; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); }
 .dex-more > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 700; color: var(--text); }
 .dex-more > p { margin: 0 0 0.6rem; line-height: 1.5; }
+
+/* ---------- 1280px and up: the masthead and the search side by side, so the market at a glance and the views come up in the first
+   screen; a scan's result is the page's main thing and takes the full width again (the masthead goes back above it) ---------- */
+@media (min-width: 1280px) {
+  .dex-top { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); column-gap: clamp(1.5rem, 2.4vw, 3rem); align-items: start; }
+  .dex-top > .dex-search { margin-top: 1.2rem; }
+  .dex-top:has(#sc-result > *) { grid-template-columns: minmax(0, 1fr); }
+  .dex-top:has(#sc-result > *) > .dex-search { margin-top: 0.4rem; }
+}
 
 /* ---------- the scan console: the page's first control, in a frame of its own ---------- */
 .dex-search {
@@ -42,8 +51,6 @@ body.dex #sc-result:empty { margin: 0; }
   /* one column: the Scanner page's second column held its help note, which folds under "How the scan works" here */
   body.dex .np-wrap > #sc-scan { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
   body.dex #sc-scan > .sc-form { max-width: 56rem; }
-  /* the masthead starts on the same edge as the console and everything under it (the wide console's column, responsive.css) */
-  .dex-hero { width: var(--sc-measure, 100%); max-width: none; padding-inline: 0; }
 }
 
 /* ---------- the views: one row, under the nav while the page scrolls (not on a short landscape phone, where it would take the room) ---------- */
@@ -81,20 +88,26 @@ body.dex .mkt-search { margin-top: 0; }
   body.dex .mkt-side { top: calc(var(--nav-h, 60px) + var(--dex-tabs-h, 0px) + 0.75rem); max-height: calc(100vh - var(--nav-h, 60px) - var(--dex-tabs-h, 0px) - 1.5rem); }
 }
 /* the console reads from the left edge like the rest of the page (its chains and examples were centred, under a left-hand masthead) */
-body.dex .dex-search > #sc-scan { max-width: none; margin: 0; padding-inline: 0; }   /* the frame gives the room; the panel's own side padding doubled it */
+/* one column, whatever the width: the old Scanner page's wide console was a grid of two (responsive.css), and on Send Dex — where its
+   help note folds under "How the scan works" — a list of community scans took the second column and squeezed the search to nothing */
+body.dex .dex-search > #sc-scan { display: block; max-width: none; margin: 0; padding-inline: 0; }   /* the frame gives the room; the panel's own side padding doubled it */
 body.dex .dex-search .sc-form { max-width: 56rem; margin: 0; }
 body.dex .dex-search .sc-chains, body.dex .dex-search .sc-try { justify-content: flex-start; text-align: left; margin-left: 0; margin-right: 0; }
-/* a phone's Swap button beside a row stands narrow: the rocket over the word, so the row keeps its room */
-@media (max-width: 639px) {
-  body.dex .mkt-li-sw > .swapq-btn { flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.4rem; min-width: 3.4rem; font-size: max(var(--text-floor), 0.8rem); }
-}
-/* Under 1280px the list's controls sit above the list: each group is one line, its name beside its chips, so the tokens come sooner;
+/* the Swap button beside a row stands narrow at every width: the rocket over the word, so the row keeps its room */
+body.dex .mkt-li-sw > .swapq-btn { flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.4rem; min-width: 3.4rem; font-size: max(var(--text-floor), 0.8rem); }
+/* The list's controls: each group is one line, its name beside its chips, so the tokens come sooner (on a wide screen the side
+   column is sticky and scrolls inside itself: every line saved is a row of the list in view);
    on a phone a group's chips scroll sideways in that line, with the › cue (app.js scrollCue) saying there are more */
-@media (max-width: 1279px) {
+@media (max-width: 1279px), (min-width: 1600px) {
   body.dex .mkt-group:has(> .mkt-group-l):not([hidden]) { display: grid; grid-template-columns: 6.4rem minmax(0, 1fr); align-items: center; column-gap: 0.6rem; margin-bottom: 0.45rem; }
   body.dex .mkt-group:has(> .mkt-group-l) > .mkt-group-l { margin: 0; line-height: 1.25; }
   body.dex .mkt-group:has(> .mkt-group-l) > :not(.mkt-group-l):not(.mkt-chips):not(.mkt-cpick) { grid-column: 1 / -1; }
 }
+@media (min-width: 1600px) { body.dex .mkt-group:has(> .mkt-group-l):not([hidden]) { grid-template-columns: 5.4rem minmax(0, 1fr); } }   /* the rem is large here (the text floor) */
+/* (from 1280 to 1599px the side column is too narrow at that text size for a name beside its chips: the name sits above them) */
+/* from 1600px the list's column takes a third: its rows (name, address, liquidity, figure, Swap) stop wrapping, and the main view's
+   cards still sit three and four across */
+@media (min-width: 1600px) { body.dex .mkt-layout { grid-template-columns: minmax(0, 34%) minmax(0, 1fr); } }
 body.dex .mkt-chips[data-scroll-cue] { --cue-bg: var(--ink-2); }   /* the side panel's own fill, for the cue's fade */
 @media (max-width: 639px) {
   body.dex .mkt-group > .mkt-chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-block: 3px; }

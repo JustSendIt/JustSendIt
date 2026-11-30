@@ -1156,8 +1156,25 @@ p, li, dd, blockquote, .section-sub { text-wrap: pretty; }
 }
 
 /* ─── The Arcade (arcade.html) and Sendy.GG (sendygg.html) ───
-   Since 2026-11-29 the Arcade is SendArcade's games in a frame (arcade.css sizes it to the screen) and Sendy.GG has its own
-   page (sendygg.css); neither needs a wide-screen layer of its own: their columns are centred at their own measure. */
+   Since 2026-11-29 the Arcade is SendArcade's games in a frame (arcade.css sizes it to the screen) and Sendy.GG has its own page
+   (sendygg.css). On a wide screen the header reads as the other pages' do — the title and its introduction on the left, the
+   notice beside them — so the games (or the game's card) start in the first screen; the Arcade's frame takes the dashboards'
+   wider measure, which its game boards use. */
+@media (min-width: 1280px) {
+  body:has(#arc-frame) > header.np-hero, body:has(#sendygg) > header.np-hero {
+    display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); column-gap: var(--rail-gap); align-items: end;
+    max-width: var(--page-max); width: calc(100% - 2.5rem); margin: 0 auto; padding: 1.2rem 0 1.2rem; text-align: left;
+  }
+  body:has(#arc-frame) > header.np-hero { max-width: var(--dash-max); }
+  body:has(#arc-frame) > header.np-hero > h1, body:has(#sendygg) > header.np-hero > h1 { grid-column: 1; grid-row: 1; text-align: left; transform-origin: left center; margin-left: 0; }
+  body:has(#arc-frame) > header.np-hero > .section-sub, body:has(#sendygg) > header.np-hero > .section-sub { grid-column: 1; grid-row: 2; text-align: left; max-width: 64ch; margin: 0; }
+  body:has(#arc-frame) > header.np-hero > .np-hero-warn, body:has(#sendygg) > header.np-hero > .np-hero-warn {
+    grid-column: 2; grid-row: 1 / span 2; align-self: end; max-width: none; margin: 0; text-align: left;
+    border-width: 1px 1px 1px 4px; border-color: rgba(255,179,64,0.35) rgba(255,179,64,0.35) rgba(255,179,64,0.35) var(--gold);
+    border-radius: 6px 14px 14px 6px; padding: 0.9rem 1.1rem;
+  }
+  #main > .wrap.arc-wrap { max-width: var(--dash-max); }
+}
 
 /* ─── Communities, a community, a squad (communities.html, community.html, squad.html) ─── */
 /* ═══ Communities group — wide screens (/communities, /community?id=…, /squad?id=…) ═══
