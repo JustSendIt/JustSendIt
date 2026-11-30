@@ -2070,13 +2070,13 @@ async function runSuite() {
       && /<header class="dex-hero">\s*<h1 class="section-title display green dex-h1">Send Dex 📈<\/h1>\s*<p class="dex-lede">/.test(H) && /<p class="dex-keys">🔐 <b>Not your keys, not your crypto\.<\/b>/.test(H)
       && /<details class="dex-more"><summary data-tip="[^"]{8,}">Read more<\/summary>[\s\S]*?<b>Do your own research\.<\/b>/.test(H)
       && /<main id="main"/.test(H) && /<div class="disclaimer">🎉 Entertainment Purposes Only 🎉<\/div>/.test(H) && /Not affiliated with Robinhood Markets, Inc\./.test(H));
-    check('  ...it marks itself current in the nav and in the footer, where Send Dex falls in the alphabet (before Send Wall)',
-      /<a class="active" href="\/dex" aria-current="page">Send&nbsp;Dex<\/a>\n    <a href="\/wall">Send&nbsp;Wall<\/a>/.test(H) && /<a href="\/dex" aria-current="page">Send Dex<\/a>\n\s*<a href="\/wall">Send Wall<\/a>/.test(H)
-      && !/href="\/(?:market|newpairs)"/.test(H));
-    const NAV_PAGES = ['about', 'arcade', 'communities', 'community', 'data', 'index', 'profile', 'squad', 'support', 'tracker', 'u', 'wall', 'watchlist', 'whitepaper'];
+    check('  ...it marks itself current in the nav and in the footer, where Send Dex falls in the alphabet (before Send Wall), with Market Data and the Scanner, back as pages of their own (2026-11-30), before it in the nav',
+      /<a href="\/market">Market&nbsp;Data<\/a>\n    <a href="\/newpairs">Scanner<\/a>\n    <a class="active" href="\/dex" aria-current="page">Send&nbsp;Dex<\/a>\n    <a href="\/wall">Send&nbsp;Wall<\/a>/.test(H) && /<a href="\/dex" aria-current="page">Send Dex<\/a>\n\s*<a href="\/wall">Send Wall<\/a>/.test(H));
+    const NAV_PAGES = ['about', 'arcade', 'communities', 'community', 'data', 'index', 'market', 'newpairs', 'profile', 'sendygg', 'squad', 'support', 'tracker', 'u', 'wall', 'watchlist', 'whitepaper'];
     const noNav = NAV_PAGES.filter((p) => !/<a href="\/dex">Send&nbsp;Dex<\/a>\n\s*<a [^>]*href="\/wall"/.test(read(p + '.html')));
     const noFoot = NAV_PAGES.filter((p) => !/<a href="\/dex">Send Dex<\/a>\n\s*<a [^>]*href="\/wall"/.test(read(p + '.html')));
-    check('every one of the 15 pages links Send Dex right before the Send Wall, in its nav and in its footer, and links neither old page', !noNav.length && !noFoot.length && !NAV_PAGES.some((p) => /href="\/(?:market|newpairs)"/.test(read(p + '.html'))), 'nav: ' + noNav.join(',') + ' footer: ' + noFoot.join(','));
+    const noPages = NAV_PAGES.filter((p) => !/>Market&nbsp;Data<\/a>\n\s*<a [^>]*href="\/newpairs"[^>]*>Scanner<\/a>\n\s*<a [^>]*href="\/dex"/.test(read(p + '.html')) || !/<a href="\/market"(?: aria-current="page")?>Market Data<\/a>/.test(read(p + '.html')) || !/<a href="\/newpairs"(?: aria-current="page")?>Scanner<\/a>/.test(read(p + '.html')));
+    check('every one of the 18 pages links Send Dex right before the Send Wall, in its nav and in its footer, and Market Data and the Scanner too (their own pages again, 2026-11-30)', !noNav.length && !noFoot.length && !noPages.length, 'nav: ' + noNav.join(',') + ' footer: ' + noFoot.join(',') + ' pages: ' + noPages.join(','));
     const linked = readdirSync(PUB).filter((f) => f.endsWith('.html') && /href="\/dex"/.test(read(f)));
     check('  ...and no page links it by its file name', !readdirSync(PUB).filter((f) => f.endsWith('.html')).some((f) => /href="\/?(?:market|newpairs|dex)\.html"/.test(read(f))) && linked.length >= 16, linked.length + ' pages');
     check('the scripts the Scanner\'s dashboard needs, as watchlist.html loads them: chart.js, newpairs.js, tokenmodal.js, swapkit.js after wallet.js; market.js before block0.js; block0.js then bundlers.js; sendy.js then onboard.js',
@@ -2307,8 +2307,9 @@ async function runSuite() {
 
     /* ═══ the site's lists that name pages ═══ */
     const SM = read('sitemap-pages.xml'), LL = read('llms.txt'), RB = read('robots.txt');
-    check('/dex is in the static sitemap (and /market is not: it redirects there), in llms.txt\'s pages, and Sendy knows it (its tips, and its links in an answer, the old names too)',
-      SM.includes('<url><loc>https://sendrh.com/dex</loc></url>') && !SM.includes('https://sendrh.com/market<') && /\n- \[Send Dex\]\(https:\/\/sendrh\.com\/dex\): /.test(LL) && /\n- Send Dex's market views \(Trending, Chains, New Pairs for members, RWAs, Market Map, Watchlist, Calls\), formerly Market Data: /.test(LL)
+    check('/dex is in the static sitemap (and /market and /newpairs, pages of their own again since 2026-11-30), in llms.txt\'s pages, and Sendy knows it (its tips, and its links in an answer, the old names too)',
+      SM.includes('<url><loc>https://sendrh.com/dex</loc></url>') && SM.includes('<url><loc>https://sendrh.com/market</loc></url>') && SM.includes('<url><loc>https://sendrh.com/newpairs</loc></url>') && /\n- \[Send Dex\]\(https:\/\/sendrh\.com\/dex\): /.test(LL)
+      && /\n- \[Market Data\]\(https:\/\/sendrh\.com\/market\): /.test(LL) && /\n- \[Scanner\]\(https:\/\/sendrh\.com\/newpairs\): /.test(LL) && /'\/market': \{ tips: \[/.test(SENDY) && /'\/newpairs': \{ tips: \[/.test(SENDY) && /\n- Send Dex's market views \(Trending, Chains, New Pairs for members, RWAs, Market Map, Watchlist, Calls\), formerly Market Data: /.test(LL)
       && /'\/dex': \{ tips: \[/.test(SENDY) && /\|data\|dex\|market\|newpairs\|/.test(SENDY));
     check('  ...robots.txt opens exactly the fixed first-view reads (the bubble map\'s among them, at its default address) and keeps every caller-chosen market read (search, a token, a scan, the logo proxy, another chain, the map cut another way) shut',
       /^Allow: \/api\/market\/heatmap\$$/m.test(RB) && /^Allow: \/api\/market\/chains\$$/m.test(RB) && /^Allow: \/api\/market\/chain\?key=robinhood\$$/m.test(RB) && /^Allow: \/api\/market\/tokens\?chain=robinhood\$$/m.test(RB) && /^Disallow: \/api\/$/m.test(RB) && !/^Allow: \/api\/market\/?$/m.test(RB));

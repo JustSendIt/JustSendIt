@@ -21,6 +21,8 @@ const PAGES = {
   'whitepaper.html':  ['$SEND White Paper — How Just Send It Works', 'index'],
   'wall.html':        ['The Send Wall: $SEND Meme Community Feed — Just Send It', 'index'],
   'dex.html':      ['Send Dex — Robinhood Chain Charts & Swaps — Just Send It', 'index'],   // the Scanner and Market Data, one page (2026-11-29)
+  'newpairs.html':    ['Robinhood Chain Token Scanner & New Pairs — Just Send It', 'index'],   // back as its own page beside Send Dex (2026-11-30)
+  'market.html':      ['Market Data — Just Send It', 'index'],
   'tracker.html':     ['Robinhood Chain Wallet Tracker: Holdings, PNL — Just Send It', 'index'],
   'developers.html':  ['Sign in with Send for Developers — Just Send It', 'index'],
   'arcade.html':      ['Arcade: Nine Games Played with Send Power — Just Send It', 'index'],   // SendArcade's games, played with Send Power (2026-11-29)
