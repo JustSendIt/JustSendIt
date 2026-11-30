@@ -120,7 +120,7 @@ try {
   const pe = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount), 0) s, COALESCE(SUM(comp_amount), 0) c, MIN(mult) mm FROM points_events WHERE user_id = ? AND kind = 'arcade'").get(u.id);
   const ap = db.prepare('SELECT COUNT(*) n, SUM(stake) s, SUM(payout) p FROM arcade_plays WHERE user_id = ?').get(u.id);
   check('  ...each play that changed it is one points_events row (kind arcade, the net change, never a Biggest Sender figure) and every play an arcade_plays row', pe.s === after - before && pe.c === 0 && pe.mm === 1 && ap.n === 7 && ap.s === staked && ap.p === paid, JSON.stringify([pe, ap]));
-  check('  ...and the boot backfill that counts points for the Biggest Sender board leaves Arcade rows out', /kind NOT IN \('commxp','convxp','commact','squadxp','arcade'\)/.test(SRC));
+  check('  ...and the boot backfill that counts points for the Biggest Sender board leaves Arcade rows out', /kind NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free'\)/.test(SRC));
   // a round of Mines across requests, and a hand of Blackjack
   const MP = (a, mm, t) => J(['uint256', 'uint256', 'uint256'], [String(a), String(mm), String(t)]);
   let [s1, m1] = await play(u, 'mines', 20, MP(0, 1, 0));
@@ -140,9 +140,11 @@ try {
   // the refusals change nothing
   const p1 = ptsOf(u.id), n1 = db.prepare('SELECT COUNT(*) n FROM arcade_plays WHERE user_id = ?').get(u.id).n;
   const over = await play(u, 'coinflip', p1 + 1, J(['uint256'], ['0'])), frac = await play(u, 'coinflip', '1.5', J(['uint256'], ['0'])), notTaken = await play(u, 'dice', 10, J(['uint256', 'bool'], ['20000', true]));
-  const noRound = await play(u, 'blackjack', 0, J(['uint256'], ['1'])), noGame = await play(u, 'poker', 1, J([], [])), guest = await play(null, 'dice', 1, J(['uint256', 'bool'], ['4950', true]));
-  check('refused, and nothing changes: more than you have, a fraction, a play the game does not take, a step with no round open, no such game, a guest (401, "sign in")',
-    over[0] === 400 && /more Send Power than you have/.test(over[1].error) && frac[0] === 400 && notTaken[0] === 400 && noRound[0] === 400 && /no round open/.test(noRound[1].error) && noGame[0] === 404 && guest[0] === 401 && /Sign in/.test(guest[1].error)
+  const noRound = await play(u, 'blackjack', 0, J(['uint256'], ['1'])), noGame = await play(u, 'poker', 1, J([], []));
+  // a visitor signed out who has not answered the 18+ question plays nothing (signed out and answered, they play free: below)
+  const guestRes = await fetch(BASE + '/api/arcade/play', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE }, body: JSON.stringify({ game: 'dice', stake: '1', params: J(['uint256', 'bool'], ['4950', true]) }) }), guest = [guestRes.status, await guestRes.json()];
+  check('refused, and nothing changes: more than you have, a fraction, a play the game does not take, a step with no round open, no such game, a visitor who has not answered the 18+ question (403)',
+    over[0] === 400 && /more Send Power than you have/.test(over[1].error) && frac[0] === 400 && notTaken[0] === 400 && noRound[0] === 400 && /no round open/.test(noRound[1].error) && noGame[0] === 404 && guest[0] === 403 && /18 or older/.test(guest[1].error)
     && ptsOf(u.id) === p1 && db.prepare('SELECT COUNT(*) n FROM arcade_plays WHERE user_id = ?').get(u.id).n === n1, JSON.stringify([over, frac, notTaken, noRound, noGame, guest].map((x) => x[0])));
   const broke = member(0); made.push(broke.id);
   const none = await play(broke, 'coinflip', 1, J(['uint256'], ['0']));
@@ -150,6 +152,58 @@ try {
   const hist = await (await fetch(BASE + '/api/arcade/history', { headers: H(u) })).json();
   check('/api/arcade/history answers your own last plays and totals (a guest is refused)', Array.isArray(hist.plays) && hist.plays.length >= 9 && hist.totals.n === hist.plays.length && (await fetch(BASE + '/api/arcade/history', { headers: H(null) })).status === 401, JSON.stringify(hist.totals));
 } catch (e) { check('the server checks ran to the end', false, e && e.stack); }
+
+/* ═══ 2b. free play (owner, 2026-11-30: "allow users to play for free with a free stack of send power that can translate to real send
+   power if they sign up and verify their Send holdings") ═══ */
+try {
+  const NET = '10.79.' + (1 + (process.pid % 200)) + '.';
+  const gpost = async (path, body, cookie, ip) => { const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE, Cookie: cookie, 'X-Forwarded-For': ip || NET + '1' }, body: JSON.stringify(body) }); return [r.status, await r.json(), r.headers.get('set-cookie') || '']; };
+  const gcfg = async (cookie, ip) => (await (await fetch(BASE + '/api/arcade/config', { headers: { Cookie: cookie, 'X-Forwarded-For': ip || NET + '1' } })).json()).free;
+  const DICE = J(['uint256', 'bool'], ['4950', true]), FLIP = J(['uint256'], ['1']);
+  const before = await gcfg('jsi_age=18');
+  const [s1, p1, c1] = await gpost('/api/arcade/play', { game: 'dice', stake: '100', params: DICE }, 'jsi_age=18');
+  const tok = (/jsi_guest=([0-9a-f]{64})/.exec(c1) || [])[1], jar = 'jsi_age=18; jsi_guest=' + tok, gk = tok ? createHash('sha256').update(tok).digest('hex') : '';
+  const row = gk ? db.prepare('SELECT points, ip, claimed_by FROM arcade_free WHERE guest = ?').get(gk) : null;
+  check('signed out, the Arcade plays a free stack: 1,000 free Send Power offered before the first play, then kept for the browser (a jsi_guest cookie, stored only as its hash) and moved by each play — no account touched',
+    before && before.points === 1000 && before.cap === 10000 && !before.started && s1 === 200 && p1.free === true && !!tok && /HttpOnly/.test(c1) && row && row.points === p1.balance && p1.balance === 1000 - 100 + Number(BigInt(p1.payout) / ONE) && row.ip && !row.claimed_by,
+    JSON.stringify([before, s1, p1.balance, !!tok, row]));
+  let last = p1; for (let i = 0; i < 3; i++) last = (await gpost('/api/arcade/play', { game: 'coinflip', stake: '10', params: FLIP }, jar))[1];
+  const over = await gpost('/api/arcade/play', { game: 'dice', stake: '99999999', params: DICE }, jar);
+  check('  ...the next plays use the same stack, and a play bigger than it is refused, changing nothing', last.free && db.prepare('SELECT points FROM arcade_free WHERE guest = ?').get(gk).points === last.balance && over[0] === 400 && /more free Send Power than you have/.test(over[1].error), JSON.stringify([last.balance, over]));
+  // a stack that ran low, on a later day, is topped back up to 1,000
+  db.prepare("UPDATE arcade_free SET points = 5, refilled = '2000-1-1' WHERE guest = ?").run(gk);
+  const topped = await gcfg(jar);
+  check('  ...a stack that ran low is topped back up to 1,000 on a new day', topped.points === 1000 && db.prepare('SELECT points FROM arcade_free WHERE guest = ?').get(gk).points === 1000, JSON.stringify(topped));
+  // a network starts only so many new stacks a day
+  const NET2 = '10.78.' + (1 + (process.pid % 200)) + '.9', starts = [];
+  for (let i = 0; i < 6; i++) starts.push((await gpost('/api/arcade/play', { game: 'coinflip', stake: '1', params: FLIP }, 'jsi_age=18', NET2))[0]);
+  check('  ...one network starts at most 5 new free stacks a day (clearing cookies is not a new stack every time), then is told to sign in or come back tomorrow', starts.slice(0, 5).every((x) => x === 200) && starts[5] === 429, starts.join(','));
+  // making it real
+  const m = member(100); made.push(m.id);   // removed with the others at the end
+  const mjar = jar + '; sid=' + m.sid, mcfg = await gcfg(mjar);
+  check('signed in on that browser, the stack shows as one that can be made real, and the account as not yet verified', mcfg && mcfg.claimable === true && mcfg.verified === false && mcfg.points === 1000, JSON.stringify(mcfg));
+  const unv = await gpost('/api/arcade/free/claim', {}, mjar);
+  check('  ...making it real before the $SEND holdings are verified is refused (needVerify), and the free Send Power waits', unv[0] === 403 && unv[1].needVerify === true && /Verify your \$SEND holdings first/.test(unv[1].error) && ptsOf(m.id) === 100 && db.prepare('SELECT points FROM arcade_free WHERE guest = ?').get(gk).points === 1000, JSON.stringify(unv[1]));
+  db.prepare('UPDATE users SET holder_verified_at = ? WHERE id = ?').run(Date.now(), m.id);
+  db.prepare('UPDATE arcade_free SET points = 25000 WHERE guest = ?').run(gk);   // a lucky run: more than can be made real
+  const ok = await gpost('/api/arcade/free/claim', {}, mjar);
+  const pe = db.prepare("SELECT amount, comp_amount, mult FROM points_events WHERE user_id = ? AND kind = 'arcade_free'").all(m.id), after = db.prepare('SELECT points, claimed_by, claimed_points FROM arcade_free WHERE guest = ?').get(gk);
+  check('  ...verified, "Make it real" adds the stack to the account\'s Send Power, at most 10,000 (25,000 played up → 10,000), as one arcade_free row that is never a Biggest Sender figure; the stack is spent and marked as made real',
+    ok[0] === 200 && ok[1].amount === 10000 && ptsOf(m.id) === 10100 && pe.length === 1 && pe[0].amount === 10000 && pe[0].comp_amount === 0 && pe[0].mult === 1 && after.points === 0 && after.claimed_by === m.id && after.claimed_points === 10000
+    && /kind NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free'\)/.test(SRC), JSON.stringify([ok, pe, after]));
+  const again = await gpost('/api/arcade/free/claim', {}, mjar);
+  // another browser's stack, the same account: once per account
+  const [, , c2] = await gpost('/api/arcade/play', { game: 'coinflip', stake: '1', params: FLIP }, 'jsi_age=18', NET + '7');
+  const tok2 = (/jsi_guest=([0-9a-f]{64})/.exec(c2) || [])[1];
+  const twice = await gpost('/api/arcade/free/claim', {}, 'jsi_age=18; jsi_guest=' + tok2 + '; sid=' + m.sid, NET + '7');
+  check('  ...once per stack and once per account: the same stack again, and another browser\'s stack on the same account, are refused', again[0] === 400 && /already been made real/.test(again[1].error) && twice[0] === 409 && /once per account/.test(twice[1].error) && ptsOf(m.id) === 10100, JSON.stringify([again[1], twice[1]]));
+  const signedOut = await gpost('/api/arcade/free/claim', {}, jar);
+  check('  ...signed out there is nothing to make real on (401); and the free stacks\' network index is cleared after two days, an idle stack nobody made real deleted after 30, and a backup carries neither',
+    signedOut[0] === 401 && /UPDATE arcade_free SET ip = NULL, net = NULL WHERE \(ip IS NOT NULL OR net IS NOT NULL\) AND created_at < \?'\)\.run\(t - 2 \* DAY_MS\)/.test(SRC) && /DELETE FROM arcade_free WHERE claimed_by IS NULL AND updated_at < \?'\)\.run\(t - GUEST_KEEP_MS\)/.test(SRC)
+    && /'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL',/.test(SRC), signedOut[0]);
+  for (const k of [gk, tok2 ? createHash('sha256').update(tok2).digest('hex') : '']) if (k) db.prepare('DELETE FROM arcade_free WHERE guest = ?').run(k);
+  db.prepare("DELETE FROM arcade_free WHERE ip IS NOT NULL AND claimed_by IS NULL AND created_at > ?").run(Date.now() - 10 * 60e3);   // this run's other stacks (the network cap's)
+} catch (e) { check('the free play checks ran to the end', false, e && e.stack); }
 
 /* ═══ 3. the pages ═══ */
 try {
@@ -208,10 +262,16 @@ else {
     const ev = async (expr) => (await cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
     const u = member(800); made.push(u.id);
     await cdp('Runtime.enable'); await cdp('Network.enable');
-    for (const [k, v] of [['jsi_age', '18'], ['sid', u.sid]]) await cdp('Network.setCookie', { name: k, value: v, domain: 'localhost', path: '/' });
+    await cdp('Network.setCookie', { name: 'jsi_age', value: '18', domain: 'localhost', path: '/' });
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await cdp('Page.enable'); await cdp('Page.navigate', { url: BASE + '/robots.txt' }); await sleep(400);
     await ev("try { localStorage.setItem('jsi-tour-v1', 'done'); } catch {}");
+    // signed out first: free play
+    await cdp('Page.navigate', { url: BASE + '/arcade' });
+    let gview = null; for (let i = 0; i < 80 && !gview; i++) { await sleep(150); gview = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; const st = d && d.getElementById('freeStrip'); return st && !st.hidden && d.querySelectorAll('.card').length === 9 ? { strip: st.textContent.replace(/\\s+/g, ' ').trim(), label: d.getElementById('balLabel').textContent, bal: d.getElementById('balAmt').textContent, signup: d.getElementById('signinBtn').textContent } : null; })()"); }
+    check('in Chrome, signed out: the frame offers free play — "Free Send Power" 1,000 in the header, and a strip saying how up to 10,000 of it becomes real (sign up, verify $SEND)',
+      gview && gview.label === 'Free Send Power' && gview.bal === '1,000' && /You’re playing with 1,000 free Send Power/.test(gview.strip) && /up to 10,000 of it becomes real Send Power/.test(gview.strip) && gview.signup === 'Sign up', JSON.stringify(gview));
+    await cdp('Network.setCookie', { name: 'sid', value: u.sid, domain: 'localhost', path: '/' });
     await cdp('Page.navigate', { url: BASE + '/arcade' });
     let ready = null; for (let i = 0; i < 80 && !ready; i++) { await sleep(150); ready = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; return d && d.querySelectorAll('.card').length === 9 && d.getElementById('balAmt').textContent === '800' ? true : null; })()"); }
     const shown = await ev("(() => { const d = document.getElementById('arc-frame').contentDocument; return { cards: d.querySelectorAll('.card').length, bal: d.getElementById('balAmt').textContent, framed: d.documentElement.classList.contains('framed'), hero: getComputedStyle(d.getElementById('hero')).display, signin: d.getElementById('signinBtn').hidden }; })()");

@@ -35,14 +35,16 @@
     <div class="wallet">
       <button class="btn ghost sm icon" id="muteBtn" type="button" title="Sound on or off" aria-label="Sound on or off">🔊</button>
       <div class="bal" id="bal" hidden>
-        <span class="bal-label">Your Send Power</span>
+        <span class="bal-label" id="balLabel">Your Send Power</span>
         <span class="bal-amt" id="balAmt">0</span>
       </div>
-      <button class="btn go" id="signinBtn" type="button" hidden>Sign in to play</button>
+      <button class="btn go" id="signinBtn" type="button" hidden>Sign up</button>
     </div>
   </header>
 
   <main id="main">
+    <!-- free play (2026-11-30): what a signed-out visitor is playing with, and how it becomes real (main.js paintFree) -->
+    <div class="free-strip" id="freeStrip" role="status" aria-live="polite" hidden></div>
     <section class="hero" id="hero">
       <div class="hero-copy">
         <h1>Just <span>Send</span> It.</h1>

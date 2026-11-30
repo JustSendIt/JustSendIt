@@ -359,6 +359,23 @@ CREATE TABLE IF NOT EXISTS arcade_plays (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ap_user ON arcade_plays(user_id, id);
+-- free play (2026-11-30): a signed-out visitor's free stack, keyed by the hash of the browser's jsi_guest cookie; ip/net are blind
+-- indexes for the per-network cap on new stacks (cleared after two days); claimed_by is the account it was made real for, once
+CREATE TABLE IF NOT EXISTS arcade_free (
+  guest TEXT PRIMARY KEY,
+  points INTEGER NOT NULL,
+  open TEXT,
+  ip TEXT, net TEXT,
+  day TEXT NOT NULL,
+  refilled TEXT,
+  plays INTEGER NOT NULL DEFAULT 0,
+  claimed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  claimed_at INTEGER, claimed_points INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_afree_ip ON arcade_free(ip, day);
+CREATE INDEX IF NOT EXISTS idx_afree_net ON arcade_free(net, day);
+CREATE INDEX IF NOT EXISTS idx_afree_claimed ON arcade_free(claimed_by);
 CREATE TABLE IF NOT EXISTS arcade_open (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game TEXT NOT NULL,
@@ -1329,7 +1346,7 @@ try { for (const r of db.prepare('SELECT id, tracker_prefs, site_prefs FROM user
 // existed to take out). Community XP, conviction XP and activity rows share this table but are NOT Send
 // Power — they never touch users.points — so they are excluded here and in the standings query; without
 // that exclusion a restart promoted them onto the board and the settled winner depended on deploy timing.
-try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade')").run(); } catch {}   // an Arcade result is never a Biggest Sender figure
+try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade','arcade_free')").run(); } catch {}   // an Arcade result is never a Biggest Sender figure
 // A burn-backed key always carries an expiry: any row minted before expiries existed gets its year from its mint.
 try { db.prepare("UPDATE api_keys SET expires_at = minted_at + 31536000000 WHERE expires_at IS NULL AND source = 'burn'").run(); } catch {}
 // The repair has to clear the tier too, or a wallet-less account keeps a stale tier (and its payout) — and a re-decision it
@@ -9932,24 +9949,31 @@ const ARC = require('./lib/arcade.js');
    never counted for the weekly Biggest Sender board). Levels and leaderboards move with it (the owner's choice). A stake is
    whole Send Power, up to everything the member has; there is no coin, no wallet and no prize. A Mines board or Blackjack hand
    left open when a new one starts is settled as it stands first, so no stake is lost to a closed tab. */
-function arcadePlayIn(uid, key, stake, rawParams) {
+/* The game itself, the same for a member's Send Power and a free stack: a round left open is settled as it stands when a new one
+   starts, the play must fit what is there, then lib/arcade.js plays it. Refusals throw (nothing is written); the caller keeps the rest. */
+function arcadeRun(key, stake, rawParams, balance, state) {
   const g = ARC.GAMES.find((x) => x.key === key); if (!g) throw new HttpError('no such game', 404);
-  const u = db.prepare('SELECT points FROM users WHERE id = ?').get(uid); if (!u) throw new HttpError('no such account', 404);
-  const t = now(), keep = db.prepare('INSERT INTO arcade_plays (user_id, game, stake, payout, rand, params, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  let state = null, settled = null, balance = u.points;
-  if (g.rounds) { const row = db.prepare('SELECT state FROM arcade_open WHERE user_id = ? AND game = ?').get(uid, key); try { state = row ? JSON.parse(row.state) : null; } catch { state = null; } }
+  let settled = null;
   const dec = ARC.decode(key, rawParams);
   if (g.rounds && state && state.active && dec && dec[0] === 0n) {
     const o = ARC.settleOpen(key, state);
-    settled = { game: g.name, paid: Number(o.paidSP) };
-    keep.run(uid, key, 0, settled.paid, o.rand, 'settled-open', JSON.stringify(o.events), t);
+    settled = { game: g.name, paid: Number(o.paidSP), rand: o.rand, events: o.events };
     balance += settled.paid; state = o.state;
   }
+  return { g, settled, balance, state };
+}
+function arcadePlayIn(uid, key, stake, rawParams) {
+  const u = db.prepare('SELECT points FROM users WHERE id = ?').get(uid); if (!u) throw new HttpError('no such account', 404);
+  const t = now(), keep = db.prepare('INSERT INTO arcade_plays (user_id, game, stake, payout, rand, params, events, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  let state = null;
+  if (ARC.GAMES.some((x) => x.key === key && x.rounds)) { const row = db.prepare('SELECT state FROM arcade_open WHERE user_id = ? AND game = ?').get(uid, key); try { state = row ? JSON.parse(row.state) : null; } catch { state = null; } }
+  const run = arcadeRun(key, stake, rawParams, u.points, state), { g, settled } = run, balance = run.balance;
+  if (settled) keep.run(uid, key, 0, settled.paid, settled.rand, 'settled-open', JSON.stringify(settled.events), t);
   if (stake > balance) throw new HttpError(balance > 0 ? 'That play is more Send Power than you have (' + balance.toLocaleString('en-US') + ')' : 'You have no Send Power to play with yet — earn some around the site first', 400);
-  const r = ARC.play(key, stake, rawParams, state);
+  const r = ARC.play(key, stake, rawParams, run.state);
   if (!r.ok) throw new HttpError(r.error, 400);
   const paid = Number(r.paidSP), delta = paid - stake + (settled ? settled.paid : 0);
-  if (!Number.isSafeInteger(paid)) throw new HttpError('that payout is too large to keep', 400);
+  if (!Number.isSafeInteger(paid)) throw new HttpError('that is too much Send Power to keep', 400);
   if (delta) {
     db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(delta, uid);
     db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'arcade', ?, ?, 1, NULL, ?, 0)").run(uid, delta, delta, t);
@@ -9957,13 +9981,88 @@ function arcadePlayIn(uid, key, stake, rawParams) {
   keep.run(uid, key, stake, paid, r.rand, JSON.stringify(rawParams == null ? '' : rawParams).slice(0, 2000), JSON.stringify(r.events), t);
   if (g.rounds && r.state) db.prepare('INSERT INTO arcade_open (user_id, game, state, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, game) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at').run(uid, key, JSON.stringify(r.state), t);
   // the result as the game screens read it: amounts in the games' 18-decimal unit, the events by name
-  return { stake: (BigInt(stake) * ARC.ONE).toString(), payout: r.payout.toString(), rand: r.rand, details: r.events, balance: balance + paid - stake, settled };
+  return { stake: (BigInt(stake) * ARC.ONE).toString(), payout: r.payout.toString(), rand: r.rand, details: r.events, balance: balance + paid - stake, settled: settled && { game: settled.game, paid: settled.paid } };
 }
 // all of it or none of it: a refusal (more than you have, a play the game does not take) changes nothing, a settled open round included
 function arcadePlayTx(uid, key, stake, rawParams) {
   db.exec('BEGIN IMMEDIATE');
   try { const out = arcadePlayIn(uid, key, stake, rawParams); db.exec('COMMIT'); return out; }
   catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+}
+
+/* ===== Free play (owner, 2026-11-30: "in the arcade allow users to play for free with a free stack of send power that can translate
+   to real send power if they sign up and verify their Send holdings") =====
+   A visitor who is not signed in plays with a free stack: ARCADE_FREE_STACK free Send Power, kept here against their browser (the
+   hash of its jsi_guest cookie, as a guest Rocket Run flight was), and topped back up to that once a UTC day when it has run low.
+   It is no one's Send Power: it moves no account, no level and no board. New stacks are capped per network a day (the guest
+   flights' caps), so clearing cookies is not a new stack every time. Once the visitor has an account whose $SEND holdings are
+   verified (holder_verified_at), "Make it real" adds the stack — at most ARCADE_FREE_REAL_CAP — to that account's Send Power, once
+   per account ever and once per stack (kind 'arcade_free', never a Biggest Sender figure). A stack made real can still be played
+   signed out, but never made real again. */
+const ARCADE_FREE_STACK = 1000;
+const ARCADE_FREE_REAL_CAP = 10000;
+const ARCADE_FREE_IP_DAY = 5, ARCADE_FREE_NET_DAY = 20;
+function arcadeFreeOf(gk) {
+  const r = gk ? db.prepare('SELECT * FROM arcade_free WHERE guest = ?').get(gk) : null;
+  if (r && r.points < ARCADE_FREE_STACK && r.refilled !== ymd()) {   // a new day: a stack that ran low is topped back up
+    db.prepare('UPDATE arcade_free SET points = ?, refilled = ?, updated_at = ? WHERE guest = ?').run(ARCADE_FREE_STACK, ymd(), now(), gk);
+    r.points = ARCADE_FREE_STACK; r.refilled = ymd();
+  }
+  return r || null;
+}
+function arcadeFreeView(r, me) {
+  const claimedHere = !!(r && r.claimed_by);
+  const usedOnce = !!(me && db.prepare('SELECT 1 FROM arcade_free WHERE claimed_by = ?').get(me.id));
+  return { points: r ? r.points : ARCADE_FREE_STACK, stack: ARCADE_FREE_STACK, cap: ARCADE_FREE_REAL_CAP, started: !!r,
+    claimable: !!(me && r && !claimedHere && !usedOnce && r.points > 0), madeReal: claimedHere, accountUsed: usedOnce,
+    verified: me ? !needsHolderProof(me) : null };
+}
+function arcadeFreePlayIn(req, key, stake, rawParams) {
+  let gk = guestKeyOf(req), setCookie = null, r = arcadeFreeOf(gk);
+  const t = now();
+  if (!r) {   // a first free play from this browser: a new stack, if this network has not made too many today
+    const nets = guestNets(req), day = ymd();
+    if ((nets.ip && db.prepare('SELECT COUNT(*) n FROM arcade_free WHERE ip = ? AND day = ?').get(nets.ip, day).n >= ARCADE_FREE_IP_DAY)
+      || (nets.net && db.prepare('SELECT COUNT(*) n FROM arcade_free WHERE net = ? AND day = ?').get(nets.net, day).n >= ARCADE_FREE_NET_DAY))
+      throw new HttpError('The free Send Power for this network is used up today. Sign in to play with your own, or come back tomorrow.', 429);
+    if (!gk) { const tok = rand(); gk = hashToken(tok); setCookie = guestCookie(tok); }
+    db.prepare('INSERT INTO arcade_free (guest, points, open, ip, net, day, refilled, plays, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, 0, ?, ?)').run(gk, ARCADE_FREE_STACK, nets.ip, nets.net, day, day, t, t);
+    r = arcadeFreeOf(gk);
+  }
+  let open = {}; try { open = r.open ? JSON.parse(r.open) : {}; } catch { open = {}; }
+  const run = arcadeRun(key, stake, rawParams, r.points, open[key] || null), { g, settled } = run, balance = run.balance;
+  if (stake > balance) throw new HttpError(balance > 0 ? 'That play is more free Send Power than you have (' + balance.toLocaleString('en-US') + ')' : 'Your free Send Power has run out for today. It comes back tomorrow, or sign in to play with your own.', 400);
+  const res = ARC.play(key, stake, rawParams, run.state);
+  if (!res.ok) throw new HttpError(res.error, 400);
+  const paid = Number(res.paidSP);
+  if (!Number.isSafeInteger(paid) || balance + paid - stake > 1e12) throw new HttpError('that is too much Send Power to keep', 400);
+  if (g.rounds) { if (res.state && res.state.active) open[key] = res.state; else delete open[key]; }
+  db.prepare('UPDATE arcade_free SET points = ?, open = ?, plays = plays + 1, updated_at = ? WHERE guest = ?').run(balance + paid - stake, Object.keys(open).length ? JSON.stringify(open) : null, t, gk);
+  return { out: { stake: (BigInt(stake) * ARC.ONE).toString(), payout: res.payout.toString(), rand: res.rand, details: res.events, balance: balance + paid - stake, free: true, settled: settled && { game: settled.game, paid: settled.paid } }, setCookie };
+}
+function arcadeFreePlayTx(req, key, stake, rawParams) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const out = arcadeFreePlayIn(req, key, stake, rawParams); db.exec('COMMIT'); return out; }
+  catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+}
+// "Make it real": this browser's free stack into the signed-in account's Send Power, once, when its $SEND holdings are verified
+function arcadeFreeClaimTx(req, me) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const gk = guestKeyOf(req), r = arcadeFreeOf(gk);
+    if (!r || r.claimed_by || !(r.points > 0)) throw new HttpError(r && r.claimed_by ? 'This free Send Power has already been made real.' : 'There is no free Send Power on this browser to make real. Play signed out first.', 400);
+    if (db.prepare('SELECT 1 FROM arcade_free WHERE claimed_by = ?').get(me.id)) throw new HttpError('This account has already made a free stack real: it happens once per account.', 409);
+    if (restrictionOf(me)) throw new HttpError('Your account is read-only for now, so free Send Power cannot be made real yet.', 403);
+    if (needsHolderProof(me)) { const e = new HttpError('Verify your $SEND holdings first: link the wallet that holds them on your profile. Your free Send Power waits on this browser.', 403); e.code = 'need_verify'; throw e; }
+    let points = r.points, open = {}; try { open = r.open ? JSON.parse(r.open) : {}; } catch { open = {}; }
+    for (const [game, st] of Object.entries(open)) { const o = ARC.settleOpen(game, st); if (o) points += Number(o.paidSP); }   // a round left open counts as it stands
+    const amount = Math.max(0, Math.min(points, ARCADE_FREE_REAL_CAP)), t = now();
+    db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(amount, me.id);
+    db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'arcade_free', ?, ?, 1, NULL, ?, 0)").run(me.id, amount, amount, t);
+    db.prepare('UPDATE arcade_free SET points = 0, open = NULL, claimed_by = ?, claimed_at = ?, claimed_points = ?, updated_at = ? WHERE guest = ?').run(me.id, t, amount, t, gk);
+    db.exec('COMMIT');
+    return { ok: true, amount, kept: points, cap: ARCADE_FREE_REAL_CAP, points: (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points };
+  } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
 }
 let _skInst = null;
 const swapkit = () => _skInst || (_skInst = SWAPKIT.createSwapKit({
@@ -12667,7 +12766,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; a banner to Sendy.GG at the top
+/arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); a banner to Sendy.GG at the top
 /sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
@@ -16812,6 +16911,8 @@ function sweepIpIndexes(t) {
     db.prepare('UPDATE proposals SET author_ip = NULL WHERE author_ip IS NOT NULL').run();
     db.prepare('UPDATE arcade_guest_rounds SET ip = NULL, net = NULL WHERE (ip IS NOT NULL OR net IS NOT NULL) AND started_at < ?').run(t - 2 * DAY_MS);   // the per-network caps only ever read today
     db.prepare('DELETE FROM arcade_guest_rounds WHERE user_id IS NULL AND started_at < ?').run(t - GUEST_KEEP_MS);
+    db.prepare('UPDATE arcade_free SET ip = NULL, net = NULL WHERE (ip IS NOT NULL OR net IS NOT NULL) AND created_at < ?').run(t - 2 * DAY_MS);   // the free stacks' per-network cap reads only today
+    db.prepare('DELETE FROM arcade_free WHERE claimed_by IS NULL AND updated_at < ?').run(t - GUEST_KEEP_MS);   // a free stack nobody has played for 30 days
   } catch (e) { console.error('ip index sweep', e && e.message); }
 }
 const sweeper = setInterval(() => {
@@ -20035,17 +20136,27 @@ const server = http.createServer(async (req, res) => {
         const open = {};
         if (me) for (const r of db.prepare('SELECT game, state FROM arcade_open WHERE user_id = ?').all(me.id)) { try { const s = JSON.parse(r.state); if (s && s.active) open[r.game] = true; } catch {} }
         const pts = me ? (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points || 0 : null;
+        // free play: a signed-out visitor's free stack (or the one this browser could start); a member's, if it can be made real
+        const fr = arcadeFreeOf(guestKeyOf(req));
         return send(res, 200, { unit: 'Send Power', rakeBps: Number(ARC.RAKE_BPS), games: ARC.GAMES.map((g) => ({ id: g.id, key: g.key, name: g.name, maxMultX100: g.maxMultX100, minBet: ARC.ONE.toString(), maxBet: '0' })),
-          me: me ? { username: me.username, points: pts } : null, open }, { 'Cache-Control': 'no-store' });
+          me: me ? { username: me.username, points: pts } : null, open, free: me && !fr ? null : arcadeFreeView(fr, me) }, { 'Cache-Control': 'no-store' });
       }
       if (p === '/api/arcade/play' && req.method === 'POST') {
-        if (!me) return bad(res, 'Sign in to play — the Arcade plays with your Send Power', 401);
-        if (!rateLimit('arcade:' + me.id, 600, 6e4)) return bad(res, 'slow down — that is a lot of plays in a minute', 429);
+        // signed in: your own Send Power; signed out: this browser's free stack (free play), once the 18+ question is answered
+        if (!me && !ageOk(req)) return bad(res, 'confirm you are ' + AGE_MIN + ' or older first', 403);
+        if (!rateLimit('arcade:' + (me ? me.id : 'g' + (guestKeyOf(req) || clientIp(req))), 600, 6e4)) return bad(res, 'slow down — that is a lot of plays in a minute', 429);
         const b = await readBody(req);
         const stake = String(b.stake == null ? '0' : b.stake);
         if (!/^\d{1,12}$/.test(stake)) return bad(res, 'a play is a whole number of Send Power');
         if (typeof b.params !== 'string' || b.params.length > 4000) return bad(res, 'that play is not one this game takes');
+        if (!me) { const f = arcadeFreePlayTx(req, String(b.game || ''), Number(stake), b.params); return send(res, 200, f.out, Object.assign({ 'Cache-Control': 'no-store' }, f.setCookie ? { 'Set-Cookie': f.setCookie } : {})); }
         return send(res, 200, arcadePlayTx(me.id, String(b.game || ''), Number(stake), b.params), { 'Cache-Control': 'no-store' });
+      }
+      if (p === '/api/arcade/free/claim' && req.method === 'POST') {
+        if (!me) return bad(res, 'Sign up or sign in first: free Send Power becomes real on your own account', 401);
+        if (!rateLimit('arcfree:' + me.id, 10, 6e4)) return bad(res, 'slow down', 429);
+        try { return send(res, 200, arcadeFreeClaimTx(req, me), { 'Cache-Control': 'no-store' }); }
+        catch (e) { if (e instanceof HttpError) return send(res, e.status, { error: e.message, needVerify: e.code === 'need_verify' }); throw e; }
       }
       if (p === '/api/arcade/history' && req.method === 'GET') {
         if (!me) return bad(res, 'sign in first', 401);
@@ -22481,6 +22592,7 @@ const BACKUP_SCRUB = [
   'UPDATE community_members SET join_ip = NULL', 'UPDATE squads SET creator_ip = NULL', 'UPDATE squad_members SET join_ip = NULL',
   'UPDATE alerts SET ip = NULL', 'UPDATE proposals SET author_ip = NULL', 'UPDATE proposal_votes SET vote_ip = NULL',
   'DELETE FROM arcade_guest_rounds WHERE user_id IS NULL', 'UPDATE arcade_guest_rounds SET ip = NULL, net = NULL',
+  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL',
   'DELETE FROM email_misses', 'DELETE FROM visit_keys', 'DELETE FROM visit_seen', 'DELETE FROM dh_moves',
   'DELETE FROM sessions', 'DELETE FROM wallet_challenges', 'DELETE FROM nonces', 'DELETE FROM burn_proofs',
   'DELETE FROM oauth_codes', 'DELETE FROM oauth_tokens',

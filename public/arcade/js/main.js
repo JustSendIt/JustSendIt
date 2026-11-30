@@ -5,6 +5,8 @@
 // one transaction. The games count in an 18-decimal unit, as on SendArcade: 1 Send Power = 10^18 here, and a stake is always
 // whole Send Power.
 // This page is a frame of /arcade: signing in happens on that page (it opens its sign-in dialog and reloads this frame).
+// Free play (owner, 2026-11-30): signed out, the plays use this browser's free stack of Send Power (server.js arcadeFreePlayIn);
+// once the visitor has an account with verified $SEND holdings, "Make it real" adds it (up to a cap) to their Send Power, once.
 import { GAMES } from "./games/index.js";
 import * as sfx from "./sfx.js";
 
@@ -12,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 // in the Arcade page's frame (always, on the site) the page above already says what this is: the frame opens on the games
 if (window.parent !== window) document.documentElement.classList.add("framed");
 const ONE = 10n ** 18n;
-const S = { cfg: null, balance: 0n, player: null, poolCap: 10n ** 60n, shell: null };
+const S = { cfg: null, balance: 0n, player: null, free: null, poolCap: 10n ** 60n, shell: null };
 
 /* ---- amounts: Send Power ⇄ the games' unit ---- */
 const sp = (wei) => BigInt(wei) / ONE;
@@ -43,7 +45,7 @@ const api = {
   coder: { encode: (types, vals) => JSON.stringify({ t: types, v: vals.map(function norm(v) { return Array.isArray(v) ? v.map(norm) : typeof v === "boolean" ? v : String(typeof v === "number" ? Math.trunc(v) : v); }) }) },
   record(r) { feedAdd(r); },
   async bet(gameKey, stakeText, params) {
-    if (!S.player) { askSignIn(); throw new Error("Sign in to play: the Arcade plays with your Send Power"); }
+    if (!S.player && !S.free) { askSignIn(); throw new Error("Sign in to play: the Arcade plays with your Send Power"); }
     let stake;
     try { stake = sp(chipsToWei(stakeText)); } catch (e) { throw new Error(e.message); }
     let res, j;
@@ -54,6 +56,7 @@ const api = {
     if (res.status === 401) { S.player = null; paintMe(); askSignIn(); }
     if (!res.ok || j.error) throw new Error(j && j.error ? j.error : "That play did not go through: nothing was taken.");
     setBalance(BigInt(j.balance) * ONE);
+    if (j.free && S.free) { S.free.points = j.balance; S.free.started = true; paintFree(); }
     if (j.settled) toast(`Your open ${j.settled.game} round was settled first: ${j.settled.paid.toLocaleString("en-US")} Send Power back`, 4200);
     j.game = gameKey;
     return j;
@@ -72,10 +75,50 @@ function setBalance(wei) {
   try { window.parent.postMessage({ type: "arcade:points", points: Number(sp(S.balance)) }, location.origin); } catch {}
 }
 function askSignIn() { try { window.parent.postMessage({ type: "arcade:signin" }, location.origin); } catch {} }
+function askSignUp() { try { window.parent.postMessage({ type: "arcade:signup" }, location.origin); } catch {} }
 function paintMe() {
-  $("bal").hidden = !S.player;
+  const free = !S.player && !!S.free;
+  $("bal").hidden = !S.player && !free;
+  $("bal").classList.toggle("is-free", free);
+  $("balLabel").textContent = free ? "Free Send Power" : "Your Send Power";
   $("signinBtn").hidden = !!S.player;
-  $("feedNote").textContent = S.player ? "" : "Sign in to play: your plays will show here.";
+  $("feedNote").textContent = S.player ? "" : "Free play: your plays show here while this page is open.";
+  paintFree();
+}
+/* The strip under the header: signed out, what the free stack is and how it becomes real; signed in with this browser's stack still
+   free, the button that makes it real (or what is missing first) */
+function paintFree() {
+  const el = $("freeStrip"), f = S.free;
+  const n = (x) => Number(x || 0).toLocaleString("en-US");
+  if (!f || (S.player && !f.claimable && !f.madeReal)) { el.hidden = true; el.textContent = ""; return; }
+  el.hidden = false;
+  if (!S.player) {
+    el.innerHTML = '<span class="fs-ico" aria-hidden="true">🎁</span><span class="fs-t"></span><button class="btn go sm" type="button" id="fsGo">Sign up</button>';
+    el.querySelector(".fs-t").innerHTML = "You’re playing with <b>" + n(f.points) + " free Send Power</b>" + (f.madeReal ? ". This browser’s free stack was already made real once: it’s just for fun now." : ". Sign up and verify your $SEND holdings, and up to <b>" + n(f.cap) + "</b> of it becomes real Send Power.");
+    el.querySelector("#fsGo").onclick = askSignUp;
+    return;
+  }
+  if (f.madeReal) { el.hidden = true; return; }
+  el.innerHTML = '<span class="fs-ico" aria-hidden="true">🎁</span><span class="fs-t"></span><button class="btn go sm" type="button" id="fsGo">Make it real</button>';
+  el.querySelector(".fs-t").innerHTML = "<b>" + n(f.points) + " free Send Power</b> from playing signed out on this browser. " + (f.verified ? "Make up to <b>" + n(f.cap) + "</b> of it real Send Power, once." : "Verify your $SEND holdings on your profile, then make up to <b>" + n(f.cap) + "</b> of it real.");
+  el.querySelector("#fsGo").onclick = makeReal;
+}
+async function makeReal() {
+  const b = $("fsGo"); if (b) b.disabled = true;
+  let res, j;
+  try { res = await fetch("/api/arcade/free/claim", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }); j = await res.json(); }
+  catch { toast("Could not reach the site. Try again."); if (b) b.disabled = false; return; }
+  if (res.ok && j.ok) {
+    S.free = Object.assign({}, S.free, { claimable: false, madeReal: true, points: 0 });
+    setBalance(BigInt(j.points || 0) * ONE);
+    toast(Number(j.amount).toLocaleString("en-US") + " free Send Power is now real Send Power 🎉", 4200);
+    sfx.play("open"); paintFree();
+    return;
+  }
+  if (j && j.needVerify) {
+    $("freeStrip").querySelector(".fs-t").innerHTML = "Verify your $SEND holdings first: link the wallet that holds them on <a href=\"/profile\" target=\"_top\">your profile</a>. Your free Send Power waits on this browser.";
+  } else toast((j && j.error) || "That did not go through. Try again.", 4200);
+  if (b) b.disabled = false;
 }
 const nameOf = (key) => (S.cfg.games.find((g) => g.key === key) || {}).name || key;
 function feedRow(game, stake, payout) {
@@ -144,13 +187,14 @@ function route() {
 
 function paintMute() { const m = sfx.isMuted(); $("muteBtn").textContent = m ? "🔇" : "🔊"; $("muteBtn").setAttribute("aria-pressed", String(m)); }
 $("muteBtn").onclick = () => { sfx.setMuted(!sfx.isMuted()); paintMute(); };
-$("signinBtn").onclick = askSignIn;
+$("signinBtn").onclick = () => (S.free ? askSignUp() : askSignIn());
 
 async function boot() {
   try { S.cfg = await (await fetch("/api/arcade/config", { credentials: "same-origin" })).json(); }
   catch { $("lobby").innerHTML = '<p class="muted">The Arcade could not load just now. Reload the page to try again.</p>'; return; }
   S.player = S.cfg.me ? S.cfg.me.username : null;
-  setBalance(BigInt(S.cfg.me ? S.cfg.me.points : 0) * ONE);
+  S.free = S.cfg.free || null;
+  setBalance(BigInt(S.cfg.me ? S.cfg.me.points : S.free ? S.free.points : 0) * ONE);
   paintMe(); paintMute(); renderLobby(); loadHistory();
   addEventListener("hashchange", route);
   route();

@@ -291,7 +291,7 @@ try {
   check('  ...and unlinking or disconnecting a wallet pauses every gated membership at once', (SRC.match(/pauseSquadGatesFor\(me\.id\)/g) || []).length === 2);
 
   /* ═══ 8. the shape of it, in the source and the pages ═══ */
-  check('squad credit rows are excluded from the weekly Biggest Sender race and its backfill', /NOT IN \('commxp','convxp','commact','decay','squadxp'\)/.test(SRC) && /NOT IN \('commxp','convxp','commact','squadxp','arcade'\)/.test(SRC));   // (the Arcade's plays are kept out too, 2026-11-29)
+  check('squad credit rows are excluded from the weekly Biggest Sender race and its backfill', /NOT IN \('commxp','convxp','commact','decay','squadxp'\)/.test(SRC) && /NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free'\)/.test(SRC));   // (the Arcade's plays are kept out too, 2026-11-29)
   check('a squad post is private by construction and every single-post read carries squad_id', /INSERT INTO posts \(user_id, text, image, score, created_at, squad_id, tokens, private\) VALUES \(\?,\?,\?,\?,\?,\?,\?,1\)/.test(SRC) && (SRC.match(/SELECT id, user_id, community_id, private, squad_id FROM posts WHERE id = \?/g) || []).length === 5);   // the four verbs + the report route
   check('the refresh sweep pays a squad call’s rungs, hold and Send-It hold to the squad', /awardSquadXp\(r\.squad_id, uid, Math\.min\(amt, cap == null \? amt : cap\), ref\)/.test(SRC) && /pay\(r\.user_id, 'call_x', rung/.test(SRC) && /pay\(hop\.user_id, 'hop_hold'/.test(SRC));
   check('deleting an account deletes the squads it owns (posts, calls and pictures included) and ends its memberships', /DELETE FROM squads WHERE id = \?'\)\.run\(sqr\.id\)/.test(SRC) && /'community_members', 'squad_members', 'squad_pin_state'/.test(SRC));

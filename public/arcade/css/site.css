@@ -14,3 +14,14 @@ body.playing { height: 100vh; height: 100dvh; }
 .card { padding-top: 78px; min-height: 0; justify-content: flex-start; }
 .card h3 { overflow-wrap: anywhere; line-height: 1.1; }
 .lobby { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+/* free play: the strip under the header (what the free stack is, how it becomes real) and the balance it shows */
+.free-strip { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 16px; padding: 10px 16px; border-radius: var(--r-3);
+  border: 1px solid rgba(255,179,64,.35); background: linear-gradient(90deg, rgba(255,179,64,.14), rgba(198,240,0,.06)); font-size: .92rem; color: var(--text); flex: 0 0 auto; }
+body.playing main { flex-direction: column; }
+body.playing .free-strip { margin-bottom: 10px; }
+.free-strip[hidden] { display: none; }
+.free-strip .fs-ico { font-size: 1.3rem; }
+.free-strip .fs-t { flex: 1 1 22rem; min-width: 0; }
+.free-strip b { color: var(--gold); }
+.free-strip a { color: var(--green-bright); }
+.bal.is-free .bal-amt { color: var(--green-bright); }

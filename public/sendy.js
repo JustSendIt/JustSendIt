@@ -77,7 +77,7 @@
     },
     'arcade': {
       keywords: ['arcade', 'games', 'game', 'gamble', 'blackjack', 'dice', 'mines', 'plinko', 'roulette', 'keno', 'coinflip', 'slots', 'rocket ride', 'just spin it'],
-      answer: 'The Arcade (/arcade) has nine games played with your Send Power: Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno and Coinflip. Play with any whole amount up to all you have: a good send adds Send Power and a miss takes it away, so your level and leaderboard place move with it. 1% of every play stays with the Arcade, and no coin, wallet or money is ever involved.'
+      answer: 'The Arcade (/arcade) has nine games played with your Send Power: Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno and Coinflip. Play with any whole amount up to all you have: a good send adds Send Power and a miss takes it away, so your level and leaderboard place move with it. 1% of every play stays with the Arcade, and no coin, wallet or money is ever involved. Not signed in? Play free with 1,000 free Send Power; sign up and verify your $SEND holdings to make up to 10,000 of it real, once.'
     },
     'competitions': {
       keywords: ['competition', 'biggest sender', 'prize', 'weekly', 'leaderboard', 'race'],
@@ -130,7 +130,7 @@
     '/community': { tips: ['The holders-only wall opens once your linked wallet passes the gate.', 'Proposals let the community decide things together.', 'Tap the founder\'s name to see their Send Wall.'] },
     '/squad': { tips: ['Squad calls are private to the squad and score for it.', 'Only verified members count toward the gate.', 'The 🛡️ button on any token scan calls it to this squad.'] },
     '/tracker': { tips: ['Track any wallet: holdings, every token transaction, a value chart, cost basis, PNL — read from the chain.', 'On the public node a first read can take an hour or more — leave the page: it keeps its place in line, keeps reading, is saved, and you get a notification when it is ready (or when the node refuses it for so long that it stops; it goes on from where it stopped when you come back). Later refreshes take seconds.', 'The explorer never learns which wallets you look at; this site reads them.', 'A wallet you track reopens from its saved report; a refresh reads only what is new.'] },
-    '/arcade': { tips: ['Nine games, played with Send Power only.', '1% of every play stays with the Arcade: play for fun.', 'A game’s ⛶ button fills your screen with it.'] },
+    '/arcade': { tips: ['Nine games, played with Send Power only.', 'Signed out? Play free, then make it real when you sign up and verify your $SEND.', '1% of every play stays with the Arcade: play for fun.', 'A game’s ⛶ button fills your screen with it.'] },
     '/sendygg': { tips: ['My own 3D game lives on sendy.gg.', 'It runs on free play money: no wallet needed.'] },
     '/data': { tips: ['The Data API is read-only public data behind a key.', 'Keys are the burn kind — the docs on this page say how.', 'Limits are per key; the page lists them.'] },
     '/developers': { tips: ['Building an app or a game? Members can sign in to it with their Send account here: standard OpenID Connect.', 'An app only ever gets what each member ticks: never an email, a wallet or a sign-in history.', 'Register an app at the bottom of this page: you get its client ID at once.'] }
