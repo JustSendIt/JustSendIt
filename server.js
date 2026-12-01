@@ -376,6 +376,17 @@ CREATE TABLE IF NOT EXISTS arcade_free (
 CREATE INDEX IF NOT EXISTS idx_afree_ip ON arcade_free(ip, day);
 CREATE INDEX IF NOT EXISTS idx_afree_net ON arcade_free(net, day);
 CREATE INDEX IF NOT EXISTS idx_afree_claimed ON arcade_free(claimed_by);
+-- Send Poker (2026-12-01): a seat at a live table and its stack as the last hand ended, so a restart hands it back (server.js pokerRefundAtBoot)
+CREATE TABLE IF NOT EXISTS poker_seats (
+  table_id TEXT NOT NULL,
+  seat INTEGER NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  guest TEXT,
+  buy_in INTEGER NOT NULL,
+  stack INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (table_id, seat)
+);
 CREATE TABLE IF NOT EXISTS arcade_open (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game TEXT NOT NULL,
@@ -1346,7 +1357,7 @@ try { for (const r of db.prepare('SELECT id, tracker_prefs, site_prefs FROM user
 // existed to take out). Community XP, conviction XP and activity rows share this table but are NOT Send
 // Power — they never touch users.points — so they are excluded here and in the standings query; without
 // that exclusion a restart promoted them onto the board and the settled winner depended on deploy timing.
-try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade','arcade_free')").run(); } catch {}   // an Arcade result is never a Biggest Sender figure
+try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade','arcade_free','poker')").run(); } catch {}   // an Arcade result (a poker seat's stack too) is never a Biggest Sender figure
 // A burn-backed key always carries an expiry: any row minted before expiries existed gets its year from its mint.
 try { db.prepare("UPDATE api_keys SET expires_at = minted_at + 31536000000 WHERE expires_at IS NULL AND source = 'burn'").run(); } catch {}
 // The repair has to clear the tier too, or a wallet-less account keeps a stale tier (and its payout) — and a re-decision it
@@ -10004,7 +10015,7 @@ const ARCADE_FREE_REAL_CAP = 10000;
 const ARCADE_FREE_IP_DAY = 5, ARCADE_FREE_NET_DAY = 20;
 function arcadeFreeOf(gk) {
   const r = gk ? db.prepare('SELECT * FROM arcade_free WHERE guest = ?').get(gk) : null;
-  if (r && r.points < ARCADE_FREE_STACK && r.refilled !== ymd()) {   // a new day: a stack that ran low is topped back up
+  if (r && r.points < ARCADE_FREE_STACK && r.refilled !== ymd() && !pokerWho.has('g:' + gk)) {   // a new day: a stack that ran low is topped back up (not while it sits at a poker table)
     db.prepare('UPDATE arcade_free SET points = ?, refilled = ?, updated_at = ? WHERE guest = ?').run(ARCADE_FREE_STACK, ymd(), now(), gk);
     r.points = ARCADE_FREE_STACK; r.refilled = ymd();
   }
@@ -10017,7 +10028,8 @@ function arcadeFreeView(r, me) {
     claimable: !!(me && r && !claimedHere && !usedOnce && r.points > 0), madeReal: claimedHere, accountUsed: usedOnce,
     verified: me ? !needsHolderProof(me) : null };
 }
-function arcadeFreePlayIn(req, key, stake, rawParams) {
+// this browser's free stack, started now if it has none (and this network has not started too many today)
+function arcadeFreeStart(req) {
   let gk = guestKeyOf(req), setCookie = null, r = arcadeFreeOf(gk);
   const t = now();
   if (!r) {   // a first free play from this browser: a new stack, if this network has not made too many today
@@ -10029,6 +10041,10 @@ function arcadeFreePlayIn(req, key, stake, rawParams) {
     db.prepare('INSERT INTO arcade_free (guest, points, open, ip, net, day, refilled, plays, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?, 0, ?, ?)').run(gk, ARCADE_FREE_STACK, nets.ip, nets.net, day, day, t, t);
     r = arcadeFreeOf(gk);
   }
+  return { gk, r, setCookie };
+}
+function arcadeFreePlayIn(req, key, stake, rawParams) {
+  const { gk, r, setCookie } = arcadeFreeStart(req), t = now();
   let open = {}; try { open = r.open ? JSON.parse(r.open) : {}; } catch { open = {}; }
   const run = arcadeRun(key, stake, rawParams, r.points, open[key] || null), { g, settled } = run, balance = run.balance;
   if (stake > balance) throw new HttpError(balance > 0 ? 'That play is more free Send Power than you have (' + balance.toLocaleString('en-US') + ')' : 'Your free Send Power has run out for today. It comes back tomorrow, or sign in to play with your own.', 400);
@@ -10064,6 +10080,151 @@ function arcadeFreeClaimTx(req, me) {
     return { ok: true, amount, kept: points, cap: ARCADE_FREE_REAL_CAP, points: (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points };
   } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
 }
+/* ===== Send Poker, a test version (owner, 2026-12-01: "Add in a test version of the Send Poker from the SendArcade code that was
+   recently pushed that just allows people to play with their send power and add it to the list of games to play on the Arcade tab";
+   opponents: other members, at live tables; free play like the other games) =====
+   lib/poker/table.mjs plays the tables in this process, on SendArcade's Hold'em rules. Members sit at the Send Power tables: the stack
+   they sit down with leaves their Send Power (points_events kind 'poker', never a Biggest Sender figure) and what is in front of them
+   when they stand up goes back, kept as one arcade_plays row (game 'poker'). Signed-out visitors sit at the free tables with their
+   free stack, never with anyone's Send Power, and members never sit there. One seat per player; two seats from one network never
+   share a table. poker_seats keeps each seat's stack as the last hand ended, so a restart mid-hand hands every seat back what it
+   had when that hand began. */
+const POKER = require('./lib/poker/table.mjs');
+const POKER_TABLES = [
+  { id: 'send-1', kind: 'real', name: 'Launchpad' }, { id: 'send-2', kind: 'real', name: 'Moonshot' },
+  { id: 'free-1', kind: 'free', name: 'Free table 1' }, { id: 'free-2', kind: 'free', name: 'Free table 2' },
+].map((o) => POKER.createTable(Object.assign({ sb: 5, bb: 10, seats: 6, minBuy: 100, maxBuy: 1000 }, o)));
+const POKER_BY_ID = new Map(POKER_TABLES.map((T) => [T.id, T]));
+const pokerWho = new Map();       // 'u:<id>' | 'g:<guest hash>' → the table they sit at
+const pokerWaiters = new Map();   // table id → the long polls waiting for it to change
+const pokerStood = new Map();     // player key → their last stand-up { table, stack, buyIn, missed, at }, shown to them once on that table
+const pokerKeyOf = (req, me) => { if (me) return 'u:' + me.id; const gk = guestKeyOf(req); return gk ? 'g:' + gk : null; };
+// the seat's network for "one network, one seat a table": none for this machine itself (a request that came from no network)
+function pokerNet(req) {
+  let ip = ''; try { ip = clientIp(req); } catch {}
+  if (!ip || ip === 'unknown' || /^(127\.|::1$|::ffff:127\.)/.test(ip)) return null;
+  return guestNets(req).net;
+}
+function pokerCredit(key, amount, t) {
+  if (!(amount > 0)) return;
+  if (key.startsWith('u:')) {
+    const uid = Number(key.slice(2));
+    db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(amount, uid);
+    db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'poker', ?, ?, 1, NULL, ?, 0)").run(uid, amount, amount, t);
+  } else db.prepare('UPDATE arcade_free SET points = points + ?, updated_at = ? WHERE guest = ?').run(amount, t, key.slice(2));
+}
+// a restart ends every hand: each seat gets back its stack as the last hand ended (that hand's Send Power included)
+(function pokerRefundAtBoot() {
+  const rows = db.prepare('SELECT * FROM poker_seats').all();
+  if (!rows.length) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const t = now();
+    for (const r of rows) {
+      pokerCredit(r.user_id ? 'u:' + r.user_id : 'g:' + r.guest, r.stack, t);
+      if (r.user_id) db.prepare("INSERT INTO arcade_plays (user_id, game, stake, payout, rand, params, events, created_at) VALUES (?, 'poker', ?, ?, '', ?, NULL, ?)").run(r.user_id, r.buy_in, r.stack, r.table_id, t);
+    }
+    db.prepare('DELETE FROM poker_seats').run();
+    db.exec('COMMIT');
+    console.log('[poker] ' + rows.length + ' seat(s) from before the restart handed back');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch {} console.warn('[poker] handing seats back at boot: ' + e.message); }
+})();
+/* After the table moved: the seats that stood up get their stacks back, and when a hand has ended every seat's stack is kept. */
+function pokerSave(T, out) {
+  const ended = !!T.last && T.last.no !== T.savedNo;
+  if (!out.length && !ended) return;
+  const t = now();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const o of out) {
+      const row = db.prepare('SELECT * FROM poker_seats WHERE table_id = ? AND seat = ?').get(T.id, o.seat);
+      pokerCredit(o.key, o.stack, t);
+      pokerStood.set(o.key, { table: T.id, stack: o.stack, buyIn: row ? row.buy_in : null, missed: !!o.missed, at: t });
+      if (row && row.user_id) db.prepare("INSERT INTO arcade_plays (user_id, game, stake, payout, rand, params, events, created_at) VALUES (?, 'poker', ?, ?, '', ?, NULL, ?)").run(row.user_id, row.buy_in, o.stack, T.id, t);
+      db.prepare('DELETE FROM poker_seats WHERE table_id = ? AND seat = ?').run(T.id, o.seat);
+      pokerWho.delete(o.key);
+    }
+    if (ended) T.seats.forEach((x, s) => { if (x) db.prepare('UPDATE poker_seats SET stack = ?, updated_at = ? WHERE table_id = ? AND seat = ?').run(Number(x.stack), t, T.id, s); });
+    db.exec('COMMIT');
+    T.savedNo = T.last && T.last.no;
+  } catch (e) { try { db.exec('ROLLBACK'); } catch {} console.warn('[poker] keeping ' + T.id + ': ' + e.message); }
+}
+function pokerWake(T) { const set = pokerWaiters.get(T.id); if (set) for (const f of [...set]) f(); }
+function pokerWait(T, v, ms, req) {
+  return new Promise((resolve) => {
+    let set = pokerWaiters.get(T.id); if (!set) pokerWaiters.set(T.id, (set = new Set()));
+    if (T.v !== v || set.size >= 400) return resolve();
+    const done = () => { clearTimeout(timer); set.delete(done); resolve(); };
+    const timer = setTimeout(done, ms);
+    set.add(done); req.once('close', done);
+  });
+}
+// a move on the table, then what it changed kept and the waiting views woken; a refusal from the rules is a 400 in its own words
+function pokerMove(T, fn) {
+  let out;
+  try { out = fn(); } catch (e) { if (e instanceof POKER.PokerError) throw new HttpError(e.message, e.status); throw e; }
+  pokerSave(T, out); pokerWake(T);
+  return out;
+}
+// a table as this viewer sees it, with their last stand-up from it while they are not sitting there
+function pokerView(T, key) {
+  const v = POKER.view(T, key, now()), st = key && pokerStood.get(key);
+  v.stood = st && st.table === T.id && !v.you ? st : null;
+  return v;
+}
+function pokerBalance(req, me) {
+  if (me) return (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points || 0;
+  const r = arcadeFreeOf(guestKeyOf(req)); return r ? r.points : null;
+}
+function pokerSitTx(req, me, T, buyIn) {
+  db.exec('BEGIN IMMEDIATE');
+  let key = null, seated = false;
+  try {
+    let name, setCookie = null, uid = null, gk = null;
+    if (me) {
+      if (T.kind !== 'real') throw new HttpError('The free tables are for visitors who are not signed in: take a seat at a Send Power table', 400);
+      const pts = (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points || 0;
+      if (buyIn > pts) throw new HttpError(pts > 0 ? 'That is more Send Power than you have (' + pts.toLocaleString('en-US') + ')' : 'You have no Send Power to play with yet — earn some around the site first', 400);
+      key = 'u:' + me.id; name = me.username; uid = me.id;
+    } else {
+      if (T.kind !== 'free') throw new HttpError('Sign in to sit at a Send Power table. Signed out, the free tables play with your free Send Power.', 401);
+      const f = arcadeFreeStart(req); gk = f.gk; setCookie = f.setCookie;
+      if (buyIn > f.r.points) throw new HttpError(f.r.points > 0 ? 'That is more free Send Power than you have (' + f.r.points.toLocaleString('en-US') + ')' : 'Your free Send Power has run out for today. It comes back tomorrow, or sign in to play with your own.', 400);
+      key = 'g:' + gk; name = 'Guest ' + crypto.randomInt(1000, 10000);
+    }
+    if (pokerWho.has(key)) throw new HttpError(pokerWho.get(key) === T.id ? 'You already sit at this table' : 'You already sit at another table: stand up there first', 409);
+    const net = pokerNet(req);
+    if (net && T.seats.some((x) => x && x.net === net)) throw new HttpError('Someone on your network already sits at this table: pick another one', 409);
+    const t = now();
+    if (uid) {
+      db.prepare('UPDATE users SET points = points - ? WHERE id = ?').run(buyIn, uid);
+      db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'poker', ?, ?, 1, NULL, ?, 0)").run(uid, -buyIn, -buyIn, t);
+    } else db.prepare('UPDATE arcade_free SET points = points - ?, plays = plays + 1, updated_at = ? WHERE guest = ?').run(buyIn, t, gk);
+    let seat;
+    try { seat = POKER.sit(T, { key, name, net }, buyIn, t); } catch (e) { if (e instanceof POKER.PokerError) throw new HttpError(e.message, e.status); throw e; }
+    seated = true;
+    db.prepare('INSERT INTO poker_seats (table_id, seat, user_id, guest, buy_in, stack, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(T.id, seat, uid, gk, buyIn, buyIn, t, t);
+    const balance = uid ? db.prepare('SELECT points FROM users WHERE id = ?').get(uid).points : db.prepare('SELECT points FROM arcade_free WHERE guest = ?').get(gk).points;
+    db.exec('COMMIT');
+    pokerWho.set(key, T.id); pokerStood.delete(key); pokerWake(T);
+    return { key, setCookie, balance };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    if (seated) { const s = POKER.seatOf(T, key); if (s >= 0) T.seats[s] = null; }
+    throw e;
+  }
+}
+// the clock: turns that ran out, and the next hand
+setInterval(() => {
+  const t = now();
+  for (const T of POKER_TABLES) {
+    const v = T.v;
+    let out = [];
+    try { out = POKER.tick(T, t, crypto.randomInt); } catch (e) { console.warn('[poker] ' + T.id + ': ' + ((e && e.message) || e)); }
+    if (T.v !== v) { pokerSave(T, out); pokerWake(T); }
+  }
+  for (const [k, st] of pokerStood) if (t - st.at > 3600e3) pokerStood.delete(k);
+}, 1000).unref();
 let _skInst = null;
 const swapkit = () => _skInst || (_skInst = SWAPKIT.createSwapKit({
   mc: mc(), ethUsd, take: outboundTake, now, userAgent: HONEST_UA,
@@ -12766,7 +12927,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade: nine games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); a banner to Sendy.GG at the top
+/arcade — the Arcade: ten games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); a banner to Sendy.GG at the top
 /sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
@@ -20138,7 +20299,8 @@ const server = http.createServer(async (req, res) => {
         const pts = me ? (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points || 0 : null;
         // free play: a signed-out visitor's free stack (or the one this browser could start); a member's, if it can be made real
         const fr = arcadeFreeOf(guestKeyOf(req));
-        return send(res, 200, { unit: 'Send Power', rakeBps: Number(ARC.RAKE_BPS), games: ARC.GAMES.map((g) => ({ id: g.id, key: g.key, name: g.name, maxMultX100: g.maxMultX100, minBet: ARC.ONE.toString(), maxBet: '0' })),
+        return send(res, 200, { unit: 'Send Power', rakeBps: Number(ARC.RAKE_BPS), games: ARC.GAMES.map((g) => ({ id: g.id, key: g.key, name: g.name, maxMultX100: g.maxMultX100, minBet: ARC.ONE.toString(), maxBet: '0' }))
+            .concat([{ id: 10, key: 'poker', name: 'Send Poker', live: true, test: true }]),
           me: me ? { username: me.username, points: pts } : null, open, free: me && !fr ? null : arcadeFreeView(fr, me) }, { 'Cache-Control': 'no-store' });
       }
       if (p === '/api/arcade/play' && req.method === 'POST') {
@@ -20163,6 +20325,41 @@ const server = http.createServer(async (req, res) => {
         const rows = db.prepare('SELECT id, game, stake, payout, created_at FROM arcade_plays WHERE user_id = ? ORDER BY id DESC LIMIT 50').all(me.id);
         const tot = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(stake), 0) staked, COALESCE(SUM(payout), 0) paid FROM arcade_plays WHERE user_id = ?').get(me.id);
         return send(res, 200, { plays: rows, totals: tot }, { 'Cache-Control': 'no-store' });
+      }
+      /* ----- Send Poker (a test version): the tables, one table's view (a long poll on its version), sit, a move, stand up ----- */
+      if (p === '/api/poker/lobby' && req.method === 'GET') {
+        const key = pokerKeyOf(req, me);
+        return send(res, 200, { tables: POKER_TABLES.map(POKER.summary), at: (key && pokerWho.get(key)) || null, signedIn: !!me, balance: pokerBalance(req, me) }, { 'Cache-Control': 'no-store' });
+      }
+      if (p === '/api/poker/table' && req.method === 'GET') {
+        const T = POKER_BY_ID.get(String(url.searchParams.get('id') || ''));
+        if (!T) return bad(res, 'no such table', 404);
+        if (!rateLimit('pokerv:' + (me ? me.id : clientIp(req)), 300, 6e4)) return bad(res, 'slow down', 429);
+        const v = Number(url.searchParams.get('v')) || 0;
+        if (v === T.v) await pokerWait(T, v, 25000, req);
+        if (req.destroyed) return;
+        return send(res, 200, pokerView(T, pokerKeyOf(req, me)), { 'Cache-Control': 'no-store' });
+      }
+      if (p === '/api/poker/sit' && req.method === 'POST') {
+        if (!me && !ageOk(req)) return bad(res, 'confirm you are ' + AGE_MIN + ' or older first', 403);
+        if (!rateLimit('pokers:' + (me ? me.id : clientIp(req)), 20, 6e4)) return bad(res, 'slow down', 429);
+        const b = await readBody(req), T = POKER_BY_ID.get(String(b.id || ''));
+        if (!T) return bad(res, 'no such table', 404);
+        const buyIn = String(b.buyIn == null ? '' : b.buyIn);
+        if (!/^\d{1,7}$/.test(buyIn)) return bad(res, 'sit down with a whole amount of Send Power');
+        const r = pokerSitTx(req, me, T, Number(buyIn));
+        const view = pokerView(T, r.key);
+        return send(res, 200, Object.assign(view, { balance: r.balance }), Object.assign({ 'Cache-Control': 'no-store' }, r.setCookie ? { 'Set-Cookie': r.setCookie } : {}));
+      }
+      if ((p === '/api/poker/act' || p === '/api/poker/leave') && req.method === 'POST') {
+        const key = pokerKeyOf(req, me);
+        if (!key) return bad(res, 'take a seat first', 403);
+        if (!rateLimit('pokera:' + key, 120, 6e4)) return bad(res, 'slow down', 429);
+        const b = await readBody(req), T = POKER_BY_ID.get(String(b.id || ''));
+        if (!T) return bad(res, 'no such table', 404);
+        if (p === '/api/poker/leave') pokerMove(T, () => POKER.leave(T, key, now()));
+        else pokerMove(T, () => POKER.act(T, key, String(b.action || ''), b.to == null ? null : String(b.to), now()));
+        return send(res, 200, Object.assign(pokerView(T, key), { balance: pokerBalance(req, me) }), { 'Cache-Control': 'no-store' });
       }
       if (p === '/api/gamify/swap' && req.method === 'POST') {
         if (!me) return bad(res, 'sign in first', 401);
@@ -22592,7 +22789,7 @@ const BACKUP_SCRUB = [
   'UPDATE community_members SET join_ip = NULL', 'UPDATE squads SET creator_ip = NULL', 'UPDATE squad_members SET join_ip = NULL',
   'UPDATE alerts SET ip = NULL', 'UPDATE proposals SET author_ip = NULL', 'UPDATE proposal_votes SET vote_ip = NULL',
   'DELETE FROM arcade_guest_rounds WHERE user_id IS NULL', 'UPDATE arcade_guest_rounds SET ip = NULL, net = NULL',
-  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL',
+  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL', 'DELETE FROM poker_seats WHERE guest IS NOT NULL',
   'DELETE FROM email_misses', 'DELETE FROM visit_keys', 'DELETE FROM visit_seen', 'DELETE FROM dh_moves',
   'DELETE FROM sessions', 'DELETE FROM wallet_challenges', 'DELETE FROM nonces', 'DELETE FROM burn_proofs',
   'DELETE FROM oauth_codes', 'DELETE FROM oauth_tokens',

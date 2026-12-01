@@ -1,5 +1,5 @@
 // The Arcade on sendrh.com (owner, 2026-11-29: "Fork the SendArcade code and make it the Arcade tab … Make it so that
-// people can only gamble with their Send Power for right now"). SendArcade's nine games (./games/, its Shell and sounds) on a
+// people can only gamble with their Send Power for right now"). SendArcade's nine games, and Send Poker's live tables (2026-12-01), (./games/, its Shell and sounds) on a
 // host of the site's own, in place of SendArcade's wallet app: the stake is Send Power, and every play is one request to
 // /api/arcade/play, where the server takes the stake, draws the random value, plays the game (lib/arcade.js) and pays back in
 // one transaction. The games count in an 18-decimal unit, as on SendArcade: 1 Send Power = 10^18 here, and a stake is always
@@ -44,6 +44,12 @@ const api = {
   maxFor: () => S.balance,
   coder: { encode: (types, vals) => JSON.stringify({ t: types, v: vals.map(function norm(v) { return Array.isArray(v) ? v.map(norm) : typeof v === "boolean" ? v : String(typeof v === "number" ? Math.trunc(v) : v); }) }) },
   record(r) { feedAdd(r); },
+  // Send Poker (a live table, not one play a request): the Send Power the server says you have now, and the site's sign-in
+  setPoints(points) {
+    setBalance(BigInt(points) * ONE);
+    if (!S.player && S.free) { S.free.points = points; S.free.started = true; paintFree(); }
+  },
+  askSignIn: () => askSignIn(),
   async bet(gameKey, stakeText, params) {
     if (!S.player && !S.free) { askSignIn(); throw new Error("Sign in to play: the Arcade plays with your Send Power"); }
     let stake;

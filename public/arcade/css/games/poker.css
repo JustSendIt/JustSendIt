@@ -1,0 +1,91 @@
+/* Send Poker (a test version): the tables list, the felt with six seats around the board cards, the moves */
+.pk-panel { display: flex; flex-direction: column; gap: 10px; }
+.pk-h { font-size: 1.1rem; }
+.pk-tables { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pk-t { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; font: inherit; cursor: pointer;
+  color: var(--text); background: var(--ink); border: 1px solid var(--ink-5); border-radius: var(--r-1); padding: 8px 12px; }
+.pk-t b { font-weight: 700; }
+.pk-t span { font-size: .8rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pk-t.on { border-color: var(--green-bright); background: rgba(198,240,0,.08); }
+.pk-msg { margin: 0; min-height: 1.2em; font-size: .88rem; color: var(--green-bright); }
+.pk-msg.bad { color: var(--red); }
+.pk-msg:empty { display: none; }
+.pk-turn { display: flex; flex-direction: column; gap: 6px; font-weight: 700; color: var(--gold); }
+.pk-bar { height: 6px; border-radius: 99px; background: var(--ink-4); overflow: hidden; }
+.pk-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--gold-deep), var(--gold)); transition: width .25s linear; }
+.pk-moves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pk-moves .pk-raise, .pk-moves .pk-row { grid-column: 1 / -1; }
+.pk-moves[hidden] { display: none; }
+.pk-raise { gap: 6px; }
+.pk-row { display: flex; gap: 8px; }
+.pk-row .btn { flex: 1; }
+
+.board:has(.pk-felt) { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px; place-items: initial; }
+.pk-felt { position: relative; flex: 1 1 auto; min-height: 320px; border-radius: 200px / 150px; margin: 34px 46px;
+  background: radial-gradient(ellipse at 50% 40%, #1d3a14, #0c1a08 70%); border: 10px solid #2a2016;
+  box-shadow: 0 0 0 2px rgba(198,240,0,.35), inset 0 0 60px rgba(0,0,0,.6), 0 18px 40px rgba(0,0,0,.5); }
+.pk-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; width: min(78%, 420px); }
+.pk-tname { font-family: var(--font-disp); color: rgba(198,240,0,.55); letter-spacing: .04em; }
+.pk-boardcards { display: flex; gap: 6px; min-height: 66px; }
+.pk-middle { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pk-middle:empty, .pk-status:empty { display: none; }
+.pk-status { font-size: .85rem; color: var(--text-dim); }
+
+.pk-card { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 46px; height: 64px; border-radius: 7px;
+  background: #f7f7f2; color: #141414; box-shadow: 0 3px 8px rgba(0,0,0,.45); line-height: 1; vertical-align: middle; }
+.pk-card b { font-size: 1.1rem; font-weight: 800; }
+.pk-card i { font-style: normal; font-size: 1.2rem; }
+.pk-card.red { color: #d2182b; }
+.pk-card.back { background: repeating-linear-gradient(45deg, var(--green-dark) 0 6px, #5f7400 6px 12px); border: 2px solid #f7f7f2; }
+.pk-card.slot { background: transparent; border: 1px dashed rgba(255,255,255,.18); box-shadow: none; }
+.pk-card.sm { width: 32px; height: 44px; border-radius: 5px; }
+.pk-card.sm b { font-size: .85rem; }
+.pk-card.sm i { font-size: .9rem; }
+
+.pk-seats { position: absolute; inset: 0; }
+.pk-seat { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 104px; }
+.pk-seat.p0 { left: 50%; top: 94%; } .pk-seat.p1 { left: 4%; top: 78%; } .pk-seat.p2 { left: 4%; top: 22%; }
+.pk-seat.p3 { left: 50%; top: 0; } .pk-seat.p4 { left: 96%; top: 22%; } .pk-seat.p5 { left: 96%; top: 78%; }
+.pk-cards { display: flex; gap: 3px; min-height: 44px; }
+.pk-plate { display: flex; flex-direction: column; align-items: center; padding: 6px 12px; border-radius: var(--r-2); background: rgba(5,6,4,.88); border: 1px solid var(--ink-5); min-width: 104px; }
+.pk-plate b { font-size: .85rem; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-stack { font-weight: 800; color: var(--green-bright); font-variant-numeric: tabular-nums; }
+.pk-state { font-size: .72rem; color: var(--text-dim); min-height: 1em; }
+.pk-state:empty { display: none; }
+.pk-seat.you .pk-plate { border-color: var(--green-bright); }
+.pk-seat.turn .pk-plate { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255,179,64,.35), 0 0 22px rgba(255,179,64,.35); }
+.pk-seat.out { opacity: .55; }
+.pk-seat.empty .pk-open { font-size: .78rem; color: var(--text-mute); border: 1px dashed var(--ink-5); border-radius: var(--r-2); padding: 10px 14px; background: rgba(5,6,4,.5); }
+.pk-btn, .pk-blind { position: absolute; top: 40px; right: -14px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .7rem; font-weight: 800; background: #f7f7f2; color: #111; }
+.pk-blind { right: auto; left: -14px; width: auto; padding: 0 6px; border-radius: 99px; background: var(--violet); color: #fff; }
+.pk-in { position: absolute; bottom: -24px; font-size: .78rem; font-weight: 800; padding: 2px 9px; border-radius: 99px; background: rgba(255,179,64,.18); color: var(--gold); border: 1px solid rgba(255,179,64,.45); font-variant-numeric: tabular-nums; }
+.pk-seat.p0 .pk-in { bottom: auto; top: -22px; }
+.pk-last { font-size: .86rem; color: var(--text-dim); display: flex; flex-direction: column; gap: 6px; }
+.pk-last:empty { display: none; }
+.pk-lh { color: var(--text); }
+.pk-showrow { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.pk-shown { display: inline-flex; align-items: center; gap: 4px; }
+
+@media (max-width: 720px) {
+  /* a phone: a taller felt, the seats down its two sides, everything a size smaller */
+  .board:has(.pk-felt) { padding: 10px 6px; }
+  .pk-felt { min-height: 300px; margin: 26px 30px 40px; border-radius: 120px / 150px; border-width: 7px; }
+  .pk-note { display: none; }
+  .pk-last { font-size: .78rem; }
+  .pk-mid { width: 64%; gap: 6px; }
+  .pk-middle { font-size: .85rem; }
+  .pk-seat, .pk-plate { min-width: 76px; }
+  .pk-plate { padding: 3px 8px; }
+  .pk-plate b { max-width: 84px; font-size: .72rem; }
+  .pk-card { width: 30px; height: 42px; border-radius: 5px; }
+  .pk-card b { font-size: .8rem; }
+  .pk-card i { font-size: .85rem; }
+  .pk-card.sm { width: 24px; height: 34px; }
+  .pk-card.sm b, .pk-card.sm i { font-size: .7rem; }
+  .pk-cards { min-height: 34px; }
+  .pk-boardcards { gap: 3px; min-height: 42px; }
+  .pk-seat.p0 { top: 96%; } .pk-seat.p3 { top: 2%; }
+  .pk-seat.p1 { left: 4%; top: 72%; } .pk-seat.p2 { left: 4%; top: 28%; }
+  .pk-seat.p4 { left: 96%; top: 28%; } .pk-seat.p5 { left: 96%; top: 72%; }
+  .pk-btn, .pk-blind { top: 30px; }
+}

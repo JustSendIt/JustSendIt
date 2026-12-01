@@ -7,5 +7,6 @@ import blackjack from "./blackjack.js";
 import roulette from "./roulette.js";
 import keno from "./keno.js";
 import coinflip from "./coinflip.js";
+import poker from "./poker.js";
 
-export const GAMES = [rocket, slots, dice, mines, plinko, blackjack, roulette, keno, coinflip];
+export const GAMES = [rocket, slots, dice, mines, plinko, blackjack, roulette, keno, coinflip, poker];
