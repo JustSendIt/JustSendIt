@@ -543,7 +543,6 @@ function initSitePrefs() {
   initThemeEditor();
   const switches = [
     ['pref-confetti', 'confetti'],
-    ['pref-ticker', 'ticker'],
     ['pref-music', 'musicResume'],
   ];
   for (const [id, key] of switches) {

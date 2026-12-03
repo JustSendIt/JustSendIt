@@ -40,7 +40,7 @@ try {
   // one pause for motion and sound
   check('the sounds are paused exactly when motion is: html.motion-off, set by the nav ⏸', /const muted = \(\) => root\.classList\.contains\('motion-off'\);/.test(SFX) && /if \(!SITE_ON \|\| muted\(\) \|\| document\.hidden\) return false;/.test(SFX));
   check('  ...the ⏸ says so (one name, the state in aria-pressed) and tells the sounds playing now to stop',
-    /b\.setAttribute\('aria-label', 'Pause motion and sound effects'\);/.test(APP) && /data-tip', 'Pauses or resumes sound effects, the ticker/.test(APP)
+    /b\.setAttribute\('aria-label', 'Pause motion and sound effects'\);/.test(APP) && /data-tip', 'Pauses or resumes sound effects, the top gainers strip/.test(APP)
     && /document\.dispatchEvent\(new CustomEvent\('jsi:sfx', \{ detail: \{ on: !off \} \}\)\);/.test(APP) && /'Motion and sounds paused ⏸'/.test(APP));
   // the slot machine left the Arcade on 2026-11-29; the Arcade's games (SendArcade's own sound engine, in its frame) obey the pause instead
   check('  ...and so do the Arcade\'s games: no sound while the page around their frame is paused',

@@ -95,14 +95,12 @@ try {
   const idxEggs = cat ? [...cat[0].matchAll(/\[\d+, "index\.html", "(?:taps|hold|dwell)\('([^']+)'/g)].map((m) => m[1]) : [];
   // each selector resolved for what it really names; a new egg on this page has to be added here, or the check fails it as unknown
   const slice = (from, to) => { const a = I.indexOf(from); return a < 0 ? '' : I.slice(a, to ? I.indexOf(to, a) : undefined); };
-  const floats = slice('<span class="hero-floats"', '</span>\n  </span>'), ticker = slice('<div class="ticker-track">', '</div>');
-  const tickerSpans = [...ticker.matchAll(/<span>([^<]*)<\/span>/g)].map((m) => m[1]);
   const EGG_HAS = {
     '.hero-logo-btn': () => /<button type="button" class="hero-logo-btn"/.test(hero),
     '.hero h1 .rocket': () => /<h1 class="display">[^\n]*<span class="rocket">/.test(hero),
-    '.ticker-track span:nth-child(6)': () => tickerSpans[5] === 'ENTERTAINMENT ONLY',   // egg 15's line is about this item
-    '.hero-floats span:nth-child(7)': () => /🪙/.test((floats.match(/<span class="float-emoji[^>]*>[^<]*<\/span>/g) || [])[6] || ''),   // egg 16: the coin
-    '.hero-floats span:nth-child(4)': () => /🚀/.test((floats.match(/<span class="float-emoji[^>]*>[^<]*<\/span>/g) || [])[3] || ''),   // egg 17: a rocket
+    '.hero-lede': () => /<p class="hero-lede">[^<]*Entertainment only/.test(hero),   // egg 15's line is about the words "entertainment only"
+    '.hero .tag': () => (I.match(/class="tag"/g) || []).length === 1 && /<p class="tag">/.test(hero),   // egg 16: the tagline
+    '.stat-mini': () => (I.match(/class="stat-mini"/g) || []).length === 1,   // egg 17: the $SEND card's numbers
     '.dash-title-ico': () => /<h2 class="dash-title" id="dash-title"><span class="dash-title-ico" aria-hidden="true">🛸<\/span>/.test(hero),   // egg 18: the saucer
     '.rh-badge .dot': () => /<div class="rh-badge"><span class="dot"><\/span>/.test(hero),
     'details.reassure summary': () => /<details class="reassure">\s*<summary>/.test(hero),
@@ -113,11 +111,10 @@ try {
   };
   const missingEgg = idxEggs.filter((sel) => !(EGG_HAS[sel] && EGG_HAS[sel]()));
   check('every egg hunted on the home page still has its element, each selector resolved for what it names (' + idxEggs.length + ' selectors)', idxEggs.length >= 12 && !missingEgg.length, missingEgg.join(' | '));
-  check('  ...the tape is six items twice (the loop scrolls by half), the sixth ENTERTAINMENT ONLY', tickerSpans.length === 12 && tickerSpans.slice(0, 6).join() === tickerSpans.slice(6).join(), tickerSpans.join(' / '));
-  check('  ...the float field keeps its twelve glyphs, reachable on a laptop between 1200 and 1599px and hidden only under 1200px',
-    (hero.match(/<span class="float-emoji/g) || []).length === 12
-    && /@media \(min-width: 1200px\) and \(max-width: 1599px\) \{\s*\.hero-floats \.float-emoji:nth-child\(1\), [^{]*:nth-child\(4\),[^{]*:nth-child\(11\) \{ left: calc\(\(100% - 1040px\) \/ 2 - 2\.8rem\) !important; \}\s*\.hero-floats \.float-emoji:nth-child\(2\), [^{]*:nth-child\(7\),[^{]*:nth-child\(12\) \{ right: calc\(\(100% - 1040px\) \/ 2 - 2\.8rem\) !important; \}/.test(CSS)
-    && /@media \(max-width: 1199px\) \{\s*\.hero-dash \.float-emoji \{ display: none; \}\s*\}/.test(CSS));
+  // owner, 2026-12-02: "Remove all the floating emojis in the background. Also remove the Just Send It banner under the top gainers banner"
+  const AB = readFileSync(path.join(ROOT, 'public', 'about.html'), 'utf8'), WP = readFileSync(path.join(ROOT, 'public', 'whitepaper.html'), 'utf8');
+  check('  ...no floating emoji and no scrolling tape under the top gainers strip, on the home page, About or the White Paper (nor its switch in Settings)',
+    [I, AB, WP].every((h) => !/class="(?:ticker|ticker-track|hero-floats|float-emoji)/.test(h)) && !/pref-ticker/.test(readFileSync(path.join(ROOT, 'public', 'profile.html'), 'utf8')));
   check('the tour points at the $SEND tile and the Wall tile, both of which exist', /\{ sel: '#dash-send', title: 'This number is alive 📈'/.test(TOUR) && /\{ sel: '#dash-wall', title: 'Meet the Send Wall 🧱'/.test(TOUR) && I.includes('id="dash-send"') && I.includes('id="dash-wall"'));
   check('the quick-path cards under the old hero are gone from the home page; the About page keeps its own', !/What you can do here|do-grid|do-card/.test(I) && /<div class="do-grid">/.test(ABOUT) && /\.do-card \{/.test(CSS));
 

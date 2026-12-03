@@ -82,9 +82,9 @@ const LOOK = `(() => {
   const desc = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + [...el.classList].slice(0, 2).join('.') : '');
   const vis = (el) => { const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const out = [], small = [], tiny = [], cut = [];
-  for (const root of [document.querySelector('.ticker'), document.querySelector('main'), document.querySelector('footer')]) {
+  for (const root of [document.querySelector('main'), document.querySelector('footer')]) {
     for (const el of root.querySelectorAll('*')) {
-      if (!vis(el) || el.closest('.ticker-track, .hero-floats, .sr-only')) continue;   // the tape scrolls inside its clip; the drift field is clipped decoration
+      if (!vis(el) || el.closest('.sr-only')) continue;
       const shared = el.closest('.onchain-chart');   // the chart widget is shared with the Scanner and the watchlist, which hold it to these rules
       const cs = getComputedStyle(el), r = el.getBoundingClientRect();
       // past the screen with nothing between it and the page that clips or scrolls it; or past the box of a clipping ancestor
