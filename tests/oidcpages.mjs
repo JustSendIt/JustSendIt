@@ -167,7 +167,7 @@ try {
     && /Settings → Apps you’ve signed in to/.test(P11) && /deleting your account revokes every app, deletes the private IDs apps knew you by, and deletes any app you registered/.test(P11) && /This site’s own server runs it/.test(P11));
   check('  ...with its cookie (jsi_oidc), the two kinds of record in the table of what is stored, and the version moved to 2026-11-03 (and on, to 2026-11-17, for wall songs)',
     /<tr><td><code>jsi_oidc<\/code><\/td><td>Set only when an app sends you to Sign in with Send while you are signed out/.test(PRIV) && /<tr><td>Apps you sign in to with your Send account:/.test(PRIV)
-    && /<tr><td>Apps you register as a developer:/.test(PRIV) && /Version 2026-11-18 · \$Send \/ JustSendIt/.test(PRIV) && /pendingCookie = \(id\) => PENDING_COOKIE \+ '=' \+ id \+ '; Path=\/; HttpOnly; SameSite=Lax; Max-Age=' \+ Math\.round\(PENDING_TTL_MS \/ 1000\)/.test(readFileSync(path.join(ROOT, 'lib', 'oidc.js'), 'utf8')) && OL.PENDING_TTL_MS === 600e3);
+    && /<tr><td>Apps you register as a developer:/.test(PRIV) && /Version 2026-12-02 · \$Send \/ JustSendIt/.test(PRIV) && /pendingCookie = \(id\) => PENDING_COOKIE \+ '=' \+ id \+ '; Path=\/; HttpOnly; SameSite=Lax; Max-Age=' \+ Math\.round\(PENDING_TTL_MS \/ 1000\)/.test(readFileSync(path.join(ROOT, 'lib', 'oidc.js'), 'utf8')) && OL.PENDING_TTL_MS === 600e3);
   check('README has the feature row and §3.13b with the endpoints and the scopes, and names OIDC_KEY_ROTATE_DAYS',
     /^\| \*\*🔑 Sign in with Send\*\* \| [^\n]*`\/developers`[^\n]*§3\.13b\. \|$/m.test(README) && /### 3\.13b Sign in with Send/.test(README)
     && ['/.well-known/openid-configuration', '/.well-known/jwks.json', '/oauth/authorize', '/oauth/token', '/oauth/userinfo', '/oauth/revoke'].every((p) => README.includes('`' + (p.startsWith('/oauth/authorize') ? 'GET|POST ' : p.startsWith('/oauth/userinfo') ? 'GET|POST ' : p.startsWith('/oauth') ? 'POST ' : 'GET ') + p))
@@ -194,7 +194,7 @@ try {
   const disc = (await get('/.well-known/openid-configuration')).j || {};
   const listed = [...page.text.matchAll(/<td data-label="Address"><code>(?:GET or POST|GET|POST) (\S+)<\/code><\/td>/g)].map((m) => m[1]);
   check('the endpoints the page lists are the ones discovery publishes, at this site\'s issuer (the page is written against the placeholder origin and served with the real one)',
-    JSON.stringify(listed) === JSON.stringify([BASE + '/.well-known/openid-configuration', disc.jwks_uri, disc.authorization_endpoint, disc.token_endpoint, disc.userinfo_endpoint, disc.revocation_endpoint, disc.introspection_endpoint, BASE + '/oauth/handles', BASE + '/oauth/wall']) && disc.issuer === BASE
+    JSON.stringify(listed) === JSON.stringify([BASE + '/.well-known/openid-configuration', disc.jwks_uri, disc.authorization_endpoint, disc.token_endpoint, disc.userinfo_endpoint, disc.revocation_endpoint, disc.introspection_endpoint, BASE + '/oauth/wallet', BASE + '/oauth/handles', BASE + '/oauth/wall']) && disc.issuer === BASE
     && preOf(page.text, 'dv-ex-browser').includes("const ISSUER = '" + disc.issuer + "';"), JSON.stringify(listed));
   const ajs = await Promise.all([get('/adminapps.js'), get('/adminapps.js', { cookie: member.cookie }), get('/AdminApps.js', { cookie: member.cookie }), get('/adminapps.js', { cookie: admin.cookie })]);
   check('adminapps.js is the admin\'s alone: the same 404 for nobody, a member and another spelling; the admin gets it, never cached',

@@ -1124,6 +1124,14 @@
         q.delete('needinvite'); q.delete('invite'); q.delete('autherror'); q.delete('autherrmsg');
         const rest = q.toString();
         history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      } else if (q.get('join') === 'wallet') {
+        /* An app's "Create your SendRH account with this wallet" (sendy.gg, for a wallet on no account here): the sign-up,
+           on its ways in, after the 18+ question; a visitor already signed in just lands. Nothing is pressed for them. */
+        const go = () => AUTH.startJoin({ tab: 'wallet' });
+        if (window.AGE && AGE.needed) AGE.whenOk(go); else go();
+        q.delete('join');
+        const rest = q.toString();
+        history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
       }
     } catch {}
   });

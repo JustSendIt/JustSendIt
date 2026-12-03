@@ -17594,6 +17594,12 @@ const OIDC = OIDC_LIB.createOidc({
   origin: () => SITE_ORIGIN, escHtml: (v) => escHtml(v), assetVer: (f) => assetVer(f), secHeaders: SEC_HEADERS,
   levelForXp, titleFor, effectiveMult, restrictionOf, sendNoOf: (u) => sendNoOf(u),
   appPost: (u, app, post) => appPost(u, app, post),   // POST /oauth/wall: the site's own rules for a picture post on the member's wall
+  /* POST /oauth/wallet: the signature check of the site's own wallet sign-in (a key's, or a smart-contract account's), the
+     account a wallet is on (the one it made, or linked since), and whether that account has a second step this wallet is
+     not — the site's own sign-in asks for it there (an authenticator or password; on wallet two-factor, walletFactorRefusal) */
+  signatureIsValid: (address, message, sig) => signatureIsValid(address, message, sig),
+  walletOwner: (address) => { const r = findIdentity('wallet', address); return r ? r.user_id : null; },
+  walletSecondStep: (u, address) => !!u.twofa_method && (u.twofa_method !== 'wallet' || !!walletFactorRefusal(u, address)),
   nameKey: (v) => nameKey(v), reservedKeys: () => [...RESERVED_KEYS],
   // the signing key is replaced every this many days (a new one is published a day before it signs); 0 = only by hand (/admin)
   rotateDays: () => { const v = String(process.env.OIDC_KEY_ROTATE_DAYS == null ? '' : process.env.OIDC_KEY_ROTATE_DAYS).trim(); return v === '' ? 90 : Math.max(0, Number(v) || 0); },
