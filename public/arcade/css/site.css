@@ -25,3 +25,10 @@ body.playing .free-strip { margin-bottom: 10px; }
 .free-strip b { color: var(--gold); }
 .free-strip a { color: var(--green-bright); }
 .bal.is-free .bal-amt { color: var(--green-bright); }
+/* beta (owner, 2026-12-02): every game is in beta testing — a pill in the header and the game's head, a chip on each card */
+.beta-pill { font-size: .75rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; padding: 3px 10px; border-radius: 99px;
+  color: var(--gold); background: rgba(255,179,64,.14); border: 1px solid rgba(255,179,64,.5); white-space: nowrap; }
+.card .tags { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 90px); }
+.card .tags .tag { position: static; }
+.card .tag.beta { background: rgba(255,179,64,.16); color: var(--gold); font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.lede b:first-child { color: var(--gold); }

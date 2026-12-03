@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="moderation.css">
 <link rel="stylesheet" href="tokentext.css">
 <link rel="stylesheet" href="responsive.css">
+<link rel="stylesheet" href="support.css">
 <script src="/ga.js" defer></script>
 </head>
 <body data-board="support">
@@ -82,6 +83,10 @@
       <p class="hint">Please don't put a password, a seed phrase or a private key in a question here or in an email. Nobody from $Send will ever ask you for one, and no real support question needs it.</p>
     </div>
 
+    <!-- feedback (owner, 2026-12-02: "Provide a simple link to provide feedback on the support page"): one link to the box below,
+         started with "Feedback: " (supportguest.js); the Arcade's beta notice links here (/support#feedback) -->
+    <p class="sup-feedback" id="feedback">💬 <b>Got feedback?</b> Something broke, something could be better, an idea for the site or a game: <a href="#composer-card" id="feedback-link" data-tip="Starts a post with your feedback in the box below">Send feedback</a></p>
+
     <div class="feed-sort" role="group" aria-label="Sort questions">
       <button class="sort-btn is-on" type="button" data-tip="Reloads the list with the most-upvoted questions first" data-sort="top" aria-pressed="true">🔝 Most&nbsp;asked</button>
       <button class="sort-btn" type="button" data-tip="Reloads the list with the newest questions first" data-sort="new" aria-pressed="false">🕒 Newest</button>
@@ -93,8 +98,20 @@
 
     <div class="composer card" id="composer-card">
       <div id="composer-signedout" style="text-align:center; padding:0.6rem 0;">
-        <p style="color:var(--text-dim); margin-bottom:0.9rem;">You can read every question without an account. Asking, answering and voting take a member account and the read-only wallet check: $100 of $SEND bought across your linked wallets, $10 of it still held. No account or no wallet? Email SendRH@Atomicmail.io.</p>
-        <button class="btn btn-primary" type="button" data-tip="Opens the sign-in box so you can post" id="signin-cta">Sign In To Ask 🛟</button>
+        <p style="color:var(--text-dim); margin-bottom:0.9rem;">You can read every question without an account. <b>No account? Ask one question an hour</b> right here as a guest. Answering and voting, and asking more, take a member account and the read-only wallet check: $100 of $SEND bought across your linked wallets, $10 of it still held. Or email SendRH@Atomicmail.io.</p>
+        <!-- a question from a visitor with no account (owner, 2026-12-02: "allow non users to make a post on the support page once per hour.
+             If they post the same thing over and over again put them on read only mode."): supportguest.js, POST /api/support/guest -->
+        <div class="guest-ask" id="guest-ask" style="text-align:left;">
+          <label for="guest-text" class="sr-only">Your question</label>
+          <textarea id="guest-text" maxlength="500" placeholder="What are you stuck on? Say what you tried and what happened. One question an hour without an account; asking the same thing again and again puts this browser on read-only."></textarea>
+          <div class="composer-bar">
+            <button class="btn btn-primary btn-sm" type="button" data-tip="Posts your question publicly as a guest, once an hour" id="guest-btn">Ask as a guest 🛟</button>
+            <span class="hint" id="guest-count" aria-hidden="true">500</span>
+          </div>
+          <p class="hint" id="guest-status" role="status" aria-live="polite" style="margin:0.3rem 0 0;"></p>
+        </div>
+        <p class="guest-ro" id="guest-ro" role="status" hidden></p>
+        <button class="btn btn-ghost btn-sm" type="button" data-tip="Opens the sign-in box so you can post" id="signin-cta" style="margin-top:0.7rem;">Sign In To Ask More 🛟</button>
       </div>
       <div id="composer-signedin" hidden>
         <div style="display:flex; gap:0.7rem; margin-bottom:0.7rem; align-items:center;">
@@ -181,6 +198,7 @@
 <script src="swapkit.js"></script>
 <script src="sendcall.js"></script>
 <script src="wall.js"></script>
+<script src="supportguest.js"></script>
 <script src="notifications.js"></script>
 <script src="voicememo.js"></script>
 <script src="compose.js"></script>

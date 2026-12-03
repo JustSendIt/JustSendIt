@@ -1,4 +1,4 @@
-/* ===== arcade.css — the Arcade page (/arcade; owner, 2026-11-29: SendArcade's nine games, played with Send Power). Brand
+/* ===== arcade.css — the Arcade page (/arcade; owner, 2026-11-29: SendArcade's games, played with Send Power). Brand
  * tokens/utilities come from styles.css. The games run in a frame (/arcade/play, public/arcade/) with SendArcade's own styles;
  * this file lays out the page around it: the Sendy.GG banner, the frame, and how the Arcade works. Never edit styles.css. ===== */
 
@@ -39,3 +39,25 @@
 .arc-how :focus-visible, #main:focus-visible { outline: 3px solid var(--green-bright); outline-offset: 3px; border-radius: 8px; }
 @media (max-width: 620px) { .arc-how { padding: 1rem; } .arc-frame { min-height: 520px; border-radius: 12px; } }
 @media (max-width: 360px) { .arc-how { padding: 0.8rem; } }
+
+/* ---------- beta (owner, 2026-12-02: "Make it clear that all games in the arcade are in beta testing") ---------- */
+.arc-beta { max-width: 860px; margin: 0.6rem auto 0; padding: 0.6rem 0.9rem; border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--gold, #ffb340) 60%, var(--ink-4));
+  background: color-mix(in srgb, var(--gold, #ffb340) 10%, var(--ink-2)); color: var(--text); font-size: max(var(--text-floor), 0.92rem); line-height: 1.5; }
+.arc-beta b { color: var(--gold, #ffb340); }
+.arc-beta a { color: var(--green-bright); font-weight: 700; white-space: nowrap; }
+.beta-chip { display: inline-flex; align-items: center; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: max(var(--text-floor), 0.72rem); font-weight: 800; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--gold, #ffb340); background: color-mix(in srgb, var(--gold, #ffb340) 16%, transparent); border: 1px solid color-mix(in srgb, var(--gold, #ffb340) 45%, transparent); }
+
+/* ---------- the Sendy.GG games: Send Golf and Send Sports, each on its own page (and server) at sendy.gg ---------- */
+.sgg-games { margin: 0 0 1.2rem; }
+.sgg-games-sub { margin: -0.3rem 0 0.8rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); line-height: 1.5; max-width: 72ch; }
+.sgg-games-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0.6rem; }
+.sgg-game { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.7rem; align-items: start; height: 100%; box-sizing: border-box;
+  min-height: 44px; padding: 0.7rem 0.8rem; border-radius: 14px; border: 1px solid var(--ink-4); background: var(--ink-2); color: var(--text); text-decoration: none; }
+.sgg-game:hover { border-color: var(--diamond, #9fe0ff); }
+.sgg-game:focus-visible { outline: 3px solid var(--green-bright); outline-offset: 3px; }
+.sgg-game-ico { font-size: max(var(--text-floor), 1.8rem); line-height: 1; }
+.sgg-game-t { display: grid; gap: 0.15rem; min-width: 0; }
+.sgg-game-t b { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; color: var(--diamond, #9fe0ff); font-size: max(var(--text-floor), 1rem); }
+.sgg-game-t span { color: var(--text-dim); font-size: max(var(--text-floor), 0.82rem); line-height: 1.4; }
+.sgg-game-t b .beta-chip { color: var(--gold, #ffb340); }

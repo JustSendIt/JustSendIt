@@ -1,0 +1,11 @@
+/* ===== support.css — the help desk's own additions (2026-12-02): the feedback link, and the box a visitor with no account asks
+ * in (supportguest.js). Brand tokens and the composer come from styles.css. ===== */
+.sup-feedback { margin: 0 0 1rem; padding: 0.7rem 1rem; border-radius: 14px; border: 1.5px solid color-mix(in srgb, var(--green-bright) 45%, var(--ink-4));
+  background: color-mix(in srgb, var(--green-bright) 8%, var(--ink-2)); color: var(--text); font-size: max(var(--text-floor), 0.95rem); line-height: 1.5; }
+.sup-feedback a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9rem; margin-left: 0.3rem; border-radius: 999px;
+  background: var(--green-bright); color: #0a0d05; font-weight: 800; text-decoration: none; white-space: nowrap; }
+.sup-feedback a:focus-visible { outline: 3px solid var(--diamond, #9fe0ff); outline-offset: 3px; }
+.guest-ask textarea { width: 100%; box-sizing: border-box; }
+.guest-ro { margin: 0.4rem 0 0; padding: 0.7rem 0.9rem; border-radius: 12px; border: 1.5px dashed color-mix(in srgb, var(--gold, #ffb340) 60%, var(--ink-4));
+  background: color-mix(in srgb, var(--gold, #ffb340) 10%, var(--ink-2)); color: var(--text); font-size: max(var(--text-floor), 0.92rem); text-align: left; }
+.post .post-guest { margin-left: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: max(var(--text-floor), 0.72rem); font-weight: 700; color: var(--text-dim); border: 1px solid var(--ink-4); }

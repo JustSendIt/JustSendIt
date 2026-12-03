@@ -376,6 +376,14 @@ CREATE TABLE IF NOT EXISTS arcade_free (
 CREATE INDEX IF NOT EXISTS idx_afree_ip ON arcade_free(ip, day);
 CREATE INDEX IF NOT EXISTS idx_afree_net ON arcade_free(net, day);
 CREATE INDEX IF NOT EXISTS idx_afree_claimed ON arcade_free(claimed_by);
+-- the help desk's visitors with no account (2026-12-02): a browser ('g:' + its guest hash) or an address ('ip:' + its blind index) that
+-- asked the same question again, and until when it may only read (server.js supportGuestAsk)
+CREATE TABLE IF NOT EXISTS support_guests (
+  key TEXT PRIMARY KEY,
+  repeats INTEGER NOT NULL DEFAULT 0,
+  ro_until INTEGER,
+  updated_at INTEGER NOT NULL
+);
 -- Send Poker (2026-12-01): a seat at a live table and its stack as the last hand ended, so a restart hands it back (server.js pokerRefundAtBoot)
 CREATE TABLE IF NOT EXISTS poker_seats (
   table_id TEXT NOT NULL,
@@ -1186,6 +1194,13 @@ for (const col of [
   "ALTER TABLE users ADD COLUMN og_rule_v2_at INTEGER",          // when this account's statuses were first decided under "$100 bought" (the switch's log: hold_migration_log)
   "ALTER TABLE posts ADD COLUMN via_app TEXT",                   // the app that posted it for the member (lib/oidc.js POST /oauth/wall: its client_id); the post says so
   "ALTER TABLE users ADD COLUMN holder_reason_code TEXT",        // the participation check's last reason as a code (bought.js reasonOf), for re-asking by rule, not by copy
+  // a help-desk question from a visitor with no account (2026-12-02): filed under the site's own account, it carries the visitor's
+  // browser (the hash of its jsi_guest cookie), the name it shows ("Guest 1234") and a blind index of its address (cleared in two days)
+  "ALTER TABLE posts ADD COLUMN guest TEXT",
+  "ALTER TABLE posts ADD COLUMN guest_name TEXT",
+  "ALTER TABLE posts ADD COLUMN guest_ip TEXT",
+  "CREATE INDEX IF NOT EXISTS idx_posts_guest ON posts(guest, created_at)",
+  "CREATE INDEX IF NOT EXISTS idx_posts_guest_ip ON posts(guest_ip, created_at)",
 ]) { try { db.exec(col); } catch {} }
 /* A PAUSE (2026-11-18 review): wallets leaving the account took off what the badge needs, and nothing was sold (ogOnLeave) —
    the whole badge (no wallet left that holds its $SEND: og_tier 0, re-verified on a relink) or, for a Gold or Diamond whose
@@ -10080,6 +10095,54 @@ function arcadeFreeClaimTx(req, me) {
     return { ok: true, amount, kept: points, cap: ARCADE_FREE_REAL_CAP, points: (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points };
   } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
 }
+/* ===== Help-desk questions from visitors with no account (owner, 2026-12-02: "allow non users to make a post on the support page once
+   per hour. If they post the same thing over and over again put them on read only mode.") =====
+   A visitor who is not signed in (and has answered the 18+ question) may ask one question an hour on /support, counted for their
+   browser and for their address alike, so clearing cookies is not a new hour. The question is filed under the site's own account
+   (users.system: never counted, ranked or paid) and shows the visitor's own name, "Guest" and four digits fixed by their browser.
+   Text only, 500 characters. Asking again what this browser or address already asked (the same words; case, spacing and punctuation
+   aside) is refused with a warning; a second time, the browser may only read the help desk for SUPPORT_GUEST_RO_MS, and its address
+   for two days (as long as its blind index is ever kept). */
+const SUPPORT_GUEST_GAP_MS = 3600e3, SUPPORT_GUEST_RO_MS = 7 * 864e5, SUPPORT_GUEST_REPEATS = 2;   // (DAY_MS is declared further down)
+const supportNorm = (t) => String(t || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const guestNameOf = (gk) => 'Guest ' + (1000 + (parseInt(String(gk).slice(0, 8), 16) % 9000));
+function supportGuestState(req) {
+  const gk = guestKeyOf(req), ip = guestNets(req).ip, t = now();
+  const keys = [gk && 'g:' + gk, ip && 'ip:' + ip].filter(Boolean);
+  let roUntil = null;
+  for (const k of keys) { const r = db.prepare('SELECT ro_until FROM support_guests WHERE key = ?').get(k); if (r && r.ro_until > t) roUntil = Math.max(roUntil || 0, r.ro_until); }
+  const last = gk || ip ? db.prepare("SELECT MAX(created_at) at FROM posts WHERE board = 'support' AND (guest = ? OR guest_ip = ?)").get(gk || '-', ip || '-').at : null;
+  return { gk, ip, keys, roUntil, nextAt: last && last + SUPPORT_GUEST_GAP_MS > t ? last + SUPPORT_GUEST_GAP_MS : null, name: gk ? guestNameOf(gk) : null };
+}
+const supportGuestView = (st) => ({ readOnlyUntil: st.roUntil, nextAt: st.nextAt, name: st.name, everyMinutes: SUPPORT_GUEST_GAP_MS / 6e4 });
+const roError = (msg, until) => Object.assign(new HttpError(msg, 403), { code: 'read_only', until });
+async function supportGuestAsk(req, raw) {
+  const st = supportGuestState(req), t = now();
+  if (st.roUntil) throw roError('This browser can only read the help desk for now: it asked the same question again and again.', st.roUntil);
+  const asked = String(raw || '').trim().slice(0, 500), norm = supportNorm(asked);
+  if (!asked) throw new HttpError('write your question first', 400);
+  const before = db.prepare("SELECT text FROM posts WHERE board = 'support' AND (guest = ? OR guest_ip = ?) AND created_at > ?").all(st.gk || '-', st.ip || '-', t - 30 * DAY_MS);
+  if (norm && before.some((r) => supportNorm(r.text) === norm)) {
+    let repeats = 0;
+    for (const k of st.keys) {
+      db.prepare('INSERT INTO support_guests (key, repeats, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET repeats = repeats + 1, updated_at = excluded.updated_at').run(k, t);
+      repeats = Math.max(repeats, db.prepare('SELECT repeats FROM support_guests WHERE key = ?').get(k).repeats);
+    }
+    if (repeats >= SUPPORT_GUEST_REPEATS) {
+      for (const k of st.keys) db.prepare('UPDATE support_guests SET ro_until = ? WHERE key = ?').run(t + (k.startsWith('ip:') ? 2 * DAY_MS : SUPPORT_GUEST_RO_MS), k);
+      throw roError('You asked the same question again and again, so this browser can only read the help desk for the next 7 days.', t + SUPPORT_GUEST_RO_MS);
+    }
+    throw Object.assign(new HttpError('You already asked this: it is on the help desk, where members can answer it. Asking the same thing again puts this browser on read-only.', 409), { code: 'repeat' });
+  }
+  if (st.nextAt) throw Object.assign(new HttpError('One question an hour without an account: you can ask again in ' + Math.max(1, Math.ceil((st.nextAt - t) / 6e4)) + ' min, or sign in to ask now.', 429), { code: 'wait', until: st.nextAt });
+  const sys = db.prepare('SELECT id FROM users WHERE system = 1').get();
+  if (!sys) throw new HttpError('The help desk is not taking questions without an account right now.', 503);
+  let gk = st.gk, setCookie = null;
+  if (!gk) { const tok = rand(); gk = hashToken(tok); setCookie = guestCookie(tok); }
+  const rt = await resolveTokensInText(asked);
+  const r = db.prepare("INSERT INTO posts (user_id, text, image, tokens, board, guest, guest_name, guest_ip, created_at) VALUES (?, ?, NULL, ?, 'support', ?, ?, ?, ?)").run(sys.id, rt.text, rt.tokens, gk, guestNameOf(gk), st.ip, t);
+  return { post: postView(db.prepare('SELECT * FROM posts WHERE id = ?').get(Number(r.lastInsertRowid)), null), setCookie, nextAt: t + SUPPORT_GUEST_GAP_MS };
+}
 /* ===== Send Poker, a test version (owner, 2026-12-01: "Add in a test version of the Send Poker from the SendArcade code that was
    recently pushed that just allows people to play with their send power and add it to the list of games to play on the Arcade tab";
    opponents: other members, at live tables; free play like the other games) =====
@@ -12927,13 +12990,13 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade: ten games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); a banner to Sendy.GG at the top
+/arcade — the Arcade: ten games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); a banner to Sendy.GG at the top, and under it the Sendy.GG games (Sendy Universe's sports, each on its own game server at sendy.gg: Send Golf, Send Soccer, Send Football, Send Hoops (basketball), Send Slugger (baseball), Send Hockey, Send Tennis, Send Volley and Send Bowling; parties by code or NPCs, free, no Send Power); every game in the Arcade is in beta testing
 /sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
 /dex (its market views, formerly /market) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
 /profile — the account: link wallets, username, two-factor, the apps you signed in to with Send (and Revoke), delete the account
-/support — the Support board: ask in public, answer others, vote answers up
+/support — the Support board: ask in public, answer others, vote answers up; a "Send feedback" link at the top; no account? ask one question an hour as a guest (the same question again and again puts the browser on read-only for 7 days)
 /whitepaper — the white paper · /terms — the Terms · /privacy — the Privacy Policy
 /u/<username> — one person's Send Wall
 Private help from a person: ${'SendRH@Atomicmail.io'}. The site is not affiliated with Robinhood Markets, Inc.`;
@@ -13680,12 +13743,14 @@ async function appPost(u, app, { text, media }) {
   fanOutAlert(row, 'posted on their wall.', '🧱');
   return { post: { id: row.id, url: SITE_ORIGIN + '/u/' + encodeURIComponent(u.username) + '#p' + row.id } };
 }
+// the author a guest's question shows: its own name and a plain face, never the site account it is filed under
+const GUEST_AUTHOR = (p) => ({ username: p.guest_name || 'Guest', avatar: '👤', avatar_img: null, accent: '', og: 0, og_tier: 0 });
 function postView(p, me) {
   const counts = { fire: 0, rocket: 0 };
   for (const r of db.prepare('SELECT kind, COUNT(*) n FROM reactions WHERE post_id = ? GROUP BY kind').all(p.id)) counts[r.kind] = r.n;
   const mine = me ? db.prepare('SELECT kind FROM reactions WHERE post_id = ? AND user_id = ?').all(p.id, me.id).map(r => r.kind) : [];
   const cc = db.prepare('SELECT COUNT(*) n FROM comments WHERE post_id = ?').get(p.id).n;
-  const author = db.prepare('SELECT username, avatar, avatar_img, accent, og, og_tier FROM users WHERE id = ?').get(p.user_id);
+  const author = p.guest ? GUEST_AUTHOR(p) : db.prepare('SELECT username, avatar, avatar_img, accent, og, og_tier FROM users WHERE id = ?').get(p.user_id);
   const myVote = me ? (db.prepare('SELECT value FROM post_votes WHERE post_id = ? AND user_id = ?').get(p.id, me.id) || {}).value || 0 : 0;
   const out = {
     id: p.id, text: p.text, image: p.image ? '/uploads/' + p.image : null, created_at: p.created_at,
@@ -13701,6 +13766,7 @@ function postView(p, me) {
     squad: p.squad_id ? squadBadge(p.squad_id) : null,   // a Send Squad's wall post — the client badges it 🛡️
     tokens: parseTokens(p.tokens), // [{addr,symbol,name}] → the client renders each $TICKER as a token chip
     via: p.via_app ? viaAppName(p.via_app) : null,   // posted from an app (POST /oauth/wall): its name, shown on the post
+    guest: !!p.guest,   // a visitor with no account asked it (supportGuestAsk): no profile, no votes or answers owed to anyone
   };
   attachCalls([out], me); // if this post is a Send Call, attach its live widget data
   return out;
@@ -13726,7 +13792,7 @@ function postsView(rows, me) {
     for (const r of db.prepare(`SELECT post_id, value FROM post_votes WHERE post_id IN (${ph}) AND user_id = ?`).all(...ids, me.id)) myV[r.post_id] = r.value;
   }
   const out = rows.map(p => {
-    const a = authors[p.user_id] || { username: '?', avatar: '🚀', avatar_img: null, accent: '', og: 0 };
+    const a = p.guest ? GUEST_AUTHOR(p) : authors[p.user_id] || { username: '?', avatar: '🚀', avatar_img: null, accent: '', og: 0 };
     return {
       id: p.id, text: p.text, image: p.image ? '/uploads/' + p.image : null, created_at: p.created_at,
       username: a.username, avatar: a.avatar,
@@ -13742,6 +13808,7 @@ function postsView(rows, me) {
       squad: p.squad_id ? (sqs[p.squad_id] || null) : null,
       tokens: parseTokens(p.tokens), // $TICKER chips in feeds too, not just single-post views
       via: p.via_app ? viaAppName(p.via_app) : null,
+      guest: !!p.guest,
     };
   });
   attachCalls(out, me); // batch-attach Send Call widgets for any call posts in this feed
@@ -17074,6 +17141,8 @@ function sweepIpIndexes(t) {
     db.prepare('DELETE FROM arcade_guest_rounds WHERE user_id IS NULL AND started_at < ?').run(t - GUEST_KEEP_MS);
     db.prepare('UPDATE arcade_free SET ip = NULL, net = NULL WHERE (ip IS NOT NULL OR net IS NOT NULL) AND created_at < ?').run(t - 2 * DAY_MS);   // the free stacks' per-network cap reads only today
     db.prepare('DELETE FROM arcade_free WHERE claimed_by IS NULL AND updated_at < ?').run(t - GUEST_KEEP_MS);   // a free stack nobody has played for 30 days
+    db.prepare('UPDATE posts SET guest_ip = NULL WHERE guest_ip IS NOT NULL AND created_at < ?').run(t - 2 * DAY_MS);   // a guest's question: the hour and repeats read only recent addresses
+    db.prepare("DELETE FROM support_guests WHERE (key LIKE 'ip:%' AND updated_at < ?) OR ((ro_until IS NULL OR ro_until < ?) AND updated_at < ?)").run(t - 2 * DAY_MS, t, t - 30 * DAY_MS);
   } catch (e) { console.error('ip index sweep', e && e.message); }
 }
 const sweeper = setInterval(() => {
@@ -19614,6 +19683,24 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
+      /* a help-desk question from a visitor with no account: once an hour, read-only after asking the same thing again and again */
+      if (p === '/api/support/guest' && req.method === 'GET') {
+        if (me) return send(res, 200, { member: true }, { 'Cache-Control': 'no-store' });
+        return send(res, 200, Object.assign(supportGuestView(supportGuestState(req)), { ageOk: ageOk(req) }), { 'Cache-Control': 'no-store' });
+      }
+      if (p === '/api/support/guest' && req.method === 'POST') {
+        if (me) return bad(res, 'You are signed in: ask with the box on the page.', 400);
+        if (!ageOk(req)) return bad(res, 'confirm you are ' + AGE_MIN + ' or older first', 403);
+        if (!rateLimit('supg:' + clientIp(req), 10, 6e5)) return bad(res, 'slow down', 429);
+        const b = await readBody(req);
+        try {
+          const out = await supportGuestAsk(req, b.text);
+          return send(res, 200, { post: out.post, nextAt: out.nextAt }, Object.assign({ 'Cache-Control': 'no-store' }, out.setCookie ? { 'Set-Cookie': out.setCookie } : {}));
+        } catch (e) {
+          if (e instanceof HttpError) return send(res, e.status, { error: e.message, readOnly: e.code === 'read_only', repeat: e.code === 'repeat', until: e.until || null });
+          throw e;
+        }
+      }
       if (p === '/api/posts' && req.method === 'POST') {
         if (!me) return bad(res, 'sign in to post', 401);
         /* A basic post on your own wall is open before the $SEND check (owner, 2026-11-24: keep the $100 check "for them to perform
@@ -19686,12 +19773,12 @@ const server = http.createServer(async (req, res) => {
         if (existing) db.prepare('DELETE FROM reactions WHERE post_id = ? AND user_id = ? AND kind = ?').run(postId, me.id, kind);
         else {
           db.prepare('INSERT INTO reactions (post_id, user_id, kind) VALUES (?,?,?)').run(postId, me.id, kind);
-          const author = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(postId);
+          const author = db.prepare('SELECT user_id, guest FROM posts WHERE id = ?').get(postId);
           if (author && author.user_id !== me.id) { // no points for reacting to your own posts
             // dedupe by (post,user,kind) so toggling a reaction off/on can't farm points
             earned = awardPoints(me.id, 'react_give', PTS.react_give, 'react:' + postId + ':' + me.id + ':' + kind);
-            awardPoints(author.user_id, 'react_get', PTS.react_get, 'reactget:' + postId + ':' + me.id); // once per reactor per post (the kind in the ref let one partner pay twice)
-            notifyOnce(author.user_id, kind === 'rocket' ? '🚀' : '🔥', '@' + me.username + ' reacted ' + (kind === 'rocket' ? '🚀' : '🔥') + ' to your post.', 'social', me.id);
+            if (!author.guest) awardPoints(author.user_id, 'react_get', PTS.react_get, 'reactget:' + postId + ':' + me.id); // once per reactor per post (the kind in the ref let one partner pay twice)
+            if (!author.guest) notifyOnce(author.user_id, kind === 'rocket' ? '🚀' : '🔥', '@' + me.username + ' reacted ' + (kind === 'rocket' ? '🚀' : '🔥') + ' to your post.', 'social', me.id);
           }
           // a reaction on a COMMUNITY wall builds that community too (its own daily caps apply inside these helpers)
           const cpost = db.prepare('SELECT community_id, user_id FROM posts WHERE id = ?').get(postId);
@@ -19717,7 +19804,7 @@ const server = http.createServer(async (req, res) => {
         const b = await readBody(req);
         const dir = b.dir === 'down' ? -1 : (b.dir === 'up' ? 1 : 0);
         const postId = Number(m[1]);
-        const post = db.prepare('SELECT id, user_id, community_id, private, squad_id FROM posts WHERE id = ?').get(postId);
+        const post = db.prepare('SELECT id, user_id, community_id, private, squad_id, guest FROM posts WHERE id = ?').get(postId);
         if (!post || !postVisible(post, me)) return bad(res, 'not found', 404);
         if (post.user_id === me.id) return bad(res, "you can't vote on your own post", 400); // keep score authoritative (no self-inflation)
         const prev = db.prepare('SELECT value FROM post_votes WHERE post_id = ? AND user_id = ?').get(postId, me.id);
@@ -19737,8 +19824,8 @@ const server = http.createServer(async (req, res) => {
         let earned = 0;
         if (post.user_id !== me.id) {
           earned = awardPoints(me.id, 'vote_give', PTS.vote_give, 'vote:' + postId + ':' + me.id);
-          if (myVote === 1) awardPoints(post.user_id, 'vote_get', PTS.vote_get, 'voteget:' + postId + ':' + me.id);
-          if (myVote === 1 && prevVal !== 1) notifyOnce(post.user_id, '⬆️', '@' + me.username + ' upvoted your post.', 'social', me.id);
+          if (myVote === 1 && !post.guest) awardPoints(post.user_id, 'vote_get', PTS.vote_get, 'voteget:' + postId + ':' + me.id);   // a guest's question pays no one
+          if (myVote === 1 && prevVal !== 1 && !post.guest) notifyOnce(post.user_id, '⬆️', '@' + me.username + ' upvoted your post.', 'social', me.id);
         }
         return send(res, 200, { score, myVote, pointsEarned: earned });
       }
@@ -19763,8 +19850,8 @@ const server = http.createServer(async (req, res) => {
         if (!cPost || !postVisible(cPost, me)) return bad(res, 'not found', 404);
         const cr = db.prepare('INSERT INTO comments (post_id, user_id, text, tokens, created_at) VALUES (?,?,?,?,?)').run(Number(m[1]), me.id, text, rt.tokens, now());
         const cEarned = awardPoints(me.id, 'comment', PTS.comment, 'comment:' + Number(cr.lastInsertRowid));
-        const pa = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(Number(m[1]));
-        if (pa && pa.user_id !== me.id) { const cp = Array.from(text); notifyOnce(pa.user_id, '💬', '@' + me.username + ' commented on your post: “' + cp.slice(0, 60).join('') + (cp.length > 60 ? '…' : '') + '”', 'social', me.id); } // code-point slice: never cut an emoji in half
+        const pa = db.prepare('SELECT user_id, guest FROM posts WHERE id = ?').get(Number(m[1]));
+        if (pa && pa.user_id !== me.id && !pa.guest) { const cp = Array.from(text); notifyOnce(pa.user_id, '💬', '@' + me.username + ' commented on your post: “' + cp.slice(0, 60).join('') + (cp.length > 60 ? '…' : '') + '”', 'social', me.id); } // code-point slice: never cut an emoji in half
         // commenting on a community wall builds that community's level and your member level there
         const cp2 = db.prepare('SELECT community_id FROM posts WHERE id = ?').get(Number(m[1]));
         if (cp2 && cp2.community_id) {
@@ -22795,7 +22882,7 @@ const BACKUP_SCRUB = [
   'UPDATE community_members SET join_ip = NULL', 'UPDATE squads SET creator_ip = NULL', 'UPDATE squad_members SET join_ip = NULL',
   'UPDATE alerts SET ip = NULL', 'UPDATE proposals SET author_ip = NULL', 'UPDATE proposal_votes SET vote_ip = NULL',
   'DELETE FROM arcade_guest_rounds WHERE user_id IS NULL', 'UPDATE arcade_guest_rounds SET ip = NULL, net = NULL',
-  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL', 'DELETE FROM poker_seats WHERE guest IS NOT NULL',
+  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL', 'DELETE FROM poker_seats WHERE guest IS NOT NULL', 'UPDATE posts SET guest_ip = NULL', "DELETE FROM support_guests WHERE key LIKE 'ip:%'",
   'DELETE FROM email_misses', 'DELETE FROM visit_keys', 'DELETE FROM visit_seen', 'DELETE FROM dh_moves',
   'DELETE FROM sessions', 'DELETE FROM wallet_challenges', 'DELETE FROM nonces', 'DELETE FROM burn_proofs',
   'DELETE FROM oauth_codes', 'DELETE FROM oauth_tokens',

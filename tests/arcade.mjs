@@ -225,6 +225,17 @@ try {
   const GAMEJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack'].map((g) => read('arcade/js/games/' + g + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
   const said = [...GAMEJS.matchAll(/(["'`])((?:(?!\1).){0,200}?)\1/g)].map((m) => m[2]).filter((t) => /drand|on-chain|pool cap|another wallet|Multiplayer|rides the same rocket/i.test(t) && !/^\/|\\|^[\w.]+$/.test(t));
   check('  ...and nothing the game screens say is about a chain, drand, a pool or a wallet any more (none of it is true here)', said.length === 0, said.slice(0, 4).join(' | '));
+  /* owner, 2026-12-02: "Add in all the sports games that have their own servers to the arcade tab under Sendy.GG as available games for
+     people to play. Make it clear that all games in the arcade are in beta testing." */
+  const sgg = (/<section class="sgg-games"[\s\S]*?<\/section>/.exec(ARC) || [''])[0], links = [...sgg.matchAll(/<a class="sgg-game" href="https:\/\/sendy\.gg\/(\w+)" target="_blank" rel="noopener" data-tip="[^"]{8,}">/g)].map((m) => m[1]);
+  check('under the Sendy.GG banner the Arcade lists the nine sendy.gg games with a game server of their own (Send Golf and the eight Send Sports pages), each a new-tab link with its Beta chip',
+    ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && ARC.indexOf('id="sgg-games"') < ARC.indexOf('id="arc-frame"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling'
+    && (sgg.match(/class="beta-chip">Beta</g) || []).length === 9 && /no Send Power involved/.test(sgg), links.join());
+  const MAINJS = read('arcade/js/main.js');
+  check('  ...and every game in the Arcade says it is in beta testing: the page\'s hero (with a feedback link to Support) and how-it-works, the frame\'s header, lede and footer, every card and every game\'s head',
+    /<p class="arc-beta" id="arc-beta">🧪 <b>Every game in the Arcade is in beta testing<\/b>[\s\S]*?href="\/support#feedback"/.test(ARC) && /<li><b>Everything here is in beta\.<\/b>/.test(ARC)
+    && /<div class="beta-pill"[^>]*>Beta<\/div>/.test(PLAY) && /<b>In beta testing:<\/b>/.test(PLAY) && /every game is in beta testing/.test(PLAY)
+    && /<span class="tag beta">Beta<\/span>/.test(MAINJS) && /<h2><\/h2><span class="beta-pill"/.test(MAINJS));
   /* owner, 2026-11-30: "On the arcade tab do not use any gambling terms, use more play send type words" — every word the Arcade shows
      (the page, the frame, every game's screen, the result banners, Sendy's notes and tips for it) is a play or a send */
   const GAMBLE = /\b(?:stakes?|staked|bets?|betting|wager\w*|gambl\w*|odds|payouts?|pays|paid|jackpots?|cash[- ]?outs?|cashing|cashed|casino|house edge|rtp|chips?|profit|loss(?:es)?|winnings|prizes?|wins?|won|lose|lost)\b/i;

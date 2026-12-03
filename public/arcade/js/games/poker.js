@@ -26,7 +26,7 @@ async function call(path, body) {
 }
 
 const poker = {
-  key: "poker", icon: "♠️", tag: "Live · test", rtp: "Live tables · 1% of a hand that sees a flop stays with the Arcade",
+  key: "poker", icon: "♠️", tag: "Live tables", rtp: "Live tables · 1% of a hand that sees a flop stays with the Arcade",
   blurb: "Hold'em against other members at live tables, with your Send Power. A test version.",
   mount({ ctl, board, api }) {
     const S = { alive: true, tables: [], cur: null, view: null, v: 0, ctrl: null, at: 0, signedIn: !!api.S.player, seen: 0, lastNo: 0, myTurn: false };

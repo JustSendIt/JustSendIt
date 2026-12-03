@@ -30,7 +30,9 @@ function postEl(p) {
   el.dataset.score = p.score;
   const uHref = '/u/' + encodeURIComponent(p.username);
   if (p.accent) el.style.borderColor = p.accent + '55';
-  const ava = p.avatar_img
+  // a visitor's question with no account behind it (p.guest, /support only) has no profile to link to
+  const ava = p.guest ? '<span class="post-avatar" aria-hidden="true">' + esc(p.avatar) + '</span>'
+    : p.avatar_img
     ? '<a href="' + uHref + '" aria-hidden="true" tabindex="-1">' + window.avatarHTML(p.avatar_img, 'post-avatar', 'style="object-fit:cover;"') + '</a>'
     : '<a class="post-avatar" href="' + uHref + '" aria-hidden="true" tabindex="-1" style="text-decoration:none;">' + esc(p.avatar) + '</a>';
   const up = p.myVote === 1, down = p.myVote === -1, sTxt = fmtScore(p.score);
@@ -70,7 +72,8 @@ function postEl(p) {
     : '';
   el.innerHTML = comm +
     '<div class="post-head">' + ava +
-      '<div><div class="who"><a class="handle" href="' + uHref + '" style="text-decoration:none;' + (p.accent ? 'color:' + esc(p.accent) : '') + '">@' + esc(p.username) + '</a>' + (window.ogBadge ? ogBadge(p.og) : '') + '</div>' +
+      '<div><div class="who">' + (p.guest ? '<span class="handle">' + esc(p.username) + '</span><span class="post-guest" data-tip="Asked without an account: guests can ask one question an hour">guest</span>'
+        : '<a class="handle" href="' + uHref + '" style="text-decoration:none;' + (p.accent ? 'color:' + esc(p.accent) : '') + '">@' + esc(p.username) + '</a>' + (window.ogBadge ? ogBadge(p.og) : '')) + '</div>' +
       '<div class="when">' + timeAgo(p.created_at) + (p.via ? ' · <span class="post-via" data-tip="Posted from ' + esc(p.via) + ' by @' + esc(p.username) + ', who let that app post to their Send Wall">📸 via ' + esc(p.via) + '</span>' : '') + '</div></div>' +
     '</div>' +
     (p.text ? '<div class="post-body">' + (window.richText ? richText(p.text, p.tokens) : esc(p.text)) + '</div>' : '') + // $TICKERs → token chips (tokentext.js)

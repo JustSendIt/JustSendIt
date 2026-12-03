@@ -72,6 +72,7 @@
 <header class="np-hero">
   <h1 class="section-title display green">Arcade 🕹️</h1>
   <p class="section-sub">Ten games from SendArcade — <b>Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip and Send Poker</b> — played with your <b>Send&nbsp;Power</b>. <b>Send Poker</b>, a test version, is Hold’em at live tables against other members. Play with as much of it as you like: a good send adds to it, a miss takes it away, and your level and your place on the leaderboard move with it. Not signed in? <b>Play free</b> with 1,000 free Send Power, and make up to 10,000 of it real when you sign up and verify your $SEND holdings.</p>
+  <p class="arc-beta" id="arc-beta">🧪 <b>Every game in the Arcade is in beta testing</b>: the ten Send Power games and the Sendy.GG games alike. Rules, screens and how a game plays may change while it is tested, and something may not work as it should. <a href="/support#feedback" data-tip="Opens the Support page to tell us what worked and what broke">Send feedback</a></p>
   <p class="np-hero-warn">🎮 <b>Send Power only.</b> Send Power is this site’s points: it has no monetary value, it can’t be bought, sold or turned into money, and no coin, wallet or money is involved in any play. 18+. Entertainment only.</p>
 </header>
 
@@ -86,6 +87,26 @@
       <span class="sgg-banner-go" aria-hidden="true">See it →</span>
     </a>
 
+    <!-- Sendy.GG's games with game servers of their own (owner, 2026-12-02: "Add in all the sports games that have their own servers
+         to the arcade tab under Sendy.GG as available games for people to play"): Send Golf (its server game/meta/golf.mjs) and the
+         eight Send Sports (game/meta/sports.mjs, one room per party code), each opening its own page on sendy.gg. The pages are
+         SendyGG's routes (GOLF + SPORT_PAGES in public/js/routes.js); the sizes are each sport's SPORT.sizes. -->
+    <section class="sgg-games" id="sgg-games" aria-labelledby="sgg-games-h">
+      <h2 class="arc-h" id="sgg-games-h">🏟️ Sendy.GG games</h2>
+      <p class="sgg-games-sub">Sendy Universe’s sports, each played live on a game server of its own at sendy.gg: start a party and share its code with friends, or play against NPCs. Free to play, with no Send Power involved. Each opens on sendy.gg in a new tab.</p>
+      <ul class="sgg-games-list">
+        <li><a class="sgg-game" href="https://sendy.gg/golf" target="_blank" rel="noopener" data-tip="Opens Send Golf on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">⛳</span><span class="sgg-game-t"><b>Send Golf <span class="beta-chip">Beta</span></b><span>Golf · 18 holes, real ball flight and an NPC caddy; solo or up to 8</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/soccer" target="_blank" rel="noopener" data-tip="Opens Send Soccer on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">⚽</span><span class="sgg-game-t"><b>Send Soccer <span class="beta-chip">Beta</span></b><span>Soccer · 1 v 1 up to 11 a side, with offside, fouls and penalties</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/football" target="_blank" rel="noopener" data-tip="Opens Send Football on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">🏈</span><span class="sgg-game-t"><b>Send Football <span class="beta-chip">Beta</span></b><span>Football · 5 to 11 a side, plays and defenses called in the huddle</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/basketball" target="_blank" rel="noopener" data-tip="Opens Send Hoops on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">🏀</span><span class="sgg-game-t"><b>Send Hoops <span class="beta-chip">Beta</span></b><span>Basketball · 1 v 1 up to 5 a side, with fouls and free throws</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/baseball" target="_blank" rel="noopener" data-tip="Opens Send Slugger on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">⚾</span><span class="sgg-game-t"><b>Send Slugger <span class="beta-chip">Beta</span></b><span>Baseball · 4 to 9 a side, with a pitch plan for every at-bat</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/hockey" target="_blank" rel="noopener" data-tip="Opens Send Hockey on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">🏒</span><span class="sgg-game-t"><b>Send Hockey <span class="beta-chip">Beta</span></b><span>Ice hockey · 1 v 1 up to 6 a side, with icing and offside</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/tennis" target="_blank" rel="noopener" data-tip="Opens Send Tennis on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">🎾</span><span class="sgg-game-t"><b>Send Tennis <span class="beta-chip">Beta</span></b><span>Tennis · singles or doubles, with real ball drag and lets</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/volleyball" target="_blank" rel="noopener" data-tip="Opens Send Volley on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">🏐</span><span class="sgg-game-t"><b>Send Volley <span class="beta-chip">Beta</span></b><span>Volleyball · 1 v 1 up to 6 a side</span></span></a></li>
+        <li><a class="sgg-game" href="https://sendy.gg/bowling" target="_blank" rel="noopener" data-tip="Opens Send Bowling on sendy.gg in a new tab"><span class="sgg-game-ico" aria-hidden="true">🎳</span><span class="sgg-game-t"><b>Send Bowling <span class="beta-chip">Beta</span></b><span>Bowling · 1 to 4 a side, taking turns on four lanes</span></span></a></li>
+      </ul>
+    </section>
+
     <!-- the games: SendArcade's own screens in a frame of this site (/arcade/play, public/arcade/), so its styles stay its own;
          every play goes to /api/arcade/play (lib/arcade.js). The frame asks this page to open the sign-in (arcadepage.js). -->
     <section class="arc-play" id="arc-play" aria-labelledby="arc-play-h">
@@ -97,6 +118,7 @@
     <section class="card arc-how" id="arc-how" aria-labelledby="arc-how-h">
       <h2 class="arc-h" id="arc-how-h">📖 How the Arcade works</h2>
       <ul>
+        <li><b>Everything here is in beta.</b> Every game in the Arcade, the ten played with Send Power and the Sendy.GG games, is still being tested: a rule, a screen or a number may change, and something may break. Tell us on the <a href="/support#feedback">Support page</a> when it does.</li>
         <li><b>Play free first.</b> Signed out, you play with a free stack of 1,000 Send Power, kept for this browser and topped back up to 1,000 each day it runs low. It moves no one’s Send Power. Sign up and verify your $SEND holdings (link the wallet that holds them on your profile), then press <b>Make it real</b>: up to 10,000 of it becomes real Send Power on your account, once per account.</li>
         <li><b>You play with Send Power.</b> Sign in, pick a game, choose how much Send Power to play — any whole number, up to all you have — and send it. It comes off your Send Power as you play, and whatever the game sends back goes straight in.</li>
         <li><b>The games are SendArcade’s.</b> Each one keeps SendArcade’s table of what it sends back, and 1% of every play stays with the Arcade, so over many plays a little less comes back than you put in. Each game’s card shows how much comes back on average.</li>

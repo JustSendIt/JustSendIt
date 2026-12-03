@@ -156,7 +156,8 @@ function renderLobby() {
     const meta = S.cfg.games.find((x) => x.key === g.key); if (!meta) continue;
     const a = document.createElement("a");
     a.className = "card"; a.href = `#/play/${meta.key}`;
-    a.innerHTML = '<span class="tag"></span><span class="icon" aria-hidden="true"></span><h3></h3><p></p><p class="rtp-line"></p>';
+    // every game is in beta testing (owner, 2026-12-02): each card says so beside its tag
+    a.innerHTML = '<span class="tags"><span class="tag"></span><span class="tag beta">Beta</span></span><span class="icon" aria-hidden="true"></span><h3></h3><p></p><p class="rtp-line"></p>';
     a.querySelector(".tag").textContent = g.tag; a.querySelector(".icon").textContent = g.icon;
     a.querySelector("h3").textContent = meta.name; a.querySelector("p").textContent = g.blurb; a.querySelector(".rtp-line").textContent = g.rtp;
     lobby.append(a);
@@ -176,7 +177,7 @@ function route() {
   }
   $("hero").hidden = true; $("lobby").hidden = true; stage.hidden = false;
   stage.innerHTML = `<div class="stage-head">
-      <a class="btn ghost sm" href="#/">← All games</a><h2></h2><span class="rtp"></span>
+      <a class="btn ghost sm" href="#/">← All games</a><h2></h2><span class="beta-pill" title="This game is in beta testing: it may change, and something may not work as it should">Beta</span><span class="rtp"></span>
       <span class="grow"></span>
       <button class="btn ghost sm" id="feedBtn" type="button" title="Your plays" aria-label="Your plays">📜</button>
       <button class="btn ghost sm" id="fsBtn" type="button" title="Full screen" aria-label="Full screen">⛶</button>
