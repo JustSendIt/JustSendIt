@@ -229,8 +229,18 @@ try {
      people to play. Make it clear that all games in the arcade are in beta testing." */
   const sgg = (/<section class="sgg-games"[\s\S]*?<\/section>/.exec(ARC) || [''])[0], links = [...sgg.matchAll(/<a class="sgg-game" href="https:\/\/sendy\.gg\/(\w+)" target="_blank" rel="noopener" data-tip="[^"]{8,}">/g)].map((m) => m[1]);
   check('under the Sendy.GG banner the Arcade lists the nine sendy.gg games with a game server of their own (Send Golf and the eight Send Sports pages), each a new-tab link with its Beta chip',
-    ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && ARC.indexOf('id="sgg-games"') < ARC.indexOf('id="arc-frame"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling'
+    ARC.indexOf('id="arc-universe"') < ARC.indexOf('class="sgg-banner"') && ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling'
     && (sgg.match(/class="beta-chip">Beta</g) || []).length === 9 && /no Send Power involved/.test(sgg), links.join());
+  /* owner, 2026-12-02: "have Sendy Universe games be a tab on the Send Arcade, make that the main game hub that shows all the games
+     available to Send users" */
+  const tabsHtml = (/<div class="arc-tabs" id="arc-tabs" role="tablist"[\s\S]*?<\/div>/.exec(ARC) || [''])[0], hub = (/<section class="arc-panel arc-hub" id="arc-hub"[\s\S]*?<\/section>/.exec(ARC) || [''])[0];
+  const IDX = read('arcade/js/games/index.js'), keys = [...IDX.matchAll(/^import (\w+) from/gm)].map((m) => m[1]);
+  const hubArc = [...hub.matchAll(/data-game="(\w+)"/g)].map((m) => m[1]), hubUni = [...hub.matchAll(/href="https:\/\/sendy\.gg\/(\w*)"/g)].map((m) => m[1]);
+  const PJ = read('arcadepage.js');
+  check('the Arcade is the game hub: three tabs (All games, Send Arcade, Sendy Universe), All games first and shown, listing every Send Arcade game (each opening in the frame) and Sendy Universe with every sendy.gg game',
+    /aria-controls="arc-hub" aria-selected="true"[^>]*>🎮 All games/.test(tabsHtml) && /aria-controls="arc-play"[^>]*>🕹️ Send Arcade/.test(tabsHtml) && /aria-controls="arc-universe"[^>]*>💎 Sendy Universe/.test(tabsHtml)
+    && hubArc.join() === keys.join() && hubUni.join() === ',' + links.join() && /<section class="arc-play arc-panel" id="arc-play" role="tabpanel"[^>]*hidden>/.test(ARC) && /id="arc-universe" role="tabpanel"[^>]*hidden>/.test(ARC)
+    && /frame\.contentWindow\.location\.hash = want/.test(PJ) && /e\.key === 'ArrowRight'/.test(PJ), JSON.stringify([hubArc, keys, hubUni]));
   const MAINJS = read('arcade/js/main.js');
   check('  ...and every game in the Arcade says it is in beta testing: the page\'s hero (with a feedback link to Support) and how-it-works, the frame\'s header, lede and footer, every card and every game\'s head',
     /<p class="arc-beta" id="arc-beta">🧪 <b>Every game in the Arcade is in beta testing<\/b>[\s\S]*?href="\/support#feedback"/.test(ARC) && /<li><b>Everything here is in beta\.<\/b>/.test(ARC)
@@ -278,12 +288,12 @@ else {
     await cdp('Page.enable'); await cdp('Page.navigate', { url: BASE + '/robots.txt' }); await sleep(400);
     await ev("try { localStorage.setItem('jsi-tour-v1', 'done'); } catch {}");
     // signed out first: free play
-    await cdp('Page.navigate', { url: BASE + '/arcade' });
+    await cdp('Page.navigate', { url: BASE + '/arcade#arcade' });
     let gview = null; for (let i = 0; i < 80 && !gview; i++) { await sleep(150); gview = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; const st = d && d.getElementById('freeStrip'); return st && !st.hidden && d.querySelectorAll('.card').length === 10 ? { strip: st.textContent.replace(/\\s+/g, ' ').trim(), label: d.getElementById('balLabel').textContent, bal: d.getElementById('balAmt').textContent, signup: d.getElementById('signinBtn').textContent } : null; })()"); }
     check('in Chrome, signed out: the frame offers free play — "Free Send Power" 1,000 in the header, and a strip saying how up to 10,000 of it becomes real (sign up, verify $SEND)',
       gview && gview.label === 'Free Send Power' && gview.bal === '1,000' && /You’re playing with 1,000 free Send Power/.test(gview.strip) && /up to 10,000 of it becomes real Send Power/.test(gview.strip) && gview.signup === 'Sign up', JSON.stringify(gview));
     await cdp('Network.setCookie', { name: 'sid', value: u.sid, domain: 'localhost', path: '/' });
-    await cdp('Page.navigate', { url: BASE + '/arcade' });
+    await cdp('Page.navigate', { url: BASE + '/arcade?as=member#arcade' });   // (a new address: the same one with only its #mark would not load the page again)
     let ready = null; for (let i = 0; i < 80 && !ready; i++) { await sleep(150); ready = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; return d && d.querySelectorAll('.card').length === 10 && d.getElementById('balAmt').textContent === '800' ? true : null; })()"); }
     const shown = await ev("(() => { const d = document.getElementById('arc-frame').contentDocument; return { cards: d.querySelectorAll('.card').length, bal: d.getElementById('balAmt').textContent, framed: d.documentElement.classList.contains('framed'), hero: getComputedStyle(d.getElementById('hero')).display, signin: d.getElementById('signinBtn').hidden }; })()");
     check('in Chrome, /arcade shows the ten games in its frame with the member\'s own Send Power (800), the frame\'s own hero hidden under the page\'s', ready && shown.cards === 10 && shown.bal === '800' && shown.framed && shown.hero === 'none' && shown.signin, JSON.stringify(shown));

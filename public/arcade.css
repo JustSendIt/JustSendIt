@@ -61,3 +61,20 @@
 .sgg-game-t b { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; color: var(--diamond, #9fe0ff); font-size: max(var(--text-floor), 1rem); }
 .sgg-game-t span { color: var(--text-dim); font-size: max(var(--text-floor), 0.82rem); line-height: 1.4; }
 .sgg-game-t b .beta-chip { color: var(--gold, #ffb340); }
+
+/* ---------- the game hub (owner, 2026-12-02): three tabs over All games, the Send Arcade and Sendy Universe ---------- */
+.arc-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
+.arc-tab { min-height: 44px; padding: 0 1.1rem; border-radius: 999px; border: 1.5px solid var(--ink-4); background: var(--ink-2); color: var(--text); font: inherit; font-weight: 800;
+  font-size: max(var(--text-floor), 0.95rem); cursor: pointer; }
+.arc-tab:hover { border-color: var(--green-bright); }
+.arc-tab[aria-selected="true"] { background: var(--green-bright); border-color: var(--green-bright); color: #0a0d05; }
+.arc-tab:focus-visible { outline: 3px solid var(--diamond, #9fe0ff); outline-offset: 3px; }
+.arc-panel[hidden] { display: none; }
+.arc-hub { margin: 0 0 1.2rem; }
+.arc-hub .arc-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; margin-top: 0.4rem; }
+.arc-hub .arc-hub-list + .arc-h { margin-top: 1.4rem; }
+.arc-h-sub { font-family: 'Rubik', system-ui, sans-serif; letter-spacing: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.85rem); font-weight: 600; }
+.arc-game .sgg-game-t b { color: var(--green-bright); }
+.arc-game:hover { border-color: var(--green-bright); }
+/* the site's sections carry 72px of padding (styles.css); the hub's panels sit right under their tabs */
+.arc-hub, #arc-universe, .sgg-games { padding: 0; }

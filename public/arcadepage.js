@@ -12,6 +12,40 @@
     // free play's "Sign up": the site's sign-up, where it has one (the sign-in dialog opens on its own choice otherwise)
     if (e.data.type === 'arcade:signup' && window.AUTH) { if (typeof AUTH.openSignup === 'function') AUTH.openSignup(); else if (typeof AUTH.open === 'function') AUTH.open(); }
   });
+  /* The game hub's tabs (owner, 2026-12-02: "have Sendy Universe games be a tab on the Send Arcade, make that the main game hub that
+     shows all the games available to Send users"): All games (the hub, with no mark in the address), Send Arcade (#arcade, the frame)
+     and Sendy Universe (#universe). A Send Arcade game on the hub opens in the Send Arcade tab, in the frame. */
+  const tabs = [...document.querySelectorAll('#arc-tabs [role="tab"]')];
+  function show(name, focus) {
+    const t = tabs.find((x) => x.dataset.tab === name) || tabs[0];
+    for (const x of tabs) {
+      const on = x === t, panel = document.getElementById(x.getAttribute('aria-controls'));
+      x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1;
+      if (panel) panel.hidden = !on;
+    }
+    if (focus) t.focus();
+    return t.dataset.tab;
+  }
+  const mark = (name) => history.replaceState(history.state, '', name === 'all' ? location.pathname + location.search : '#' + name);
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => mark(show(t.dataset.tab)));
+    t.addEventListener('keydown', (e) => {
+      const j = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
+      if (j < 0) return;
+      e.preventDefault(); mark(show(tabs[j].dataset.tab, true));
+    });
+  });
+  document.querySelectorAll('#arc-hub [data-game]').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    mark(show('arcade'));
+    const want = '#/play/' + a.dataset.game;
+    try { frame.contentWindow.location.hash = want; } catch { frame.src = '/arcade/play' + want; }
+    frame.scrollIntoView({ block: 'start' });
+  }));
+  const fromAddress = () => { const n = location.hash.slice(1); if (!n || tabs.some((t) => t.dataset.tab === n)) show(n || 'all'); };
+  fromAddress();
+  window.addEventListener('hashchange', fromAddress);
+
   let who;   // undefined until the first answer about who is signed in
   document.addEventListener('auth:change', (e) => {
     const u = e.detail && e.detail.username ? e.detail.username : null;

@@ -63,7 +63,7 @@ try {
   check('  ...its badge rides the text floor and is styled once, in sendygg.css', /\.sgg-badge \{[^}]*font-size: max\(var\(--text-floor\), [^}]*\}/.test(ACSS) && !/sgg-badge/.test(read('arcade.css')));
   // the banner on the Arcade, and the tab on every page with a menu
   const ban = (/<a class="sgg-banner" href="\/sendygg"[^>]*>[\s\S]*?<\/a>/.exec(ARC) || [''])[0];
-  check('the Arcade carries a banner to the Sendy.GG page (described, with the still, and nothing of the card left on the Arcade)', /data-tip="[^"]{8,}"/.test(ban) && /src="assets\/sendygg-welcome\.jpg"/.test(ban) && /Sendy Universe on Sendy\.GG/.test(ban) && !/id="sendygg"/.test(ARC) && ARC.indexOf(ban) < ARC.indexOf('id="arc-frame"'), ban.slice(0, 200));
+  check('the Arcade carries a banner to the Sendy.GG page on its Sendy Universe tab (described, with the still, and nothing of the card left on the Arcade)', /data-tip="[^"]{8,}"/.test(ban) && /src="assets\/sendygg-welcome\.jpg"/.test(ban) && /Sendy Universe on Sendy\.GG/.test(ban) && !/id="sendygg"/.test(ARC) && ARC.indexOf('id="arc-universe"') > 0 && ARC.indexOf('id="arc-universe"') < ARC.indexOf(ban), ban.slice(0, 200));
   const menus = readdirSync(PUB).filter((f) => f.endsWith('.html') && /<div class="nav-menu"/.test(read(f)));
   const noTab = menus.filter((f) => !/<a (?:class="active" )?href="\/sendygg"(?: aria-current="page")?>Sendy\.GG<\/a>/.test(read(f)));
   check('  ...and every page with a menu has the Sendy.GG tab (the Sendy.GG page marks it as the page)', menus.length >= 16 && !noTab.length && /<a class="active" href="\/sendygg" aria-current="page">Sendy\.GG<\/a>/.test(HTML), noTab.join(' ') || menus.length);

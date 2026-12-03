@@ -25,7 +25,7 @@ const PAGES = {
   'market.html':      ['Market Data — Just Send It', 'index'],
   'tracker.html':     ['Robinhood Chain Wallet Tracker: Holdings, PNL — Just Send It', 'index'],
   'developers.html':  ['Sign in with Send for Developers — Just Send It', 'index'],
-  'arcade.html':      ['Arcade: Ten Games Played with Send Power — Just Send It', 'index'],   // SendArcade's games, played with Send Power (2026-11-29)
+  'arcade.html':      ['Arcade: Every $Send Game in One Hub — Just Send It', 'index'],   // SendArcade's games, played with Send Power (2026-11-29)
   'sendygg.html':     ['Sendy.GG: Sendy Universe, a Free 3D Game — Just Send It', 'index'],   // its own page since 2026-11-29
   'communities.html': ['Token Communities on Robinhood Chain — Just Send It', 'index'],
   'support.html':     ['Support Board: Ask & Answer Questions — Just Send It', 'index'],
