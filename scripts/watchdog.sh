@@ -94,7 +94,7 @@ if [ -n "$PID" ] && [ "$(num "$PID")" != 0 ]; then
   [ -n "${PSTAT:-}" ] && SERVER="{\"pid\":$PID,\"stat\":\"$(printf '%s' "$PSTAT" | tr -cd 'A-Za-z+<>')\",\"rssKB\":$(num "$PRSS")}"
 fi
 heaviest() {
-  ps -Ao pid=,rss=,comm= -m 2>/dev/null | head -n 6 | while read -r p r c; do
+  ps -Ao pid=,rss=,comm= 2>/dev/null | sort -k2,2nr | head -n 6 | while read -r p r c; do   # sort, not ps -m: on Linux -m lists threads
     local n=${c##*/} a d= w
     a=$(ps -o args= -p "$p" 2>/dev/null)
     case "$n" in
