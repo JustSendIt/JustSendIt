@@ -335,6 +335,23 @@ try {
     check('the "Add an email & password" toggle and the two-factor box are 44px touch targets (the toggle keeps its triangle)',
       /#inv-join-extra summary \{[^}]*min-height: 44px;[^}]*padding-block: 0\.55rem;/.test(INV_CSS) && !/#inv-join-extra summary \{[^}]*display:/.test(INV_CSS)
       && /#inv-join-panel \.w-opt \{[^}]*min-height: 44px;/.test(INV_CSS));
+    /* owner, 2026-12-04: "make the default sign-in wallet the RobinHood wallet" */
+    const RH_C = (/function isRH\(v\) \{[^\n]*\}/.exec(WALLET_C) || [''])[0];
+    let isRH = () => null;
+    try { isRH = new Function('RH_RDNS', RH_C + '\nreturn isRH;')((/const RH_RDNS = '([^']+)';/.exec(WALLET_C) || [])[1]); } catch (e) { check('isRH could be lifted out and run', false, e.message); }
+    check('Robinhood Wallet is the default: known by the rdns it registered (com.robinhood.wallet) or its isRobinhoodMobileWallet flag, never by a name alone',
+      isRH({ info: { rdns: 'com.robinhood.wallet', name: 'Robinhood Wallet' }, provider: {} }) === true && isRH({ info: { rdns: 'legacy:Browser Wallet' }, provider: { isRobinhoodMobileWallet: true } }) === true
+      && isRH({ info: { rdns: 'io.metamask', name: 'Robinhood Wallet' }, provider: { isMetaMask: true } }) === false && isRH(null) === false);
+    check('  ...an old-style provider with the flag is named Robinhood Wallet', /const legacyName = eth\.isRobinhoodMobileWallet \? 'Robinhood Wallet'/.test(WALLET_C) && /const nm = p\.isRobinhoodMobileWallet \? 'Robinhood Wallet'/.test(WALLET_C));
+    check('  ...it sorts first, ahead of the registry order', /\.sort\(\(a, b\) => \(isRH\(b\) - isRH\(a\)\) \|\| \(knownRank\(a\.info\) - knownRank\(b\.info\)\)\)/.test(WALLET_C));
+    check('  ...its row is marked the default and takes the focus before the wallet used last',
+      /if \(rh\) b\.setAttribute\('data-default', ''\);/.test(WALLET_C) && /const first = overlay\.querySelector\('\.wc-item\[data-default\]'\) \|\| overlay\.querySelector\('\.wc-item\[data-last\]'\)/.test(WALLET_C));
+    check('  ...the other wallets follow under "Other wallets"', (WALLET_C.match(/sub\.textContent = 'Other wallets'/g) || []).length === 2);
+    check('  ...not in this browser: "Get" (its official page) on a computer, "Open" (its app link, with this page\'s link copied) on a phone, at the top and not again below',
+      /if \(!rhHere\) \{[\s\S]{0,400}?get\.href = RH\.get; get\.target = '_blank';/.test(WALLET_C) && /open\.href = RH\.app;/.test(WALLET_C) && /navigator\.clipboard\.writeText\(location\.href\)/.test(WALLET_C)
+      && /k\.key !== 'robinhood' && !detected\.has\(k\.key\)/.test(WALLET_C) && /app: 'robinhood-wallet:\/\/'/.test(WALLET_C));
+    check('  ...and with no other wallet in this browser, the "no wallet" line goes after its row, never over it',
+      /listEl\.insertAdjacentHTML\('beforeend', '<p class="wc-empty">No other wallet detected/.test(WALLET_C) && !/listEl\.innerHTML = '<p class="wc-empty">/.test(WALLET_C));
     /* SU-6 */
     check('closing the ticket empties its password fields and its "Opening your wallet…" line',
       /function close\(\) \{[\s\S]*?for \(const id of \['inv-join-pw', 'inv-join-pw2'\]\) \{ const i = \$\(id\); if \(i\) i\.value = ''; \}\s*const je = \$\('inv-join-err'\); if \(je\) je\.textContent = '';[\s\S]*?jsi:modalclose/.test(INV_C));

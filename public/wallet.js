@@ -30,19 +30,27 @@
   function foldLegacy() {
     const eth = window.ethereum;
     if (!eth) return;
-    const legacyName = eth.isMetaMask ? 'MetaMask' : eth.isCoinbaseWallet ? 'Coinbase Wallet' : eth.isRabby ? 'Rabby' : eth.isTrust ? 'Trust Wallet' : eth.isBraveWallet ? 'Brave Wallet' : 'Browser Wallet';
+    const legacyName = eth.isRobinhoodMobileWallet ? 'Robinhood Wallet' : eth.isMetaMask ? 'MetaMask' : eth.isCoinbaseWallet ? 'Coinbase Wallet' : eth.isRabby ? 'Rabby' : eth.isTrust ? 'Trust Wallet' : eth.isBraveWallet ? 'Brave Wallet' : 'Browser Wallet';
     const arr = Array.isArray(eth.providers) && eth.providers.length ? eth.providers : [eth];
     for (const p of arr) {
       // skip if an EIP-6963 entry already exposes this exact provider object
       let dup = false; discovered.forEach(v => { if (v.provider === p) dup = true; });
       if (dup) continue;
-      const nm = p.isMetaMask ? 'MetaMask' : p.isCoinbaseWallet ? 'Coinbase Wallet' : p.isRabby ? 'Rabby' : p.isTrust ? 'Trust Wallet' : p.isBraveWallet ? 'Brave Wallet' : legacyName;
+      const nm = p.isRobinhoodMobileWallet ? 'Robinhood Wallet' : p.isMetaMask ? 'MetaMask' : p.isCoinbaseWallet ? 'Coinbase Wallet' : p.isRabby ? 'Rabby' : p.isTrust ? 'Trust Wallet' : p.isBraveWallet ? 'Brave Wallet' : legacyName;
       const kk = 'legacy:' + nm;
       if (!discovered.has(kk)) discovered.set(kk, { info: { name: nm, rdns: kk, icon: '' }, provider: p });
     }
   }
 
-  function list() { foldLegacy(); return Array.from(discovered.values()).sort((a, b) => knownRank(a.info) - knownRank(b.info)); }
+  /* Robinhood Wallet is the default wallet to sign in with (owner, 2026-12-04: "make the default sign-in wallet the RobinHood
+     wallet"): first in the picker and focused, or — not in this browser — "Get Robinhood Wallet" (a computer) / "Open in
+     Robinhood Wallet" (a phone) at the top, the other wallets below. It is a phone app whose own Web3 browser gives pages a
+     wallet (no extension). Known by what Robinhood registered for it in the wallet registry (id 8837dd94…683e, read
+     2026-12-04): EIP-6963 rdns com.robinhood.wallet, the flag isRobinhoodMobileWallet on the provider it injects, and the
+     app link robinhood-wallet:// (the KNOWN entry's `app`). A name alone never makes a wallet the default. */
+  const RH_RDNS = 'com.robinhood.wallet';
+  function isRH(v) { return !!v && ((v.info && v.info.rdns === RH_RDNS) || !!(v.provider && v.provider.isRobinhoodMobileWallet)); }
+  function list() { foldLegacy(); return Array.from(discovered.values()).sort((a, b) => (isRH(b) - isRH(a)) || (knownRank(a.info) - knownRank(b.info))); }
   const isMobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   function hasInjected() { return list().length > 0; }
 
@@ -82,7 +90,7 @@
      no way to connect here; Ctrl Wallet (ex-XDEFI) shut down in Aug 2026. */
   const FEATURED = 8;
   const KNOWN = [
-    { key: 'robinhood', name: 'Robinhood Wallet', emoji: '🪶', re: /robinhood/i, chain: true, badge: 'Supports Robinhood Chain', get: 'https://robinhood.com/wallet/' },
+    { key: 'robinhood', name: 'Robinhood Wallet', emoji: '🪶', re: /robinhood/i, chain: true, badge: 'Supports Robinhood Chain', get: 'https://robinhood.com/wallet/', app: 'robinhood-wallet://' },
     { key: 'phantom', name: 'Phantom', emoji: '👻', re: /phantom/i, chain: true, badge: 'Supports Robinhood Chain', get: 'https://phantom.com/download', deep: (full, bare) => 'https://phantom.app/ul/browse/' + encodeURIComponent(full) + '?ref=' + encodeURIComponent(location.origin) },
     /* GMGN holds its wallets for you and gives no way to sign a message for another site, so it cannot connect here.
        `burn`: in the main list wherever a wallet is being proved (connect({ burn: true })), and its row opens Burn
@@ -159,31 +167,66 @@
     const listEl = overlay.querySelector('#wc-list');
     const footEl = overlay.querySelector('#wc-foot');
     const detected = new Set(wraps.map(v => { const k = knownFor(v.info); return k ? k.key : null; }).filter(Boolean));
+    const rhHere = wraps.some(isRH);
+    const RH = KNOWN.find(k => k.key === 'robinhood');
     listEl.innerHTML = '';
-    // 1) wallets detected in this browser → one-tap Connect (popular ones sorted first, branded)
+    // 0) Robinhood Wallet, the default, not in this browser: how to get it (a computer) or open this page in it (a phone)
+    if (!rhHere) {
+      const head = (label) => '<span class="wc-ico wc-ico-emoji" aria-hidden="true">' + RH.emoji + '</span><span class="wc-name">' + esc(RH.name) + badgeHTML(RH) + '</span><span class="wc-go" aria-hidden="true">' + label + '</span>';
+      const get = document.createElement('a');
+      get.href = RH.get; get.target = '_blank'; get.rel = 'noopener nofollow';
+      get.className = 'wc-deep wc-feat wc-rh wc-rh-get';
+      if (isMobile()) {
+        // its app link opens the app; the page's link goes on the clipboard for its Web3 browser (the globe)
+        const open = document.createElement('a');
+        open.href = RH.app; open.rel = 'noopener nofollow';
+        open.className = 'wc-deep wc-feat wc-rh wc-rh-open';
+        open.innerHTML = head('Open ↗');
+        open.setAttribute('data-tip', 'Copies this page\'s link and opens Robinhood Wallet: tap Web3 (the globe), paste the link, then Connect');
+        const said = document.createElement('p');
+        said.className = 'wc-tip wc-rh-said'; said.hidden = true; said.setAttribute('role', 'status');
+        open.addEventListener('click', () => {
+          try { if (navigator.clipboard) navigator.clipboard.writeText(location.href).catch(() => {}); } catch {}
+          said.hidden = false;
+          said.textContent = 'Link copied. In Robinhood Wallet, tap Web3 (the globe), paste it, then Connect wallet there.';
+        });
+        get.innerHTML = '<span class="wc-ico wc-ico-emoji" aria-hidden="true">⬇️</span><span class="wc-name">Get ' + esc(RH.name) + '</span><span class="wc-go" aria-hidden="true">Get ↗</span>';
+        get.setAttribute('data-tip', 'Robinhood\'s own page for its wallet app (App Store, Google Play)');
+        listEl.append(open, said, get);
+      } else {
+        get.innerHTML = head('Get ↗');
+        get.setAttribute('data-tip', 'Robinhood\'s own page for its wallet app (App Store, Google Play). On your phone, open this page in its Web3 browser (the globe) and connect there');
+        listEl.appendChild(get);
+      }
+      if (wraps.length) { const sub = document.createElement('div'); sub.className = 'wc-sub'; sub.textContent = 'Other wallets'; listEl.appendChild(sub); }
+    }
+    // 1) wallets detected in this browser → one-tap Connect (Robinhood Wallet first and focused, popular ones next, branded)
     if (wraps.length) {
       const last = remembered();
       for (const v of wraps) {
         const k = knownFor(v.info);
+        const rh = isRH(v);
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'wc-item' + (k && k.chain ? ' wc-feat' : '');
+        b.className = 'wc-item' + (rh ? ' wc-feat wc-rh wc-default' : k && k.chain ? ' wc-feat' : '');
         const icon = v.info.icon
           ? '<img class="wc-ico" src="' + esc(v.info.icon) + '" alt="">'
           : '<span class="wc-ico wc-ico-emoji" aria-hidden="true">' + (k ? k.emoji : '👛') + '</span>';
         b.innerHTML = icon + '<span class="wc-name">' + esc(v.info.name || 'Wallet') + badgeHTML(k && !k.burn ? k : null) + (v === last ? '<span class="wc-badge wc-last">Last used</span>' : '') + '</span><span class="wc-go" aria-hidden="true">Connect →</span>';   // a detected one is tried like any wallet: no "can't sign" badge on it
-        b.setAttribute('data-tip', 'Connects using this wallet');
+        b.setAttribute('data-tip', rh ? 'Connects using Robinhood Wallet, the default' : 'Connects using this wallet');
         if (v === last) b.setAttribute('data-last', '');
+        if (rh) b.setAttribute('data-default', '');
         b.addEventListener('click', () => finish(v));
         listEl.appendChild(b);
+        if (rh && wraps.length > 1 && !listEl.querySelector('.wc-sub')) { const sub = document.createElement('div'); sub.className = 'wc-sub'; sub.textContent = 'Other wallets'; listEl.appendChild(sub); }
       }
     } else {
-      listEl.innerHTML = '<p class="wc-empty">No wallet detected in this browser.' + (pickOpts.burn ? ' Using GMGN, or a wallet inside an app? Prove it by a burn — below.' : '') + '</p>';
+      listEl.insertAdjacentHTML('beforeend', '<p class="wc-empty">No other wallet detected in this browser.' + (pickOpts.burn ? ' Using GMGN, or a wallet inside an app? Prove it by a burn — below.' : '') + '</p>');   // after Robinhood Wallet's row, never over it
     }
     // 2) popular hot wallets you don't have here yet → open in-app (mobile) or get the app
     const mobile = isMobile();
     const full = location.href, bare = location.host + location.pathname + location.search;
-    const undetected = KNOWN.filter(k => !detected.has(k.key) && (!k.burn || pickOpts.burn));   // GMGN only where a wallet is being proved
+    const undetected = KNOWN.filter(k => k.key !== 'robinhood' && !detected.has(k.key) && (!k.burn || pickOpts.burn));   // GMGN only where a wallet is being proved; Robinhood Wallet is at the top already
     footEl.innerHTML = '';
     if (undetected.length) {
       footEl.innerHTML = '<div class="wc-sub">' + (wraps.length ? 'More wallets' : (mobile ? '📱 Open this page in a wallet app’s own browser — or get one' : 'Wallets — get one, then reload')) + '</div>';
@@ -209,7 +252,7 @@
       // every wallet on the market, the best-fitting first (owner: all of them visible where people sign up)
       for (const k of undetected) footEl.appendChild(row(k));
       // wallets that ship Robinhood Chain are called out; most other EVM wallets can add it (chain id 4663), a few run a fixed list
-      if (!detected.has('robinhood')) {
+      if (!rhHere) {
         const tip = document.createElement('p');
         tip.className = 'wc-tip';
         tip.innerHTML = '🪶 <b>On Robinhood Chain?</b> Robinhood Wallet, Phantom, Rabby, Coinbase Wallet and Uniswap Wallet ship it. Most other wallets here can add the network (chain ID 4663); a few run a fixed list and can\'t. On a phone, open this page in the wallet\'s in-app <b>Web3 browser</b>.';
@@ -245,8 +288,8 @@
     if (window.SFX) SFX.play('open');
     prevOverflow = document.body.style.overflow;   // the sign-in modal or the ticket beneath may hold the scroll lock — hand it back, not ''
     document.body.style.overflow = 'hidden';
-    // the wallet this browser used last, else its first wallet, else the first in the list: one press, as before the list opened every time
-    const first = overlay.querySelector('.wc-item[data-last]') || overlay.querySelector('.wc-item') || overlay.querySelector('.wc-deep') || overlay.querySelector('.wc-x');
+    // Robinhood Wallet (the default), else the wallet this browser used last, else its first wallet, else the first in the list: one press
+    const first = overlay.querySelector('.wc-item[data-default]') || overlay.querySelector('.wc-item[data-last]') || overlay.querySelector('.wc-item') || overlay.querySelector('.wc-deep') || overlay.querySelector('.wc-x');
     if (first) first.focus();
     if (releaseTrap) { releaseTrap(); releaseTrap = null; }   // never stack a second trap on the same card
     if (window.trapFocus) { try { releaseTrap = window.trapFocus(overlay.querySelector('.wc-modal')); } catch {} }
