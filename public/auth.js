@@ -1292,6 +1292,10 @@
       adm.className = 'npm-item'; adm.setAttribute('role', 'menuitem'); adm.tabIndex = -1; adm.href = '/admin';
       adm.innerHTML = '<span class="npm-ico" aria-hidden="true">🛠️</span> Admin';
       menu.appendChild(adm);
+      const deck = document.createElement('a');   // the pitch deck: the admin's alone, like /admin
+      deck.className = 'npm-item'; deck.setAttribute('role', 'menuitem'); deck.tabIndex = -1; deck.href = '/pitch';
+      deck.innerHTML = '<span class="npm-ico" aria-hidden="true">📊</span> Pitch deck';
+      menu.appendChild(deck);
     }
     /* WHAT "DISCONNECT" MEANS DEPENDS ON HOW YOU GOT IN.
        With an email or a social login as well, your wallet is one of several ways in, so disconnecting it

@@ -1,10 +1,10 @@
 # Just Send It
 
-> Just Send It (sendrh.com) is an independent community site for $SEND (ticker SEND, token name SEND IT) and $GWC (Generational Wealth Coin), two memecoins on Robinhood Chain, an Ethereum Layer-2 (chain ID 4663): live charts, a beginner's guide, a swap you review and sign in your own wallet, a public wall, token communities and a points game called Send Power. Entertainment only, not financial advice. Not affiliated with, endorsed by, or sponsored by Robinhood Markets, Inc.
+> Just Send It (sendrh.com) is an independent community site for Send ($SEND; ticker SEND, token name SEND IT) and $GWC (Generational Wealth Coin), two memecoins on Robinhood Chain, an Ethereum Layer-2 (chain ID 4663): live charts, a beginner's guide, a swap you review and sign in your own wallet, a public wall, token communities and a points game called Send Power. Entertainment only, not financial advice. Not affiliated with, endorsed by, or sponsored by Robinhood Markets, Inc.
 
 Facts, as the site states them:
 
-- $SEND (SEND IT) token contract on Robinhood Chain: 0xa40a9C0e2E9bf7a3b9deb9ebed2b59E77d01e105. Other tokens on other chains also use the names SEND and SENDIT; this one is on Robinhood Chain (chain ID 4663).
+- Send ($SEND, token name SEND IT) token contract on Robinhood Chain: 0xa40a9C0e2E9bf7a3b9deb9ebed2b59E77d01e105. Other tokens on other chains also use the names SEND and SENDIT; this one is on Robinhood Chain (chain ID 4663).
 - $GWC (Generational Wealth Coin) token contract on Robinhood Chain: 0x61339F11384dDe4B2dc3a33E75B4dc23Cc620F22.
 - Block explorer: https://robinhoodchain.blockscout.com
 - Reading the site is open to anyone 18 or older. Anyone 18 or older can make a free account with an email or a wallet (no invite needed); it can set up its profile and write text posts on its own wall. Calling, reacting, voting, pictures and joining a community also need a read-only wallet check: at least $100 of $SEND bought from the market across linked wallets, valued at what each buy paid, not at today's price (a buy counts once its coins have been held 24 hours; at least $10 of that cost still held), and not being a net seller.

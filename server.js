@@ -22546,6 +22546,18 @@ const server = http.createServer(async (req, res) => {
         return serveFile(req, res, path.join(PUBLIC_DIR, isPage ? 'admin.html' : adminScript), { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' });
       }
     }
+    /* The pitch deck (owner, 2026-12-04: "make the pitch deck page only visible to the Send Admin account for right now"):
+       /pitch and /pitch/<file> are the admin account's alone, gated exactly like /admin (anyone else, any method, gets the
+       same 404 as a page that does not exist; never kept by the edge). The deck's files live in DATA_DIR/pitch, never in
+       public/ or this repository (which is public), so the deck is nowhere but there. One flat folder: a name of letters,
+       digits and hyphens with one known extension, so nothing outside it can be named. */
+    {
+      const pm = /^\/pitch(?:\.html)?(?:\/([a-z0-9][a-z0-9-]{0,60}\.(?:html|css|js|png|jpg|webp)))?\/?$/i.exec(p);
+      if (pm) {
+        if (!isAdmin(getUser(req)) || (req.method !== 'GET' && req.method !== 'HEAD')) return notFoundPage(res, { 'Cache-Control': 'private, no-store' });
+        return serveFile(req, res, path.join(DATA_DIR, 'pitch', (pm[1] || 'deck.html').toLowerCase()), { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' });
+      }
+    }
     /* ===== addresses that answer for search engines and browsers before the static files =====
        See "Per-entity pages" and "Sitemaps" above for the two built kinds. */
     if (req.method === 'GET' || req.method === 'HEAD') {

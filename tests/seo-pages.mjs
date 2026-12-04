@@ -16,7 +16,7 @@ const INDEXABLE_ROBOTS = 'index, follow, max-image-preview:large, max-snippet:-1
 /* The fixed titles and robots values, one row per page in public/. A page added to public/ without a row here fails the
    first check, so a new page cannot ship without a decided head. */
 const PAGES = {
-  'index.html':       ['$SEND (SEND IT) Memecoin on Robinhood Chain — Just Send It', 'index'],
+  'index.html':       ['Send ($SEND) Memecoin on Robinhood Chain — Just Send It', 'index'],
   'about.html':       ['What Is $SEND? The SEND IT Community Guide — Just Send It', 'index'],
   'whitepaper.html':  ['$SEND White Paper — How Just Send It Works', 'index'],
   'wall.html':        ['The Send Wall: $SEND Meme Community Feed — Just Send It', 'index'],
@@ -257,12 +257,12 @@ try {
     && coin('send').name === 'SEND IT' && coin('send').alternateName.includes('$SEND') && home.filter((n) => n['@type'] === 'Thing').length === 1, addr('send'));
   check('  ...the home page is about the site and $SEND, and the coin carries no price or offer', JSON.stringify((home.find((n) => n['@id'] === ORIGIN + '/#webpage') || {}).about) === JSON.stringify([{ '@id': ORIGIN + '/#organization' }, { '@id': ORIGIN + '/#send' }])
     && !/offers|price|marketCap/i.test(JSON.stringify(coin('send'))));
-  check('the home page says plainly, in its HTML, what Just Send It is (and its description names it)', /<p class="hero-lede">Just Send It \(sendrh\.com\) is an independent community site for \$SEND, the SEND IT memecoin on Robinhood Chain\. Entertainment only, not affiliated with Robinhood\.<\/p>/.test(I)
+  check('the home page says plainly, in its HTML, what Just Send It is (and its description names it)', /<p class="hero-lede">Just Send It \(sendrh\.com\) is an independent community site for Send \(\$SEND\), the SEND IT memecoin on Robinhood Chain\. Entertainment only, not affiliated with Robinhood\.<\/p>/.test(I)
     && /^Just Send It is /.test(heads['index.html'].meta('description')[0]));
   check('  ...and so does the About page, first thing', /<p class="one-line"><b>Just Send It<\/b> \(sendrh\.com\) is a /.test(A));
-  check('the About FAQ answers the brand questions first: what Just Send It, $SEND (SEND IT), a Sender and "Send It" are', JSON.stringify(visible.slice(0, 4).map((x) => x.q)) === JSON.stringify(['What is Just Send It?', 'What is $SEND (SEND IT)?', 'What is a Sender?', 'What does “Send It” mean here?']),
+  check('the About FAQ answers the brand questions first: what Just Send It, Send ($SEND) on Robinhood Chain, a Sender and "Send It" are (owner 2026-12-04: show up for "Send" and "Send on Robinhood")', JSON.stringify(visible.slice(0, 4).map((x) => x.q)) === JSON.stringify(['What is Just Send It?', 'What is Send ($SEND) on Robinhood Chain?', 'What is a Sender?', 'What does “Send It” mean here?']),
     visible.slice(0, 4).map((x) => x.q).join(' | '));
-  check('  ...the $SEND answer gives the contract the home page shows, and says the name is shared by other tokens', visible[1] && visible[1].a.includes(addr('send')) && /Other tokens on other chains also use the name SEND/.test(visible[1].a) && /checked 2026-10-15 — CoinMarketCap and Dexscreener list a SEND/.test(A));
+  check('  ...the Send answer gives the contract the home page shows, says the name is shared by other tokens, and that it is not the Robinhood app\'s sending', visible[1] && visible[1].a.includes(addr('send')) && /Other tokens on other chains also use the name SEND/.test(visible[1].a) && /Send is not made by Robinhood: to send money or crypto inside the Robinhood app, see Robinhood's own help\./.test(visible[1].a) && /checked 2026-10-15 — CoinMarketCap and Dexscreener list a SEND/.test(A));
   const L = read('llms.txt');
   const llmsLinks = [...L.matchAll(/\]\((https:\/\/sendrh\.com[^)]*)\)/g)].map((m) => m[1]);
   check('llms.txt: the llmstxt.org shape (an H1, a one-paragraph summary, link lists), the $SEND contract address as the page shows it', /^# Just Send It\n\n> Just Send It \(sendrh\.com\) is /.test(L) && /\n## Pages\n/.test(L) && /\n## Optional\n/.test(L) && L.includes(addr('send')));
