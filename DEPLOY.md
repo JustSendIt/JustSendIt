@@ -464,6 +464,16 @@ curl -fsS http://127.0.0.1:8642/healthz && node scripts/live-check.mjs https://s
 
 The tunnel's ingress stays `service: http://127.0.0.1:8642`.
 
+**The watchdog.** Run `scripts/watchdog.sh install` once in `~/justsendit-live`. It adds the LaunchAgent
+`com.justsendit.watchdog`, which asks `/healthz` every minute and runs `launchctl kickstart -k` on the server after
+three failed checks in a row. While the site stays down, each later restart waits 5 minutes longer than the one before
+(30 at most), so a Mac that is out of memory is not restarted into the ground. A server that is not loaded in launchd
+(stopped on purpose) is left alone. It sends no alerts: its last check, the Mac's load, swap and free memory, the
+server process's state, the heaviest processes and its log of failed checks, restarts and recoveries are written to
+`data/watchdog.json` and `data/watchdog.log` and shown on `/admin` under **Site watchdog**. `scripts/watchdog.sh
+uninstall` removes it. Before restarting by hand, check `uptime` and `sysctl vm.swapusage`: a restart while swap is
+nearly full can leave the new process paged out and silent.
+
 ## Operate
 
 - **Health:** `GET /healthz` → `200 {"ok":true}` (answered before any DB work — perfect for LB/uptime probes).

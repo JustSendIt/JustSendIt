@@ -15551,6 +15551,24 @@ function presenceSweep() { // called from the 5-min maintenance tick so the per-
    routes answer 404 to everyone else so their existence is not advertised. */
 const ADMIN_USER_IDS = new Set(String(process.env.ADMIN_USER_IDS || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0));
 function isAdmin(u) { return !!u && !u.deleted_at && ADMIN_USER_IDS.has(u.id); }
+/* The site watchdog's files (scripts/watchdog.sh writes them; GET /api/admin/watchdog reads them): the state of its last run,
+   and its events newest first (the last WATCHDOG_EVENTS), with what the last 7 days add up to. No file yet is installed: false. */
+const WATCHDOG_EVENTS = 300;
+async function watchdogView() {
+  let state = null, lines = [];
+  try { state = JSON.parse(await fs.promises.readFile(path.join(DATA_DIR, 'watchdog.json'), 'utf8')); } catch {}
+  try { lines = (await fs.promises.readFile(path.join(DATA_DIR, 'watchdog.log'), 'utf8')).split('\n'); } catch {}
+  const events = [];
+  for (const l of lines) { if (!l) continue; try { const e = JSON.parse(l); if (e && Number.isFinite(e.t)) events.push(e); } catch {} }
+  events.reverse();   // the file is in the order things happened (a restart and its failed check share a second), newest last
+  const since = now() - 7 * DAY_MS, week = events.filter((e) => e.t >= since);
+  return {
+    installed: !!state, state, events: events.slice(0, WATCHDOG_EVENTS), logged: events.length,
+    week: { failedChecks: week.filter((e) => e.kind === 'fail').length, restarts: week.filter((e) => e.kind === 'restart').length,
+      outages: week.filter((e) => e.kind === 'recovered').length, longestS: week.reduce((m, e) => (e.kind === 'recovered' && e.downS > m ? e.downS : m), 0) },
+    server: { pid: process.pid, bootAt: BOOT_AT, rssBytes: process.memoryUsage().rss }, at: now(),
+  };
+}
 /* The admin page's overview: counts and names only — no email, wallet, IP or anything the key protects. */
 const BOOT_AT = Date.now();
 let BOOT_COMMIT = null;   // read once the helper below exists: the code this process is running, not whatever the checkout holds now
@@ -18649,6 +18667,14 @@ const server = http.createServer(async (req, res) => {
         }
         db.prepare("UPDATE reports SET resolved_at = ?, resolved_by = ?, action = ? WHERE resolved_at IS NULL AND kind = 'user' AND target_id = ?").run(now(), me.id, b.lift ? 'lifted' : 'restricted', uid);
         return send(res, 200, { ok: true });
+      }
+      /* The site watchdog (scripts/watchdog.sh, owner 2026-12-03: "Build the watchdog and fix automatically no need for the
+         alert" ... "instead put all that info logs in the admin section"): its last check and the Mac's load, swap and memory
+         (data/watchdog.json, every minute) and its log of failed checks, restarts and recoveries (data/watchdog.log), newest
+         first. Read from the files on each request: the watchdog runs outside this process and keeps writing while it hangs. */
+      if (p === '/api/admin/watchdog' && req.method === 'GET') {
+        if (!isAdmin(me)) return bad(res, 'not found', 404);
+        return send(res, 200, await watchdogView(), { 'Cache-Control': 'no-store' });
       }
       /* The outbound meters: how much of each vendor's budget is in hand right now and how many calls
          are waiting on it. What an operator watches to decide whether a paid tier is worth buying. */
@@ -22459,7 +22485,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    /* The admin page and its scripts (admin.js, admincodes.js, adminrestore.js, adminanalytics.js, adminapps.js) are the admin account's alone (ADMIN_USER_IDS): anyone else gets the same 404 as a
+    /* The admin page and its scripts (admin.js, admincodes.js, adminrestore.js, adminanalytics.js, adminapps.js, adminwatch.js) are the admin account's alone (ADMIN_USER_IDS): anyone else gets the same 404 as a
        page that does not exist — for every method and every spelling that reaches the file (case on a case-insensitive
        disk, //, /./, %2e), so the test is on the file the path RESOLVES to, before anything else serves it. Neither
        may be kept by the edge (private, no-store): a cached copy would reach everyone; a cached 404 would lock the
@@ -22468,7 +22494,7 @@ const server = http.createServer(async (req, res) => {
       // its address is /admin now (2026-10-15); /admin.html, /Admin, /admin/ and the rest are the same page to this gate
       const fpLc = path.normalize(path.join(PUBLIC_DIR, p)).toLowerCase().replace(/[\\/]+$/, ''), base = PUBLIC_DIR.toLowerCase() + path.sep;
       const isPage = fpLc === base + 'admin' || fpLc === base + 'admin.html';
-      const adminScript = ['admin.js', 'admincodes.js', 'adminrestore.js', 'adminanalytics.js', 'adminapps.js'].find((n) => fpLc === base + n);
+      const adminScript = ['admin.js', 'admincodes.js', 'adminrestore.js', 'adminanalytics.js', 'adminapps.js', 'adminwatch.js'].find((n) => fpLc === base + n);
       if (isPage || adminScript) {
         if (!isAdmin(getUser(req)) || (req.method !== 'GET' && req.method !== 'HEAD')) return notFoundPage(res, { 'Cache-Control': 'private, no-store' });
         if (isPage && p !== '/admin') { res.writeHead(301, { Location: '/admin' + url.search, 'Cache-Control': 'private, no-store', 'Vary': 'Cookie', ...SEC_HEADERS }); return res.end(); }

@@ -57,7 +57,7 @@
 
 <main id="main" class="wrap" style="padding-top:2.2rem; padding-bottom:4rem;">
   <h1 class="display" style="font-size:max(var(--text-floor), 1.6rem); margin:0 0 0.3rem;">Admin 🛠️</h1>
-  <p class="section-sub" style="margin:0 0 1.2rem;">Only the admin account can open this page. How the site is doing, your invite codes to hand out, every public dataset the platform collects, what Sendy could not answer, the apps that sign people in with Send, then the moderation queue.</p>
+  <p class="section-sub" style="margin:0 0 1.2rem;">Only the admin account can open this page. How the site is doing, the watchdog that keeps it answering, your invite codes to hand out, every public dataset the platform collects, what Sendy could not answer, the apps that sign people in with Send, then the moderation queue.</p>
 
   <p class="modal-note" id="adm-gate" role="status" aria-live="polite">Checking who you are…</p>
 
@@ -67,6 +67,17 @@
       <button class="btn btn-sm" id="adm-ov-refresh" type="button" data-tip="Reads the overview again">↻ Refresh</button>
     </div>
     <div id="adm-ov-body" aria-live="polite"></div>
+  </section>
+
+  <!-- the site watchdog: its last check, the Mac's load, swap and memory, and its log of failed checks, restarts and recoveries (adminwatch.js, GET /api/admin/watchdog; scripts/watchdog.sh writes it) -->
+  <section class="card adm-ov adm-watch" id="adm-watch" hidden aria-labelledby="adm-watch-h">
+    <div class="adm-ov-head">
+      <h2 id="adm-watch-h" class="adm-h2">Site watchdog 🩺</h2>
+      <button class="btn btn-sm" id="adm-watch-refresh" type="button" data-tip="Reads the watchdog's last check and its log again">↻ Refresh</button>
+    </div>
+    <p class="modal-note adm-codes-lede">Every minute the watchdog checks that the site answers. After three failed checks in a row it restarts the server; while the site stays down, each later restart waits 5 minutes longer than the last (30 at most). It sends no alerts: what it saw and did is logged here, with the Mac's load and memory at the time.</p>
+    <p class="modal-note adm-wd-sum" id="adm-watch-sum" role="status" aria-live="polite"></p>
+    <div id="adm-watch-body"></div>
   </section>
 
   <!-- daily active users: visitors counted from 2026-10-13, active members from the records the site has always kept (admin.js, GET /api/admin/activity) -->
@@ -236,5 +247,6 @@
 <script src="adminrestore.js"></script>
 <script src="adminanalytics.js"></script>
 <script src="adminapps.js"></script>
+<script src="adminwatch.js"></script>
 </body>
 </html>

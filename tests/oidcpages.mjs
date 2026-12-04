@@ -151,7 +151,7 @@ try {
   // the admin's part
   check('the admin page has the apps section (hidden until the admin is known), its script after auth.js, and the server keeps adminapps.js to the admin like the others',
     /<section class="card adm-ov adm-apps" id="adm-apps" hidden aria-labelledby="adm-apps-h">/.test(ADMIN) && ADMIN.indexOf('src="auth.js"') < ADMIN.indexOf('src="adminapps.js"')
-    && /const adminScript = \['admin\.js', 'admincodes\.js', 'adminrestore\.js', 'adminanalytics\.js', 'adminapps\.js'\]\.find\(/.test(SRC)
+    && /const adminScript = \['admin\.js', 'admincodes\.js', 'adminrestore\.js', 'adminanalytics\.js', 'adminapps\.js', 'adminwatch\.js'\]\.find\(/.test(SRC)
     && [...ADMIN.slice(ADMIN.indexOf('id="adm-apps"'), ADMIN.indexOf('id="adm-tools"')).matchAll(/<button[^>]*>/g)].every((x) => /data-tip="[^"]{8,}"/.test(x[0])));
   // the privacy policy and the README
   const toc = [...PRIV.matchAll(/<li><a href="#p(\d+)">([^<]+)<\/a><\/li>/g)].map((m) => [m[1], m[2]]), heads = [...PRIV.matchAll(/<section class="t-sec" id="p(\d+)">\s*<h2>(\d+)\. ([^<]+)<\/h2>/g)].map((m) => [m[1], m[2], m[3]]);
