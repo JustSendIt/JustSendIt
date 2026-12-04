@@ -74,11 +74,12 @@ try {
 
   // the terms (owner, 2026-10-14: "add the slot machine to the terms and service")
   const TERMS = readFileSync(path.join(ROOT, 'public', 'terms.html'), 'utf8');
-  check('the terms cover the slot machine beside Rocket Run: in scope, nothing at stake and not gambling, no legal claim — and the version moved',
-    /Rocket Run, Just Spin It \(the Arcade's slot machine\), New Pairs Radar/.test(TERMS) && /<h3>31\. Rocket Run and Just Spin It have nothing at stake and are not gambling<\/h3>/.test(TERMS)
-    && /<h3>45\. Send Power, Rocket Run and Just Spin It create no legal claim<\/h3>/.test(TERMS) && /Version 2026-11-24 ·/.test(TERMS) && /const TOS_VERSION = '2026-11-24';/.test(SRC));
-  check('  ...and say only what the machine does: free for anyone, nothing staked, nothing of value paid, a score kept in the browser, every stop equally likely',
-    /Anyone can play it, signed in or not, as often as they like\./.test(TERMS) && /It pays nothing of value — no Send Power, no boost, no prize, no tokens, no money\./.test(TERMS) && /is never sent to us/.test(TERMS) && /every stop equally likely/.test(TERMS));
+  check('the terms cover the Arcade as it is since 2026-11-29 (played with Send Power, Send Poker, free play, beta), in scope and with no legal claim — and the version moved',
+    /Send Power, the Arcade and its games \(Send Poker among them\), Frens, Messages and Rockets/.test(TERMS) && /<h3>31\. The Arcade is played with Send Power, which has no monetary value<\/h3>/.test(TERMS)
+    && /<h3>45\. Send Power and the Arcade create no legal claim<\/h3>/.test(TERMS) && /Version 2026-12-04 ·/.test(TERMS) && /const TOS_VERSION = '2026-12-04';/.test(SRC));
+  check('  ...and say what the games do: what comes back can be more, less or nothing; 1% stays with the Arcade; poker passes Send Power between players; free play; nothing of monetary value in or out; Rocket Run and Just Spin It retired',
+    /more than you put in, less, or nothing/.test(TERMS) && /One per cent of every play stays with the Arcade/.test(TERMS) && /passes between players as the result of play \(section 31\)/.test(TERMS)
+    && /a stack of 1,000 that exists only for play/.test(TERMS) && /Nothing of monetary value goes in, and nothing of monetary value comes out\./.test(TERMS) && /were retired on 29 November 2026/.test(TERMS));
 } catch (e) {
   console.error('ERROR', e && e.stack);
   check('the suite ran to the end', false, e && e.message);

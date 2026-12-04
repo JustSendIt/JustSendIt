@@ -448,14 +448,17 @@ anyone's wall sends a request; when they accept, you are Frens and each of you s
 followed each other became Frens. Send Power is paid once per pair when two people become Frens (`PTS.follow` each),
 never for a request. `POST /api/users/<name>/fren {action: request|accept|decline|cancel|remove}`, `GET /api/frens`.
 
-**Messages** (`/messages`) are private chats. Each member's browser makes an ECDH P-256 key pair (`public/sendcrypt.js`,
-Web Crypto). The site keeps the public half, and the private half only as the browser locked it with the member's
-**message passcode** (PBKDF2-SHA-256, 600,000 rounds, AES-GCM), so the site has no key to it. On each device the passcode
-unlocks it once, and the unlocked key stays in that browser (IndexedDB, not extractable) until sign-out. Every message is
-sealed in the sender's browser with AES-GCM under a key both ends derive (ECDH → HKDF-SHA-256 with a fresh salt), and the
-server stores only that ciphertext with the two public keys. Moderators cannot read messages. A report from Messages
-carries the reporter's own copy of the latest messages. The **🛡️ Safety code** (20 digits from both public keys) lets two
-people check that nobody swapped a key. A forgotten passcode means a new key, and older messages can't be opened again.
+**Messages** (`/messages`) are private chats, **on by default** (owner, 2026-12-04: "have private messages turned on by
+default"). Every browser a member signs in on makes its own ECDH P-256 key pair the first time a page loads
+(`public/sendcrypt.js`, Web Crypto, IndexedDB) and registers the public half (`POST /api/msg/device`, `msg_devices`: 10 at
+most, dropped after 90 days unseen). A message is sealed once in the sender's browser with a fresh content key (AES-GCM),
+and that key is sealed again for every browser of both members (ECDH → HKDF-SHA-256 "sendrh-dm-v2" → AES-GCM); the server
+stores only that ciphertext and refuses a message not sealed for exactly both members' browsers (409 `devices`). A new
+browser reads what arrives after it joins. The **optional message passcode** (Messages → Settings) locks a copy of a
+browser's private key (PBKDF2-SHA-256, 600,000 rounds, AES-GCM; `PUT /api/msg/key`), and a new browser given the passcode
+adopts that key and reads earlier messages. Moderators cannot read messages. A report from Messages carries the reporter's
+own copy of the latest messages. The **🛡️ Safety code** (20 digits from both members' browser keys) lets two people check
+that nobody slipped in a key. Signing out deletes a browser's key there.
 Frens write freely. Anyone else lands in **Requests** and may send 3 messages until accepted. A reply counts as accepting.
 **Block** stops messages, Rockets and Fren requests both ways. Messages pay no Send Power. The bell's answer carries the
 unread count (the 💬 beside the bell).

@@ -101,7 +101,7 @@
     },
     'messages': {
       keywords: ['message', 'messages', 'dm', 'chat', 'inbox', 'fren', 'frens', 'friend', 'rocket', 'encrypted', 'passcode'],
-      answer: 'Messages (/messages) are private chats. They are locked in your own browser before they are sent, so only you and the person you write to can read them; the site stores scrambled text it has no key to. The first time, you pick a message passcode (write it down: nobody can reset it). Frens are people who accepted your Fren request (＋ Add Fren on their wall); Frens write freely, anyone else lands in Requests. A Rocket 🚀 is a message that can carry ETH or $SEND: your own wallet shows the transfer and you confirm it, it goes straight to their wallet, and the amount on the Rocket is read from the chain. To receive crypto Rockets, pick a wallet in Messages → Settings. 🎉 Entertainment only.'
+      answer: 'Messages (/messages) are private chats. They are on from the start: they are locked in your own browser before they are sent, so only you and the person you write to can read them, and the site stores scrambled text it has no key to. Each browser you sign in on reads what arrives after that; to read earlier messages on a new browser, set an optional message passcode in Messages → Settings (write it down: nobody can reset it). Frens are people who accepted your Fren request (＋ Add Fren on their wall); Frens write freely, anyone else lands in Requests. A Rocket 🚀 is a message that can carry ETH or $SEND: your own wallet shows the transfer and you confirm it, it goes straight to their wallet, and the amount on the Rocket is read from the chain. To receive crypto Rockets, pick a wallet in Messages → Settings. 🎉 Entertainment only.'
     },
     'support': {
       keywords: ['support', 'help', 'question', 'contact', 'email'],
@@ -122,7 +122,7 @@
   /* ---------- tips per page ---------- */
   const pageTips = {
     '/': { tips: ['New here? The How to Buy guide is on this page, under the hero.', 'Drag me anywhere on a desktop — I stay where you put me.', 'Anything you cannot find: ask me, or the Support board.'] },
-    '/messages': { tips: ['Only you and the person you write to can read your messages: they are locked in your browser.', 'A 🚀 Rocket can carry ETH or $SEND; your own wallet shows the transfer to confirm.', 'Write your message passcode down: nobody can reset it.'] },
+    '/messages': { tips: ['Only you and the person you write to can read your messages: they are locked in your browser.', 'A 🚀 Rocket can carry ETH or $SEND; your own wallet shows the transfer to confirm.', 'Messages are on by default; a passcode in Settings is only for reading earlier messages on a new browser.'] },
     '/about': { tips: ['Everything about Send Power and the leaderboard is on this page.', 'Send Calls are permanent — they outlive the account that made them.', 'Strikes never expire on their own, but an appeal by email is free.'] },
     '/market': { tips: ['Pick a chain or a token on the side: it opens in full in the main view.', 'Every figure names its source and how recent it is.', 'Send Dex (/dex) has these lists and the Scanner on one page.'] },
     '/newpairs': { tips: ['Paste any token or pool address to read its market, holders, contract and first buyers.', 'The New Pairs radar is this page’s second tab.', 'Send Dex (/dex) has the Scanner and the market on one page.'] },

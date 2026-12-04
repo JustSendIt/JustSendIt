@@ -74,7 +74,7 @@
 
     function presets() { $('.rk-presets').innerHTML = PRESETS[token].map((v) => '<button type="button" class="rk-pre" data-v="' + v + '" data-tip="Puts ' + v + ' ' + (token === 'ETH' ? 'ETH' : '$SEND') + ' in the amount">' + Number(v).toLocaleString('en-US') + '</button>').join(''); }
     function ready() {
-      const words = !!(who && who.pub) && text.value.trim().length > 0, crypto = addOn.checked && Number(amt.value) > 0;
+      const words = !!(who && who.keys && who.keys.length) && text.value.trim().length > 0, crypto = addOn.checked && Number(amt.value) > 0;
       go.disabled = busy || !who || who.blocked || !(words || crypto);
       go.textContent = crypto ? 'Launch Rocket with ' + amt.value + ' ' + (token === 'ETH' ? 'ETH' : '$SEND') + ' 🚀' : 'Launch Rocket 🚀';
     }
@@ -116,14 +116,15 @@
       const ch = toEl.querySelector('.rk-change'); if (ch) ch.addEventListener('click', showPicker);
       body.hidden = false;
       if (who.blocked) { say(who.iBlocked ? 'You blocked @' + u.username + '. Unblock them in Messages to send a Rocket.' : 'You can’t send @' + u.username + ' a Rocket.', 'error'); }
-      text.disabled = !who.pub;
-      tnote.hidden = !!who.pub;
-      tnote.textContent = who.pub ? '' : '@' + u.username + ' hasn’t turned on private Messages yet, so this Rocket can carry crypto but no words.';
+      const canSeal = !!(who.keys && who.keys.length);
+      text.disabled = !canSeal;
+      tnote.hidden = canSeal;
+      tnote.textContent = canSeal ? '' : '@' + u.username + ' hasn’t been on Just Send It since private Messages arrived, so this Rocket can carry crypto but no words yet. We’ve let them know.';
       addOn.disabled = !who.crypto; cnote.hidden = !!who.crypto;
       cnote.textContent = who.crypto ? '' : '@' + u.username + ' hasn’t picked a wallet for crypto Rockets yet, so this one can carry words only.';
       if (!who.crypto) { addOn.checked = false; cbody.hidden = true; }
       ready();
-      if (who.pub) text.focus();
+      if (canSeal) text.focus();
     }
 
     root.addEventListener('click', (e) => {
@@ -150,8 +151,8 @@
       try {
         if (words) {
           say('Sealing your message…');
-          if (!window.SENDCRYPT || !(await SENDCRYPT.gate({ why: 'A Rocket’s message is private.' }))) { say('Your message needs Messages turned on first.', 'info'); return; }
-          sealed = await SENDCRYPT.seal(who.pub, words);
+          if (!window.SENDCRYPT || !(await SENDCRYPT.gate())) { say('Private messages are not ready in this browser.', 'error'); return; }
+          sealed = await SENDCRYPT.seal(who.keys, who.myKeys, words);
         }
         if (withCrypto) {
           say('Getting @' + who.user.username + '’s Rocket wallet…');

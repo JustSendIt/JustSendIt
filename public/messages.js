@@ -34,25 +34,58 @@
   const ava = (p) => '<span class="dm-ava" aria-hidden="true">' + esc((p && p.avatar) || '🚀') + '</span>';
   const plain = (s) => esc(s).replace(/\n/g, '<br>');
   async function opened(m) { if (!m.env) return { text: '' }; return window.SENDCRYPT ? SENDCRYPT.open(m) : { error: 'locked' }; }
-  const lockedWord = (o) => (o.error === 'locked' ? '🔒 Unlock to read' : o.error === 'old-key' ? '🔒 Sealed to an older key' : '⚠️ Can’t be opened');
+  const lockedWord = (o) => (o.error === 'locked' ? '🔒 Loading…' : o.error === 'not-here' ? '🔒 Sent before this browser joined' : '⚠️ Can’t be opened');
 
-  /* ---------- the lock bar: turn Messages on, or unlock them on this device ---------- */
+  /* ---------- Messages are on by default: this bar only offers older messages on a new browser, or says the browser can't ---------- */
+  const DISMISS = 'jsi-dm-restore-no';
   async function paintLock() {
-    const st = window.SENDCRYPT ? await SENDCRYPT.status() : 'unsupported';
-    lockBar.hidden = st === 'ready';
-    if (st === 'ready') return st;
-    lockBar.innerHTML = st === 'none' ? '<span>🔐 Turn on private Messages to write and read. Only you and the person you write to can read them.</span><button class="btn btn-primary btn-sm" type="button" id="dm-unlock" data-tip="Makes your private message key in this browser, locked with a passcode you pick">Turn on</button>'
-      : st === 'locked' ? '<span>🔒 Your messages are locked on this device.</span><button class="btn btn-primary btn-sm" type="button" id="dm-unlock" data-tip="Opens your messages on this device with your message passcode">Unlock</button>'
-      : '<span>This browser can’t do private messages. Try a current Chrome, Safari, Firefox or Edge.</span>';
+    const st = window.SENDCRYPT ? await SENDCRYPT.ready() : 'unsupported';
+    lockBar.hidden = true;
+    if (st === 'unsupported') { lockBar.hidden = false; lockBar.innerHTML = '<span>This browser can’t do private messages. Try a current Chrome, Safari, Firefox or Edge.</span>'; return st; }
+    if (st !== 'ready') return st;
+    let info = null; try { info = await SENDCRYPT.backupInfo(); } catch {}
+    let dismissed = false; try { dismissed = localStorage.getItem(DISMISS) === (info && info.key && info.key.pub); } catch {}
+    if (info && info.key && !info.here && !dismissed) {
+      lockBar.hidden = false;
+      lockBar.innerHTML = '<span>📥 Your earlier messages are locked to another browser. Enter your message passcode to read them here too.</span>' +
+        '<button class="btn btn-primary btn-sm" type="button" id="dm-unlock" data-tip="Opens your earlier messages in this browser with your message passcode">Enter passcode</button>' +
+        '<button class="btn btn-ghost btn-sm" type="button" id="dm-unlock-no" data-tip="Hides this; new messages work here either way">Not now</button>';
+    }
     return st;
   }
-  async function ensureKey(why) {
-    if (!window.SENDCRYPT) return false;
-    const ok = await SENDCRYPT.gate({ why });
-    if (ok) { await paintLock(); await renderList(); if (cur) await renderThread(true); }
-    return ok;
+  function askPasscode(mode) {   // mode 'restore' | 'set'
+    return new Promise((resolve) => {
+      const s = showSheet(mode === 'set' ? '🔐 Message passcode' : '📥 Your earlier messages',
+        '<p class="dm-small">' + (mode === 'set'
+          ? 'Optional. With a passcode, any browser you sign in on can read your earlier messages too. It locks this browser’s key before a copy is kept, so Just Send It still can’t read anything. Write it down: nobody can reset it.'
+          : 'Enter the message passcode you set on your other browser.') + '</p>' +
+        '<form class="sc-form" id="dm-pc"><label class="f-label" for="dm-pc-1">' + (mode === 'set' ? 'New passcode (6 or more characters)' : 'Message passcode') + '</label><input class="addr-input" id="dm-pc-1" type="password" minlength="6" maxlength="128" autocomplete="' + (mode === 'set' ? 'new-password' : 'current-password') + '">' +
+        (mode === 'set' ? '<label class="f-label" for="dm-pc-2">Type it again</label><input class="addr-input" id="dm-pc-2" type="password" minlength="6" maxlength="128" autocomplete="new-password">' : '') +
+        '<button class="btn btn-primary sc-go" type="submit" data-tip="' + (mode === 'set' ? 'Locks a copy of this browser’s key with your passcode' : 'Opens your earlier messages in this browser') + '">' + (mode === 'set' ? 'Save passcode 🔐' : 'Open 📥') + '</button><p class="sc-status" role="status" aria-live="polite"></p></form>');
+      const f = s.querySelector('#dm-pc'), st = s.querySelector('.sc-status'), p1 = s.querySelector('#dm-pc-1'), p2 = s.querySelector('#dm-pc-2'), go = s.querySelector('.sc-go');
+      let done = false;
+      s.querySelectorAll('[data-close]').forEach((x) => x.addEventListener('click', () => { if (!done) { done = true; resolve(false); } }));
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (p1.value.length < 6) { st.textContent = 'Use at least 6 characters.'; return; }
+        if (p2 && p2.value !== p1.value) { st.textContent = 'The two passcodes don’t match.'; return; }
+        go.disabled = true; st.textContent = mode === 'set' ? 'Locking…' : 'Opening…';
+        try {
+          if (mode === 'set') await SENDCRYPT.backup(p1.value); else await SENDCRYPT.restore(p1.value);
+          sfx('success'); done = true; s.querySelector('[data-close]').click(); resolve(true);
+        } catch (err) { st.textContent = err.message; go.disabled = false; }
+      });
+      setTimeout(() => p1.focus(), 30);
+    });
   }
-  lockBar.addEventListener('click', (e) => { if (e.target.closest('#dm-unlock')) ensureKey(); });
+  async function ensureKey() {
+    if (!window.SENDCRYPT) return false;
+    return SENDCRYPT.gate();
+  }
+  lockBar.addEventListener('click', async (e) => {
+    if (e.target.closest('#dm-unlock-no')) { try { const i = await SENDCRYPT.backupInfo(); localStorage.setItem(DISMISS, i && i.key ? i.key.pub : '1'); } catch {} lockBar.hidden = true; return; }
+    if (e.target.closest('#dm-unlock') && await askPasscode('restore')) { await paintLock(); await renderList(); if (cur) await renderThread(true); }
+  });
 
   /* ---------- the left side ---------- */
   function setBox(b, focus) {
@@ -261,10 +294,10 @@
     let b = '';
     if (j.blocked) b = j.iBlocked ? '<span>You blocked @' + esc(u.username) + '.</span><button class="btn btn-sm" type="button" data-act="unblock" data-tip="Lets @' + esc(u.username) + ' message you and send you Rockets again">Unblock</button>' : '<span>You can’t message @' + esc(u.username) + '.</span>';
     else if (st === 'request') b = '<span><b>@' + esc(u.username) + '</b> wants to message you. They won’t know you’ve seen it until you reply or accept.</span><button class="btn btn-primary btn-sm" type="button" data-act="accept" data-tip="Moves this chat to your Chats; @' + esc(u.username) + ' can keep writing">Accept</button><button class="btn btn-ghost btn-sm" type="button" data-act="hide" data-tip="Removes this request from your list; it comes back if they write again">Delete</button><button class="btn btn-ghost btn-sm" type="button" data-act="block" data-tip="Stops @' + esc(u.username) + ' messaging you, sending Rockets or Fren requests">Block</button>';
-    else if (!j.pub) b = '<span>@' + esc(u.username) + ' hasn’t turned on private Messages yet. You can write once they do' + (j.crypto ? ', and you can still send them a 🚀 Rocket with crypto.' : '.') + '</span>';
+    else if (!j.keys.length) b = '<span>@' + esc(u.username) + ' hasn’t been on Just Send It since private Messages arrived, so there’s nowhere to deliver a message yet. We’ve let them know you want to chat' + (j.crypto ? '; you can still send them a 🚀 Rocket with crypto.' : '.') + '</span>';
     else if (j.why) b = '<span>' + esc(j.why) + '</span>';
     banner.innerHTML = b; banner.hidden = !b;
-    const canWrite = !!j.pub && !j.blocked && !j.why;
+    const canWrite = j.keys.length > 0 && !j.blocked && !j.why;
     text.disabled = !canWrite; sendBtn.disabled = !canWrite || !text.value.trim();
     text.placeholder = canWrite ? 'Message @' + u.username + '…' : '';
   }
@@ -301,13 +334,13 @@
     e.preventDefault();
     const words = text.value.trim();
     if (!words || sending || !cur || !cur.head) return;
-    if (!(await ensureKey('Turn on Messages to write to @' + cur.name + '.'))) return;
+    if (!(await ensureKey())) return;
     sending = true; grow();
-    const send = async (head) => call('/api/msg/send', { body: Object.assign({ to: cur.name, kind: 'text' }, await SENDCRYPT.seal(head.pub, words)) });
+    const send = async (head) => call('/api/msg/send', { body: Object.assign({ to: cur.name, kind: 'text' }, await SENDCRYPT.seal(head.keys, head.myKeys, words)) });
     try {
       let j;
       try { j = await send(cur.head); }
-      catch (err) { if (err.status === 409 && err.data && err.data.keyChanged === 'theirs') { await renderThread(true); j = await send(cur.head); } else throw err; }
+      catch (err) { if (err.status === 409 && err.data && err.data.keyChanged === 'devices') { await renderThread(true); j = await send(cur.head); } else throw err; }
       text.value = ''; grow(); sfx('send');
       await renderThread(false);
       msgsEl.scrollTop = msgsEl.scrollHeight;
@@ -325,10 +358,9 @@
     const what = b.dataset.menu;
     if (what === 'safety') {
       menu.hidden = true;
-      const mine = window.SENDCRYPT && SENDCRYPT.myPub();
-      if (!mine || !cur.head.pub) { if (window.sendToast) sendToast(mine ? '@' + cur.name + ' has no message key yet' : 'Unlock your messages first'); return; }
-      const code = await SENDCRYPT.safetyCode(mine, cur.head.pub);
-      showSheet('🛡️ Safety code', '<p class="dm-code">' + esc(code) + '</p><p>Compare this code with @' + esc(cur.name) + ', in person or somewhere you trust. If both of you see the same 20 digits, your messages are locked to each other’s real keys and no one has slipped a different key in between. If either of you starts over with a new passcode, the code changes.</p>');
+      if (!cur.head.keys.length) { if (window.sendToast) sendToast('@' + cur.name + ' has no device to seal for yet'); return; }
+      const code = await SENDCRYPT.safetyCode(cur.head.myKeys, cur.head.keys);
+      showSheet('🛡️ Safety code', '<p class="dm-code">' + esc(code) + '</p><p>Compare this code with @' + esc(cur.name) + ', in person or somewhere you trust. If both of you see the same 20 digits, your messages are locked to each other’s real devices and no one has slipped a different key in between. It changes when either of you signs in on a new browser.</p>');
       return;
     }
     if (!b.dataset.armed) { b.dataset.armed = '1'; b.dataset.label = b.textContent; b.textContent = what === 'report' ? 'Tap again: report with their last messages' : 'Tap again to block @' + cur.name; return; }
@@ -363,24 +395,15 @@
       '<h3 class="dm-h3">🚀 Crypto Rockets</h3><p class="dm-small">Pick one of your linked wallets to receive crypto in Rockets. Anyone who sends you crypto sees that wallet’s address in their own wallet when they confirm, so leave it off if you’d rather not share one.</p>' +
       (w && w.wallets.length ? '<label class="f-label" for="dm-rw">Receive crypto at</label><select class="ab-select" id="dm-rw" data-tip="Chooses the wallet crypto Rockets are sent to, or turns them off">' + opts + '</select><p class="dm-small" id="dm-rw-st" role="status" aria-live="polite"></p>'
         : '<p class="dm-small">Link a wallet on your <a href="/profile#connected-wallet">dashboard</a> first.</p>') +
-      '<h3 class="dm-h3">🔐 Message passcode</h3><form id="dm-pc" class="sc-form"><label class="f-label" for="dm-pc-old">Current passcode</label><input class="addr-input" id="dm-pc-old" type="password" autocomplete="current-password">' +
-      '<label class="f-label" for="dm-pc-new">New passcode (6 or more)</label><input class="addr-input" id="dm-pc-new" type="password" autocomplete="new-password" minlength="6"><button class="btn btn-sm" type="submit" data-tip="Locks your same key with a new passcode; your messages stay readable">Change passcode</button><p class="dm-small" id="dm-pc-st" role="status" aria-live="polite"></p></form>' +
-      '<h3 class="dm-h3">📱 This device</h3><button class="btn btn-ghost btn-sm" type="button" id="dm-forget" data-tip="Locks Messages on this device; your passcode opens them again">Lock Messages on this device</button>');
+      '<h3 class="dm-h3">🔐 Message passcode (optional)</h3><p class="dm-small">Messages work without one. Each browser reads what arrives after you first sign in on it; a passcode lets a new browser read your earlier messages too.</p>' +
+      '<button class="btn btn-sm" type="button" id="dm-setpc" data-tip="Locks a copy of this browser’s key with a passcode, so your other browsers can read your earlier messages">Set or change passcode</button>');
     const sel = s.querySelector('#dm-rw');
     if (sel) sel.addEventListener('change', async () => {
       const st = s.querySelector('#dm-rw-st');
       try { const r = await call('/api/rockets/wallet', { body: { id: sel.value ? Number(sel.value) : null } }); st.textContent = r.wallet ? 'Crypto Rockets go to ' + r.wallet.short + '.' : 'Crypto Rockets are off.'; sfx('on'); }
       catch (e) { st.textContent = e.message; }
     });
-    s.querySelector('#dm-pc').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const st = s.querySelector('#dm-pc-st'), o = s.querySelector('#dm-pc-old').value, n = s.querySelector('#dm-pc-new').value;
-      if (n.length < 6) { st.textContent = 'Use at least 6 characters.'; return; }
-      st.textContent = 'Changing…';
-      try { await SENDCRYPT.changePasscode(o, n); st.textContent = 'Done. Use your new passcode from now on.'; sfx('success'); }
-      catch (err) { st.textContent = err.message; }
-    });
-    s.querySelector('#dm-forget').addEventListener('click', async () => { await SENDCRYPT.forget(); s.querySelector('[data-close]').click(); await paintLock(); renderList(); if (cur) renderThread(true); });
+    s.querySelector('#dm-setpc').addEventListener('click', async () => { s.querySelector('[data-close]').click(); if (await askPasscode('set') && window.sendToast) sendToast('Passcode saved: use it when you sign in on another browser'); });
   });
 
   /* polling: the open conversation every few seconds, the list now and then; paused while the tab is hidden */
