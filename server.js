@@ -12996,6 +12996,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
 /dex (its market views, formerly /market) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
 /profile — the account: link wallets, username, two-factor, the apps you signed in to with Send (and Revoke), delete the account
+/messages — Messages: private chats (locked in each member's browser; the site stores only scrambled text it has no key to, unlocked on a device with the member's message passcode), the Requests box (people who aren't your Frens, 3 messages until accepted), Frens (requests, your Frens, sent requests), and Rockets (a private message that can carry ETH or $SEND on Robinhood Chain from your own wallet to theirs: you confirm the transfer in your wallet, the site never holds it, and the amount shown is read from the chain); Settings picks the wallet you receive crypto Rockets at (off until you pick one)
 /support — the Support board: ask in public, answer others, vote answers up; a "Send feedback" link at the top; no account? ask one question an hour as a guest (the same question again and again puts the browser on read-only for 7 days)
 /whitepaper — the white paper · /terms — the Terms · /privacy — the Privacy Policy
 /u/<username> — one person's Send Wall
@@ -13104,7 +13105,7 @@ const SENDY = SENDYBRAIN.createSendyBrain({
       const level = levelForXp(u.points || 0);
       return { username: u.username, bio: u.bio || '', joined: u.created_at, points: u.points || 0, level, title: titleFor(level), rank: userRank(u.id), og: u.og_tier || 0, diamond: publicDiamond(u.id),
         posts: db.prepare('SELECT COUNT(*) n FROM posts WHERE user_id = ? AND private = 0 AND squad_id IS NULL').get(u.id).n,
-        followers: db.prepare('SELECT COUNT(*) n FROM follows WHERE followee_id = ?').get(u.id).n, following: db.prepare('SELECT COUNT(*) n FROM follows WHERE follower_id = ?').get(u.id).n,
+        frens: frenCount(u.id),
         twitter: u.twitter_handle || null, instagram: u.ig_handle || null };
     },
     competitions: () => { if (!hubCache.val || now() - hubCache.at > HUB_TTL) hubCache = { at: now(), val: competitionsPublic() }; return hubCache.val; },
@@ -14367,8 +14368,7 @@ function profileFacts(u) {
   return {
     wallPosts: db.prepare('SELECT COUNT(*) n FROM (SELECT 1 FROM posts WHERE user_id = ? AND ' + wallPostWhere() + ' LIMIT 1)').get(u.id).n,
     posts: db.prepare('SELECT COUNT(*) n FROM posts WHERE user_id = ? AND private = 0 AND squad_id IS NULL').get(u.id).n,   // the "Posts" stat
-    followers: db.prepare('SELECT COUNT(*) n FROM follows WHERE followee_id = ?').get(u.id).n,
-    following: db.prepare('SELECT COUNT(*) n FROM follows WHERE follower_id = ?').get(u.id).n,
+    frens: frenCount(u.id),
   };
 }
 // The first candidate of 160 characters or less. The facts are never cut; a bio is, by code points, at a word.
@@ -14398,10 +14398,9 @@ function profilePatch(u, f) {
       inLanguage: 'en', isPartOf: seoWebsite(),
       mainEntity: { '@type': 'Person', '@id': url + '#person', name: shown, alternateName: '@' + shown, identifier: shown, url,
         ...(bioLd ? { description: bioLd } : {}), ...(avatar ? { image: avatar } : {}),
-        interactionStatistic: [{ '@type': 'InteractionCounter', interactionType: 'https://schema.org/FollowAction', userInteractionCount: f.followers }],
+        interactionStatistic: [{ '@type': 'InteractionCounter', interactionType: 'https://schema.org/FollowAction', userInteractionCount: f.frens }],
         agentInteractionStatistic: [
           { '@type': 'InteractionCounter', interactionType: 'https://schema.org/WriteAction', userInteractionCount: f.posts },
-          { '@type': 'InteractionCounter', interactionType: 'https://schema.org/FollowAction', userInteractionCount: f.following },
         ] } };
   }
   // canonical and og:url only when the wall may be indexed: a noindex page names no canonical (the site's head rule)
@@ -15489,8 +15488,11 @@ function ownDataView(u) {
     trackedWallets: db.prepare('SELECT id, address_enc, label, created_at FROM tracked_wallets WHERE user_id = ? ORDER BY id').all(u.id).map(t => ({ id: t.id, address: decField(t.address_enc), label: t.label, created_at: t.created_at })),
     pinnedTokens: db.prepare('SELECT token_addr, pair_addr, symbol, name, added_at, pin_price, pin_mc FROM pinned_tokens WHERE user_id = ? ORDER BY added_at').all(u.id),
     communities: db.prepare('SELECT c.id, c.symbol, c.name, c.token_addr, c.status, cm.joined_at, cm.conviction_xp, cm.qualified FROM community_members cm JOIN communities c ON c.id = cm.community_id WHERE cm.user_id = ?').all(u.id),
-    following: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ?').all(u.id),
-    followers: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ?').all(u.id),
+    frenRequestsSentOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ?').all(u.id),
+    frenRequestsReceivedOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ?').all(u.id),
+    // Messages are sealed in the browser: the site holds only this ciphertext, which your message passcode opens on /messages
+    messages: db.prepare("SELECT m.id, s.username sender, m.kind, m.env sealed, m.sender_pub, m.recipient_pub, m.created_at FROM dm_msgs m JOIN dm_convos c ON c.id = m.convo_id JOIN users s ON s.id = m.sender_id WHERE c.a_id = ?1 OR c.b_id = ?1 ORDER BY m.id DESC LIMIT 5000").all(u.id),
+    rockets: db.prepare("SELECT r.id, s.username sender, t.username recipient, r.token, r.status, r.amount, r.created_at FROM rockets r JOIN users s ON s.id = r.sender_id JOIN users t ON t.id = r.recipient_id WHERE r.sender_id = ?1 OR r.recipient_id = ?1 ORDER BY r.id DESC").all(u.id),
     notifications: db.prepare('SELECT id, kind, icon, text, href, created_at FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 500').all(u.id),
     mutes: mutedNames(u.id),
     alerts: alertsOf(u.id),
@@ -17702,6 +17704,26 @@ try {
     redirect: String(process.env.CONNECT_SENDY_REDIRECT || '').trim() || 'https://sendy.gg/api/sendrh/callback',
     secretHash: String(process.env.CONNECT_SENDY_SECRET_HASH || '').trim() });
 } catch (e) { console.error('Sign in with Send: sendy.gg could not be set up', e && e.message); }
+/* ===== Frens (owner, 2026-12-04: "Make all follows Frens and have people send a Fren request to people") =====
+   A Fren is a follow each way, so the follows table is unchanged: a follow one way is a Fren request, waiting until the
+   other person accepts (which adds the follow back), and both ways is Frens. Every follow made before this became a
+   request, and every pair who already followed each other became Frens, with nothing to migrate. Send Power is paid when
+   two people become Frens (once per pair, each side PTS.follow), never for a request. */
+const FRENS_SQL = 'SELECT COUNT(*) n FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ? AND u.deleted_at IS NULL AND EXISTS (SELECT 1 FROM follows g WHERE g.follower_id = f.followee_id AND g.followee_id = f.follower_id)';
+function frenCount(uid) { return db.prepare(FRENS_SQL).get(uid).n; }
+function frenState(a, b) {   // seen from a: 'frens' | 'requested' (a asked b) | 'incoming' (b asked a) | 'none'
+  const out = !!db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(a, b);
+  const inc = !!db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(b, a);
+  return out && inc ? 'frens' : out ? 'requested' : inc ? 'incoming' : 'none';
+}
+/* Messages and Rockets (lib/messages.js): sealed in the browser, kept here as ciphertext; a Rocket's crypto goes from the
+   sender's wallet to the recipient's, and the amount shown is read from the chain */
+const MSG = require('./lib/messages.js').createMessages({
+  db, now, send, bad, readBody, rateLimit, blockReadOnly, notify, encField, decField, bidx, walletList, rpc, rpcRetry, TRANSFER_TOPIC, addrTopic, frenState,
+  sendToken: TOK.SEND, explorer: 'https://robinhoodchain.blockscout.com', log: (m) => console.log(m),
+  onBlock: (a, b) => { try { db.prepare('DELETE FROM follows WHERE (follower_id = ? AND followee_id = ?) OR (follower_id = ? AND followee_id = ?)').run(a, b, b, a); } catch {} },
+});
+setInterval(() => { MSG.sweep().catch(() => {}); }, 30e3).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
 function oidcRevokeUser(userId) { try { OIDC.revokeUser(userId); } catch {} }
 /* A change to how the account is proved (a password change, "end other sessions", two-factor off): every app's grant ends
@@ -17800,6 +17822,8 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) {
       /* ---- Sign in with Send: a member's own apps, the apps they signed in to, the admin's list (lib/oidc.js) ---- */
       if (p.startsWith('/api/oauth/') || p.startsWith('/api/admin/oauth/')) { if (await OIDC.api(req, res, p, me)) return; }
+      /* ---- Messages and Rockets (lib/messages.js) ---- */
+      if (p.startsWith('/api/msg/') || p.startsWith('/api/rockets/')) { if (await MSG.api(req, res, p, me)) return; }
       /* ---- the participation gate: ask for the check, and watch it ---- */
       if (p === '/api/holder/state' && req.method === 'GET') {
         if (!me) return bad(res, 'sign in first', 401);
@@ -18732,6 +18756,7 @@ const server = http.createServer(async (req, res) => {
           for (const sqid of memberOf) { try { db.prepare('UPDATE squads SET member_count = (SELECT COUNT(*) FROM squad_members WHERE squad_id = ? AND verified = 1) WHERE id = ?').run(sqid, sqid); } catch {} }
           try { db.prepare('DELETE FROM mutes WHERE user_id = ? OR muted_id = ?').run(uid, uid); } catch {}
           try { db.prepare('DELETE FROM follows WHERE follower_id = ? OR followee_id = ?').run(uid, uid); } catch {}
+          for (const q of ['DELETE FROM msg_keys WHERE user_id = ?', 'DELETE FROM rocket_wallets WHERE user_id = ?', 'DELETE FROM dm_blocks WHERE blocker_id = ?1 OR blocked_id = ?1']) { try { db.prepare(q).run(uid); } catch {} }
           db.prepare('DELETE FROM reports WHERE reporter_id = ?').run(uid);   // the reports they filed: keyed by reporter_id, so the user_id loop above never reached them (it sat in that list until 2026-11-17)
           try { db.prepare('DELETE FROM notifications WHERE actor_id = ?').run(uid); } catch {}
           db.prepare('DELETE FROM posts WHERE user_id = ? AND call_id IS NULL').run(uid);
@@ -19576,7 +19601,7 @@ const server = http.createServer(async (req, res) => {
           rows = db.prepare('SELECT * FROM posts WHERE user_id = ? AND community_id IS NULL AND squad_id IS NULL AND board IS NULL AND id < ? ORDER BY id DESC LIMIT 30').all(u.id, beforeId || Number.MAX_SAFE_INTEGER);
         } else {
           const following = feed === 'following';
-          if (following && !me) return bad(res, 'sign in to see your following feed', 401);
+          if (following && !me) return bad(res, 'sign in to see your Frens feed', 401);
           const boardSql = board ? " AND po.board = '" + board + "'" : ' AND po.board IS NULL';   // board is allowlisted above, never raw input
           /* Community posts now DO appear on the public Send Wall — that is the point of a community being
              public — but a HOLDERS-ONLY post never does. `po.private = 0` is that boundary, and it lives in
@@ -19593,7 +19618,7 @@ const server = http.createServer(async (req, res) => {
              shared bucket at the community-post route, so the wall's per-account cap is the cap wherever a
              post is written.) */
           const base = (following
-            ? 'FROM posts po JOIN follows f ON f.followee_id = po.user_id WHERE po.private = 0' + boardSql + ' AND f.follower_id = ?'
+            ? 'FROM posts po JOIN follows f ON f.followee_id = po.user_id WHERE po.private = 0' + boardSql + ' AND f.follower_id = ? AND EXISTS (SELECT 1 FROM follows g WHERE g.follower_id = po.user_id AND g.followee_id = f.follower_id)'
             : 'FROM posts po WHERE po.private = 0' + boardSql)
             + (me ? ' AND po.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id = ?)' : ''); // muted senders vanish from the feed
           const args = following ? [me.id] : [];
@@ -19896,15 +19921,12 @@ const server = http.createServer(async (req, res) => {
         const u = db.prepare('SELECT * FROM users WHERE username = ?').get(uname);
         if (!u) return bad(res, 'no such user', 404);
         const posts = db.prepare('SELECT COUNT(*) n FROM posts WHERE user_id = ? AND private = 0 AND squad_id IS NULL').get(u.id).n;   // what the public wall shows — private and squad posts are not counted in public
-        const followers = db.prepare('SELECT COUNT(*) n FROM follows WHERE followee_id = ?').get(u.id).n;
-        const following = db.prepare('SELECT COUNT(*) n FROM follows WHERE follower_id = ?').get(u.id).n;
+        const frens = frenCount(u.id), fren = me && me.id !== u.id ? frenState(me.id, u.id) : 'none';
         const fires = db.prepare('SELECT COUNT(*) n FROM reactions r JOIN posts po ON po.id = r.post_id WHERE po.user_id = ?').get(u.id).n;
-        const iFollow = me ? !!db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(me.id, u.id) : false;
         const level = levelForXp(u.points || 0);
         return send(res, 200, { user: {
           username: u.username, avatar: u.avatar, bio: u.bio, joined: u.created_at,
-          posts, followers, following, reactionsReceived: fires,
-          iFollow, isMe: !!(me && me.id === u.id),
+          posts, frens, fren, reactionsReceived: fires, isMe: !!(me && me.id === u.id),
           theme: themeOf(u),
           twitter: u.twitter_handle || null, instagram: u.ig_handle || null, // public social links
           points: u.points || 0, level, title: titleFor(level), rank: userRank(u.id), // public gamified score
@@ -19912,27 +19934,50 @@ const server = http.createServer(async (req, res) => {
           og: u.og_tier || 0, // permanent OG badge (verified early buyer of $SEND/$GWC)
         } });
       }
-      m = /^\/api\/users\/([^/]+)\/follow$/.exec(p);
+      /* ----- Frens: request, accept, decline, cancel, unfren (POST /api/users/<name>/fren {action}); /follow is the old
+         one-button toggle (ask, or take back what there is), kept for pages still open from before ----- */
+      m = /^\/api\/users\/([^/]+)\/(fren|follow)$/.exec(p);
       if (m && req.method === 'POST') {
-        if (!me) return bad(res, 'sign in to follow senders', 401);
+        if (!me) return bad(res, 'sign in to add Frens', 401);
         if (blockReadOnly(res, me)) return;
         if (!rateLimit('follow:' + me.id, 30, 6e4)) return bad(res, 'slow down', 429);
         let uname; try { uname = decodeURIComponent(m[1]); } catch { return bad(res, 'bad username', 400); }
-        const u = db.prepare('SELECT id FROM users WHERE username = ?').get(uname);
+        const u = db.prepare('SELECT id, username FROM users WHERE username = ? AND system = 0 AND deleted_at IS NULL').get(uname);
         if (!u) return bad(res, 'no such user', 404);
-        if (u.id === me.id) return bad(res, 'you cannot follow yourself (we get it though)');
-        const existing = db.prepare('SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?').get(me.id, u.id);
-        let fEarned = 0;
-        if (existing) db.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?').run(me.id, u.id);
-        else {
-          db.prepare('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)').run(me.id, u.id, now());
-          notifyOnce(u.id, '⭐', '@' + me.username + ' started following you.', 'social', me.id);
-          fEarned = awardPoints(me.id, 'follow', PTS.follow, 'follow:' + me.id + ':' + u.id);       // once per unique followee
-          awardPoints(u.id, 'be_followed', PTS.be_followed, 'befollowed:' + me.id + ':' + u.id);
-        }
-        const followers = db.prepare('SELECT COUNT(*) n FROM follows WHERE followee_id = ?').get(u.id).n;
-        if (!existing) scanWriteAction(me.id, 'follow');
-        return send(res, 200, { following: !existing, followers, pointsEarned: fEarned });
+        if (u.id === me.id) return bad(res, 'you cannot be your own Fren (we get it though)');
+        const b = m[2] === 'fren' ? await readBody(req) : {};
+        const st = frenState(me.id, u.id);
+        const action = m[2] === 'follow' ? (st === 'none' || st === 'incoming' ? 'request' : st === 'requested' ? 'cancel' : 'remove') : String(b.action || '');
+        if (!['request', 'accept', 'decline', 'cancel', 'remove'].includes(action)) return bad(res, 'unknown action');
+        if ((action === 'request' || action === 'accept') && MSG.blocked(me.id, u.id)) return bad(res, 'you cannot add @' + u.username + ' as a Fren', 403);
+        const add = () => db.prepare('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)').run(me.id, u.id, now());
+        let earned = 0;
+        if (action === 'request' && st === 'none') {
+          add();
+          notifyOnce(u.id, '🤝', '@' + me.username + ' sent you a Fren request.', 'social', me.id, { href: '/messages?tab=frens' });
+          scanWriteAction(me.id, 'follow');
+        } else if ((action === 'accept' || action === 'request') && st === 'incoming') {
+          add();
+          const [lo, hi] = me.id < u.id ? [me.id, u.id] : [u.id, me.id];
+          earned = awardPoints(me.id, 'follow', PTS.follow, 'fren:' + lo + ':' + hi + ':' + me.id);       // once per pair, each side
+          awardPoints(u.id, 'follow', PTS.follow, 'fren:' + lo + ':' + hi + ':' + u.id);
+          notifyOnce(u.id, '🤝', '@' + me.username + ' accepted your Fren request: you’re Frens now!', 'social', me.id, { href: '/u/' + encodeURIComponent(me.username) });
+        } else if (action === 'decline' && st === 'incoming') db.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?').run(u.id, me.id);
+        else if (action === 'cancel' && st === 'requested') db.prepare('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?').run(me.id, u.id);
+        else if (action === 'remove' && st === 'frens') db.prepare('DELETE FROM follows WHERE (follower_id = ? AND followee_id = ?) OR (follower_id = ? AND followee_id = ?)').run(me.id, u.id, u.id, me.id);
+        return send(res, 200, { fren: frenState(me.id, u.id), frens: frenCount(u.id), pointsEarned: earned });
+      }
+      /* ----- your Frens, the requests waiting for you, and the ones you sent ----- */
+      if (p === '/api/frens' && req.method === 'GET') {
+        if (!me) return bad(res, 'sign in first', 401);
+        const row = (u) => ({ username: u.username, avatar: u.avatar || '🚀', avatarImg: u.avatar_img ? '/uploads/' + u.avatar_img : null, since: u.since });
+        const frens = db.prepare(`SELECT u.username, u.avatar, u.avatar_img, MAX(f.created_at, g.created_at) since FROM follows f
+          JOIN follows g ON g.follower_id = f.followee_id AND g.followee_id = f.follower_id JOIN users u ON u.id = f.followee_id
+          WHERE f.follower_id = ? AND u.deleted_at IS NULL ORDER BY since DESC LIMIT 1000`).all(me.id).map(row);
+        const one = (col, other) => db.prepare(`SELECT u.username, u.avatar, u.avatar_img, f.created_at since FROM follows f JOIN users u ON u.id = f.${other}
+          WHERE f.${col} = ? AND u.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM follows g WHERE g.follower_id = f.followee_id AND g.followee_id = f.follower_id)
+          AND u.id NOT IN (SELECT blocked_id FROM dm_blocks WHERE blocker_id = ?) ORDER BY since DESC LIMIT 300`).all(me.id, me.id).map(row);
+        return send(res, 200, { frens, incoming: one('followee_id', 'follower_id'), outgoing: one('follower_id', 'followee_id') }, { 'Cache-Control': 'no-store' });
       }
 
       /* ----- sender search (public fields only) ----- */
@@ -19951,14 +19996,14 @@ const server = http.createServer(async (req, res) => {
         if (!rateLimit('search:' + clientIp(req), 120, 6e4)) return bad(res, 'slow down', 429);
         const people = (where, args, order, orderArgs, n) => db.prepare(`
           SELECT u.*, (SELECT COUNT(*) FROM posts po WHERE po.user_id = u.id AND po.private = 0 AND po.squad_id IS NULL) posts,
-                 (SELECT COUNT(*) FROM follows f WHERE f.followee_id = u.id) followers
+                 (SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id AND EXISTS (SELECT 1 FROM follows g WHERE g.follower_id = f.followee_id AND g.followee_id = u.id)) frens
           FROM users u
-          WHERE (${where}) AND u.system = 0
-          ORDER BY ${order}followers DESC, posts DESC
+          WHERE (${where}) AND u.system = 0 AND u.deleted_at IS NULL
+          ORDER BY ${order}frens DESC, posts DESC
           LIMIT ${n}`).all(...args, ...orderArgs).map(u => ({
           username: u.username, avatar: u.avatar, bio: u.bio,
           avatar_img: u.avatar_img ? '/uploads/' + u.avatar_img : null,
-          accent: u.accent || '', posts: u.posts, followers: u.followers, og: u.og_tier || 0,
+          accent: u.accent || '', posts: u.posts, frens: u.frens, og: u.og_tier || 0,
         }));
         /* an address (a whole one, or 0x and at least 4 more): tokens and pools (searchAddr) — and, for the start of
            one, a username that begins with it; never a bio (that is where people paste their own wallet) */
@@ -22251,7 +22296,7 @@ const server = http.createServer(async (req, res) => {
       /* ----- notifications (header bell dropdown) ----- */
       if (p === '/api/notifications' && req.method === 'GET') {
         if (!me) return bad(res, 'sign in first', 401);
-        return send(res, 200, { items: db.prepare('SELECT id, kind, icon, text, href, created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50').all(me.id) });
+        return send(res, 200, { items: db.prepare('SELECT id, kind, icon, text, href, created_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50').all(me.id), dm: MSG.unreadOf(me.id) });
       }
       if (p === '/api/notifications' && req.method === 'DELETE') { // clear all
         if (!me) return bad(res, 'sign in first', 401);

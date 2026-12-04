@@ -1283,7 +1283,10 @@
     const dat = document.createElement('a');
     dat.className = 'npm-item'; dat.setAttribute('role', 'menuitem'); dat.tabIndex = -1; dat.href = '/data';
     dat.innerHTML = '<span class="npm-ico" aria-hidden="true">🔑</span> Data API';
-    menu.appendChild(wall); menu.appendChild(dash); menu.appendChild(trk); menu.appendChild(dat);
+    const msg = document.createElement('a');   // private chats, Rockets and Frens (messages.js)
+    msg.className = 'npm-item'; msg.setAttribute('role', 'menuitem'); msg.tabIndex = -1; msg.href = '/messages';
+    msg.innerHTML = '<span class="npm-ico" aria-hidden="true">💬</span> Messages &amp; Frens';
+    menu.appendChild(wall); menu.appendChild(msg); menu.appendChild(dash); menu.appendChild(trk); menu.appendChild(dat);
     if (user.admin) {   // only the admin account is told the page exists; the server 404s it for everyone else
       const adm = document.createElement('a');
       adm.className = 'npm-item'; adm.setAttribute('role', 'menuitem'); adm.tabIndex = -1; adm.href = '/admin';

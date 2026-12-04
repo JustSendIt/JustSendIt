@@ -83,10 +83,13 @@
         <button class="wall-view wall-view--avatar" id="avatar-view" type="button" hidden aria-haspopup="dialog" aria-label="View the profile picture full screen" data-tip="Shows this profile picture full screen"></button>
       </div>
       <div class="wall-id-actions">
-        <button class="btn-follow" id="follow-btn" hidden data-tip="Adds their posts to your Following feed — they are told">＋ Follow</button>
-        <!-- A separate control from Follow on purpose. Following is public and puts someone in your feed;
+        <button class="btn-follow" id="follow-btn" hidden data-tip="Sends them a Fren request; once they accept, you’re Frens and their posts show in your Frens feed">＋ Add Fren</button>
+        <!-- a private chat and a Rocket (a private message that can carry crypto): messages.js, rocket.js -->
+        <a class="btn btn-ghost btn-sm" id="msg-btn" href="/messages" hidden data-tip="Opens a private chat with them in Messages">💬 Message</a>
+        <button class="btn btn-ghost btn-sm" id="rocket-btn" type="button" hidden data-tip="Sends them a Rocket: a private message that can carry crypto straight to their wallet">🚀 Send a Rocket</button>
+        <!-- A separate control from Frens on purpose. Being Frens is mutual and puts someone in your feed;
              an alert is private and rings your bell. Conflating them would either start notifying every
-             existing follow, or make "quietly keep up with them" impossible. aria-pressed, not a switch
+             Fren, or make "quietly keep up with them" impossible. aria-pressed, not a switch
              role: it is a two-state button whose label already says what pressing it does. -->
         <button class="btn btn-ghost btn-sm btn-alert" id="alert-btn" type="button" aria-pressed="false" hidden data-tip="Notifies you when they post or call — they are never told">🔔 Alerts</button>
         <a class="btn btn-ghost btn-sm" id="edit-btn" href="/profile#sec-account" hidden data-tip="Opens Settings on your dashboard with your avatar, username, bio and links ready to change">Edit profile ✏️</a>
@@ -116,8 +119,7 @@
     <p class="wall-meta"><span aria-hidden="true">🗓️</span> sending since <span id="pub-joined">—</span></p>
     <div class="wall-stats" id="pub-stats">
       <a class="wall-stat" href="#feed"><span class="n" id="st-posts">0</span><span class="l">Posts</span></a>
-      <div class="wall-stat"><span class="n" id="st-followers">0</span><span class="l">Followers</span></div>
-      <div class="wall-stat"><span class="n" id="st-following">0</span><span class="l">Following</span></div>
+      <div class="wall-stat"><span class="n" id="st-frens">0</span><span class="l">Frens</span></div>
       <div class="wall-stat"><span class="n" id="st-fires">0</span><span class="l">Reactions</span></div>
     </div>
   </div>
@@ -230,6 +232,8 @@
 <script src="/upage.js"></script>
 <script src="/notifications.js"></script>
 <script src="/compose.js"></script>
+<script src="/sendcrypt.js"></script>
+<script src="/rocket.js"></script>
 <script src="/sendy.js"></script>
 <script src="/onboard.js"></script>
 </body>

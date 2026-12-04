@@ -33,6 +33,7 @@
         '<div id="compose-in" hidden>' +
           '<div class="cmp-modes" role="tablist" aria-label="What are you sending?">' +
             '<button class="cmp-mode is-on" type="button" role="tab" id="cmp-mode-post" aria-selected="true" aria-controls="compose-post-pane" data-tip="Switches to writing a plain post for the wall">🧱 Post</button>' +
+            '<button class="cmp-mode" type="button" role="tab" id="cmp-mode-rocket" aria-selected="false" aria-controls="compose-rocket-pane" data-tip="Switches to sending a Rocket: a private message to one member that can carry crypto">🚀 Rocket</button>' +
             '<button class="cmp-mode" type="button" role="tab" id="cmp-mode-call" aria-selected="false" aria-controls="compose-call-pane" data-tip="Switches to making a permanent call on a token — public, or private to one of your squads">📣 Send Call</button>' +
           '</div>' +
           '<div class="cmp-who">' +
@@ -80,6 +81,9 @@
             '<p class="modal-note" id="compose-call-help">A Send Call posts a <b>live scorecard</b> to your wall that tracks how far this token runs, forever. It is <b>public, timestamped and permanent — calls can never be deleted</b>. Needs a real pool (≥&nbsp;$2,000 liquidity). 🎉 Entertainment only, never advice.</p>' +
           '</div>' +
 
+          // a Rocket (owner, 2026-12-04: "from the button that that is always in the bottom right ... also allow you to send a
+          // rocket to another user"): rocket.js draws its form here the first time the tab is opened
+          '<div id="compose-rocket-pane" role="tabpanel" aria-labelledby="cmp-mode-rocket" hidden></div>' +
           '<p class="modal-note" id="compose-status" role="status" aria-live="polite"></p>' +
         '</div>' +
 
@@ -248,18 +252,21 @@
     if (a >= 1) return '$' + n.toFixed(2);
     return a > 0 ? '$' + Number(n).toPrecision(3) : '$0';
   }
+  let rocketForm = null;
   function setMode(m) {
-    mode = m === 'call' ? 'call' : 'post';
-    const isCall = mode === 'call';
-    modal.querySelector('#compose-title').textContent = isCall ? 'Make a Send Call 📣' : 'Post on the Wall 🧱';
-    modal.querySelector('#compose-post-pane').hidden = isCall;
+    mode = m === 'call' ? 'call' : m === 'rocket' && window.ROCKET ? 'rocket' : 'post';
+    const isCall = mode === 'call', isRocket = mode === 'rocket';
+    modal.querySelector('#compose-title').textContent = isCall ? 'Make a Send Call 📣' : isRocket ? 'Send a Rocket 🚀' : 'Post on the Wall 🧱';
+    modal.querySelector('#compose-post-pane').hidden = mode !== 'post';
     modal.querySelector('#compose-call-pane').hidden = !isCall;
-    modal.querySelector('#cmp-mode-post').classList.toggle('is-on', !isCall);
-    modal.querySelector('#cmp-mode-call').classList.toggle('is-on', isCall);
-    modal.querySelector('#cmp-mode-post').setAttribute('aria-selected', String(!isCall));
-    modal.querySelector('#cmp-mode-call').setAttribute('aria-selected', String(isCall));
+    const rp = modal.querySelector('#compose-rocket-pane'); rp.hidden = !isRocket;
+    for (const k of ['post', 'rocket', 'call']) {
+      const t = modal.querySelector('#cmp-mode-' + k); if (!t) continue;
+      t.classList.toggle('is-on', mode === k); t.setAttribute('aria-selected', String(mode === k));
+    }
     setStatus('');
     paintAllowance();
+    if (isRocket) { if (!rocketForm) rocketForm = ROCKET.mount(rp, {}); return; }
     const focusEl = modal.querySelector(isCall ? '#compose-call-addr' : '#compose-text');
     if (focusEl) setTimeout(() => { try { focusEl.focus(); } catch {} }, 20);
   }
@@ -479,6 +486,7 @@
     // ---- mode switch + Send Call controls ----
     modal.querySelector('#cmp-mode-post').addEventListener('click', () => setMode('post'));
     modal.querySelector('#cmp-mode-call').addEventListener('click', () => setMode('call'));
+    modal.querySelector('#cmp-mode-rocket').addEventListener('click', () => setMode('rocket'));
     const addrEl = modal.querySelector('#compose-call-addr');
     addrEl.addEventListener('input', () => {
       const v = addrEl.value.trim();

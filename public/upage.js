@@ -612,31 +612,50 @@ async function renderComments(post, id) {
   } catch { zone.innerHTML = '<p class="modal-note">could not load comments</p>'; }
 }
 
-/* follow + share */
-function setFollowUI(on, followers) {
+/* Frens (owner, 2026-12-04: "Make all follows Frens and have people send a Fren request to people"): one button that asks,
+   accepts, takes a request back or unfrens (the last two ask for a second tap), then Message and Rocket beside it */
+let frenNow = 'none';
+const FREN_UI = {
+  none: ['＋ Add Fren', 'Sends them a Fren request; once they accept, you’re Frens and their posts show in your Frens feed'],
+  requested: ['⏳ Requested', 'Your Fren request is waiting for them; press to take it back'],
+  incoming: ['✓ Accept Fren', 'They asked to be Frens: press to accept'],
+  frens: ['🤝 Frens', 'You’re Frens; press to unfren'],
+};
+function setFollowUI(state, frens) {
+  frenNow = FREN_UI[state] ? state : 'none';
   const btn = document.getElementById('follow-btn');
-  btn.classList.toggle('on', on);
-  btn.textContent = on ? '✓ Following' : '＋ Follow';
-  btn.setAttribute('aria-pressed', String(on));
-  if (followers != null) document.getElementById('st-followers').textContent = followers;
+  btn.classList.toggle('on', frenNow === 'frens');
+  btn.classList.toggle('is-frens', frenNow === 'frens');
+  btn.classList.toggle('is-requested', frenNow === 'requested');
+  btn.textContent = FREN_UI[frenNow][0]; btn.dataset.tip = FREN_UI[frenNow][1]; delete btn.dataset.armed;
+  btn.setAttribute('aria-pressed', String(frenNow === 'frens' || frenNow === 'requested'));
+  if (frens != null) document.getElementById('st-frens').textContent = frens;
 }
-// the press itself only taps: its aria-pressed still holds the OLD state while the request is out, so the
-// generic on/off would sound backwards — the follow / unfollow sound comes once the server has answered
+// the press itself only taps: the Fren sound comes once the server has answered
 document.getElementById('follow-btn').dataset.sfx = 'tap';
 document.getElementById('follow-btn').addEventListener('click', async () => {
   if (!AUTH.user) { AUTH.open(); return; }
+  const btn = document.getElementById('follow-btn');
+  const action = { none: 'request', incoming: 'accept', requested: 'cancel', frens: 'remove' }[frenNow];
+  if ((action === 'cancel' || action === 'remove') && !btn.dataset.armed) {
+    btn.dataset.armed = '1'; btn.textContent = action === 'remove' ? 'Tap again to unfren' : 'Tap again to take it back';
+    setTimeout(() => { if (btn.dataset.armed) setFollowUI(frenNow); }, 4000);
+    return;
+  }
   try {
-    const j = await api('/api/users/' + encodeURIComponent(uname) + '/follow', { method: 'POST' });
-    setFollowUI(j.following, j.followers);
-    if (window.SFX) SFX.play(j.following ? 'follow' : 'unfollow');
-    if (j.following) {
-      const r = document.getElementById('follow-btn').getBoundingClientRect();
-      sendConfetti(r.left + r.width / 2, r.top, { count: 22, emojiRatio: 0.5 });
-      sendToast('Following @' + uname + ' ⭐');
-      if (j.pointsEarned && window.showPoints) showPoints(j.pointsEarned, r.left, r.top);
-    } else sendToast('Unfollowed');
-  } catch (err) { sendToast(err.message); }
+    const j = await api('/api/users/' + encodeURIComponent(uname) + '/fren', { method: 'POST', body: { action } });
+    setFollowUI(j.fren, j.frens);
+    const r = btn.getBoundingClientRect();
+    if (j.fren === 'frens') {
+      if (window.SFX) SFX.play('follow');
+      sendConfetti(r.left + r.width / 2, r.top, { count: 26, emojiRatio: 0.5 });
+      sendToast('You and @' + uname + ' are Frens now 🤝');
+    } else if (j.fren === 'requested') { if (window.SFX) SFX.play('follow'); sendToast('Fren request sent to @' + uname + ' 🤝'); }
+    else { if (window.SFX) SFX.play('unfollow'); sendToast(action === 'remove' ? 'You’re no longer Frens' : 'Fren request taken back'); }
+    if (j.pointsEarned && window.showPoints) showPoints(j.pointsEarned, r.left, r.top);
+  } catch (err) { sendToast(err.message); setFollowUI(frenNow); }
 });
+document.getElementById('msg-btn').addEventListener('click', (e) => { if (!AUTH.user) { e.preventDefault(); AUTH.open(); } });
 /* ═══ deep links: /u/<name>#p<id> ════════════════════════════════════════════════════════
    wall.js has had this since Send Calls could be linked; the public wall never did, so a link to a
    specific post opened the top of that person's wall and left the reader to find it. The same three
@@ -673,7 +692,7 @@ function focusFromHash() { const m = /^#p(\d+)$/.exec(location.hash || ''); if (
 window.addEventListener('hashchange', focusFromHash);
 
 /* ═══ alerts: "tell me when they post" ═══════════════════════════════════════════════════════════════
-   Deliberately not folded into Follow. Following is a public signal that puts someone in your feed; an
+   Deliberately not folded into Frens. Being Frens is a mutual signal that puts someone in your feed; an
    alert is a private preference that rings your bell, and the two want different answers often enough
    that one button cannot serve both. The target is never told, exactly as with a mute. */
 function alertedNames() {
@@ -787,8 +806,7 @@ async function loadPage() {
     if (window.WallCheckin) WallCheckin.paint(!!u.isMe); // daily check-in card (own wall only)
     renderPins(u); // "Conviction Plays" pinned tokens
     document.getElementById('st-posts').textContent = u.posts;
-    document.getElementById('st-followers').textContent = u.followers;
-    document.getElementById('st-following').textContent = u.following;
+    document.getElementById('st-frens').textContent = u.frens;
     document.getElementById('st-fires').textContent = u.reactionsReceived;
     document.getElementById('pub-joined').textContent = new Date(u.joined).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
     if (u.level != null) {
@@ -814,7 +832,10 @@ async function loadPage() {
       if (u.og && window.ogBadge) pch.insertAdjacentHTML('afterend', ogBadge(u.og));
       document.getElementById('profile-composer').hidden = false;
     } else {
-      document.getElementById('follow-btn').hidden = false; setFollowUI(u.iFollow);
+      document.getElementById('follow-btn').hidden = false; setFollowUI(u.fren, u.frens);
+      const mb = document.getElementById('msg-btn'), rb = document.getElementById('rocket-btn');
+      mb.hidden = false; mb.href = '/messages?with=' + encodeURIComponent(u.username);
+      rb.hidden = false; rb.dataset.rocketTo = u.username;
       // signed-out visitors see the button too — pressing it opens sign-in rather than hiding the feature
       const ab = document.getElementById('alert-btn');
       if (ab) { ab.hidden = false; setAlertUI(alertedNames().has(String(uname).toLowerCase())); }

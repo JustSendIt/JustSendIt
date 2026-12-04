@@ -55,7 +55,7 @@
     be_followed: ['⭐', 'Gain a follower'],
     react_get: ['💚', 'Get a reaction'],
     vote_get: ['🔺', 'Get upvoted'],
-    follow: ['👀', 'Follow a sender'],
+    follow: ['🤝', 'Become Frens'],
     community_founder: ['👑', 'Founded a community'],
   };
   const ORDER = ['swap', 'send_call', 'call_x', 'call_hold', 'hop_on', 'hop_hold', 'connect_wallet', 'first_post', 'post', 'track_wallet', 'watch_token', 'daily', 'egg', 'customize', 'comment', 'react_give', 'vote_give', 'follow', 'be_followed'];
@@ -111,8 +111,8 @@
     comment: 'Reply on any post.',
     react_give: 'React 🔥/🚀 to a post.',
     vote_give: 'Upvote or downvote posts on the Send Wall.',
-    follow: 'Follow another sender.',
-    be_followed: 'Earned automatically when someone follows you.',
+    follow: 'Become Frens with another sender (they accept your Fren request, or you accept theirs).',
+    be_followed: 'Earned when someone followed you, before follows became Frens.',
     react_get: 'Earned when your post gets a reaction.',
     vote_get: 'Earned when your post gets upvoted.',
     community_founder: 'A one-time bonus for starting a community and growing it to the 10 verified holders that take it live. Paid once, when it flips live.',

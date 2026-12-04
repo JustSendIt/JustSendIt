@@ -134,7 +134,7 @@ async function loadFeed(reset = true) {
     empty.querySelector('p').textContent = BOARD === 'support'
       ? 'No questions yet. Ask the first one — someone else probably has the same one.'
       : currentFeed === 'following'
-        ? 'Nothing here yet — follow some senders and their posts land here.'
+        ? 'Nothing here yet. Add some Frens from their Send Walls and their posts land here.'
         : 'Nothing on the wall yet. Be the first to send it.';
     document.getElementById('load-more').hidden = j.posts.length < 30;
     return true;
@@ -187,7 +187,7 @@ document.querySelectorAll('.feed-tab').forEach(tab => {
     selectFeedTab(tab.dataset.feed);
     // Nothing else says the whole feed just changed under the reader — aria-selected flipping is not that.
     // Only after a load that actually landed: a failed reset already announces its own error.
-    loadFeed(true).then((ok) => { if (ok && window.announce) announce('Showing posts from ' + (currentFeed === 'following' ? 'people you follow' : 'everyone') + '.'); });
+    loadFeed(true).then((ok) => { if (ok && window.announce) announce('Showing posts from ' + (currentFeed === 'following' ? 'your Frens' : 'everyone') + '.'); });
   });
 });
 
@@ -434,7 +434,7 @@ window.addEventListener('hashchange', focusFromHash);
 setTimeout(focusFromHash, 500); // on load, after the feed starts populating
 
 window.onAuthReady = function (user) {
-  // the Support board reuses this file but has no Everyone/Following tabs, so every wall-only node is optional
+  // the Support board reuses this file but has no Everyone/Frens tabs, so every wall-only node is optional
   const byId = (id) => document.getElementById(id);
   const so = byId('composer-signedout'), si = byId('composer-signedin');
   if (so) so.hidden = !!user;

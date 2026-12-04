@@ -33,6 +33,7 @@ const PAGES = {
   'terms.html':       ['Terms of Service — Just Send It', 'noindex, follow'],
   'data.html':        ['Data API — Just Send It', 'noindex, follow'],
   'profile.html':     ['My Profile — Just Send It', 'noindex, follow'],
+  'messages.html':    ['Messages and Frens — Just Send It', 'noindex, follow'],
   'watchlist.html':   ['My Watchlist — Just Send It', 'noindex, follow'],
   'squad.html':       ['Send Squad — Just Send It', 'noindex, follow'],
   'admin.html':       ['Admin — Just Send It', 'noindex, nofollow'],

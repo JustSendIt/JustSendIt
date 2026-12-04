@@ -6431,3 +6431,68 @@ html.motion-off .mv-strip-win { overflow-x: auto; overscroll-behavior-x: contain
 .auth-more > summary { min-height: 44px; display: flex; align-items: center; color: var(--text-dim); }
 .auth-more > summary::after { content: '▾'; margin-left: 0.35em; }
 .auth-more[open] > summary::after { content: '▴'; }
+
+/* ===== Rockets, private Messages' key box, Frens (rocket.js, sendcrypt.js, upage.js, notifications.js) — owner, 2026-12-04 ===== */
+.rk-modal, .sc-modal { position: fixed; inset: 0; z-index: 460; display: grid; place-items: center; padding: 1rem; }
+.sc-modal { z-index: 470; }
+.rk-card, .sc-card { width: min(460px, 100%); }
+.rk-title { margin: 0 2.2rem 0.2rem 0; display: flex; align-items: center; gap: 0.5rem; font-size: max(var(--text-floor), 1.45rem); color: var(--green-bright); }
+.rk-badge { display: inline-grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; font-size: max(var(--text-floor), 1.5rem);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--gold) 55%, var(--ink-3)), var(--ink-3)); box-shadow: 0 0 22px color-mix(in srgb, var(--gold-deep) 45%, transparent); }
+.rk-sub { margin: 0 0 0.9rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.92rem); }
+.rk-form textarea { width: 100%; box-sizing: border-box; min-height: 88px; resize: vertical; border-radius: 14px; border: 1.5px solid var(--ink-4); background: var(--ink-1);
+  color: var(--text); padding: 0.7rem 0.85rem; font: inherit; font-size: max(var(--text-floor), 1rem); }
+.rk-form textarea:focus { outline: none; border-color: var(--green); }
+.rk-priv { color: var(--text-mute); font-weight: 700; font-size: max(var(--text-floor), 0.78rem); }
+.rk-find { width: 100%; box-sizing: border-box; }
+.rk-results { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.rk-pick { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 0.6rem; border: 1px solid var(--ink-4); background: var(--ink-2); color: var(--text);
+  border-radius: 14px; padding: 0 0.7rem; font: inherit; font-weight: 800; cursor: pointer; text-align: left; }
+.rk-pick:hover, .rk-pick:focus-visible { border-color: var(--green); outline: none; }
+.rk-none { color: var(--text-dim); padding: 0.4rem 0.2rem; font-size: max(var(--text-floor), 0.9rem); }
+.rk-ava { width: 34px; height: 34px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--ink-3); font-size: max(var(--text-floor), 1.1rem); flex: none; }
+.rk-who { display: flex; align-items: center; gap: 0.55rem; padding: 0.55rem 0.7rem; border-radius: 14px; background: var(--ink-1); border: 1px solid var(--ink-4); margin-bottom: 0.7rem; }
+.rk-name { font-weight: 900; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rk-chip { font-size: max(var(--text-floor), 0.75rem); font-weight: 800; padding: 0.15rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, var(--green) 20%, transparent); color: var(--green-bright); }
+.rk-change { min-height: 44px; background: none; border: 0; color: var(--green-bright); font: inherit; font-weight: 800; cursor: pointer; }
+.rk-crypto { margin: 0.8rem 0; padding: 0.7rem 0.8rem; border-radius: 16px; border: 1.5px dashed color-mix(in srgb, var(--gold) 55%, transparent); background: color-mix(in srgb, var(--gold) 6%, transparent); }
+.rk-add { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-weight: 900; cursor: pointer; }
+.rk-add input { width: 20px; height: 20px; accent-color: var(--gold); }
+.rk-seg { display: flex; gap: 0.35rem; margin: 0.4rem 0 0.55rem; }
+.rk-tok { flex: 1; min-height: 44px; border-radius: 999px; border: 1.5px solid var(--ink-4); background: var(--ink-2); color: var(--text); font: inherit; font-weight: 900; cursor: pointer; }
+.rk-tok.is-on { background: var(--gold); border-color: var(--gold); color: var(--on-gold); }
+.rk-amtrow { display: flex; align-items: center; gap: 0.5rem; }
+.rk-amt { flex: 1; min-width: 0; font-size: max(var(--text-floor), 1.25rem) !important; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rk-sym { font-weight: 900; color: var(--gold); }
+.rk-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3rem; margin: 0.5rem 0 0.2rem; }
+.rk-pre { min-height: 44px; min-width: 0; padding: 0 0.3rem; border-radius: 999px; border: 1px solid var(--ink-4); background: var(--ink-2); color: var(--text-dim); font: inherit; font-weight: 800; cursor: pointer; font-variant-numeric: tabular-nums; }
+.rk-pre:hover { color: var(--text); border-color: var(--gold); }
+.rk-how { margin: 0.5rem 0 0; }
+.rk-go { width: 100%; min-height: 50px; font-size: max(var(--text-floor), 1.05rem); }
+.rk-status { min-height: 1.4em; margin: 0.6rem 0 0; font-size: max(var(--text-floor), 0.9rem); color: var(--text-dim); }
+.rk-status[data-kind="error"] { color: var(--red); }
+.rk-done { text-align: center; padding: 0.6rem 0 0.2rem; }
+.rk-launch { height: 110px; position: relative; overflow: hidden; }
+.rk-fly { position: absolute; left: 50%; bottom: 0; font-size: max(var(--text-floor), 3rem); transform: translateX(-50%); animation: rk-fly 1.6s cubic-bezier(.5,0,.2,1) forwards; filter: drop-shadow(0 10px 14px color-mix(in srgb, var(--gold-deep) 70%, transparent)); }
+@keyframes rk-fly { 0% { transform: translate(-50%, 0) rotate(-45deg); } 60% { transform: translate(-50%, -38px) rotate(-45deg) scale(1.1); } 100% { transform: translate(-50%, -150px) rotate(-45deg) scale(0.7); opacity: 0; } }
+.rk-done-t { font-weight: 900; font-size: max(var(--text-floor), 1.2rem); color: var(--green-bright); margin: 0.3rem 0; }
+.rk-done-acts { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; margin-top: 0.7rem; }
+.sc-lock { font-size: max(var(--text-floor), 2.6rem); text-align: center; line-height: 1; margin-bottom: 0.4rem; }
+.sc-title { text-align: center; margin: 0 0 0.4rem; color: var(--green-bright); font-size: max(var(--text-floor), 1.35rem); }
+.sc-lede { color: var(--text-dim); text-align: center; font-size: max(var(--text-floor), 0.93rem); line-height: 1.5; margin: 0 0 0.9rem; }
+.sc-form { display: grid; gap: 0.3rem; }
+.sc-form .addr-input { width: 100%; box-sizing: border-box; }
+.sc-remember { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); }
+.sc-go { margin-top: 0.3rem; min-height: 48px; }
+.sc-status { min-height: 1.3em; margin: 0.3rem 0 0; color: var(--gold); font-size: max(var(--text-floor), 0.88rem); }
+.sc-fine { color: var(--text-mute); font-size: max(var(--text-floor), 0.82rem); line-height: 1.5; margin: 0.8rem 0 0; }
+.sc-forgot { display: block; margin: 0.7rem auto 0; min-height: 44px; background: none; border: 0; color: var(--text-dim); text-decoration: underline; font: inherit; cursor: pointer; }
+.dm-link-nav { position: relative; display: inline-grid; place-items: center; width: var(--nav-ctl); height: var(--nav-ctl); border-radius: 999px; background: var(--ctl-fill-lo);
+  border: 1.5px solid var(--ctl-fill-lo); color: var(--ctl-ink); font-size: var(--nav-fs); line-height: 1; text-decoration: none; margin-right: 0.35rem; }
+.dm-link-nav:hover { border-color: var(--green); }
+@media (max-width: 359px) { .dm-link-nav { display: none; } }   /* the bar must fit 320px; Messages stays in the account menu */
+.dm-link-nav:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+.wall-fren-acts { display: flex; flex-wrap: wrap; gap: 0.45rem; justify-content: center; }
+.wall-fren-acts .btn { min-height: 44px; }
+#follow-btn.is-frens { background: color-mix(in srgb, var(--green) 18%, var(--ink-2)); color: var(--green-bright); border-color: var(--green); }
+#follow-btn.is-requested { opacity: 0.85; }

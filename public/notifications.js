@@ -8,6 +8,7 @@
   function ago(t) { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); if (s < 60) return s + 's ago'; const m = Math.round(s / 60); if (m < 60) return m + 'm ago'; const h = Math.round(m / 60); if (h < 24) return h + 'h ago'; return Math.round(h / 24) + 'd ago'; }
   const signedIn = () => !!(window.AUTH && AUTH.user);
   let items = [], open = false, poll = null, loaded = false;
+  let dm = { chats: 0, requests: 0 };   // unread chats and waiting requests in Messages (the same answer carries them)
   let pending = null;   // rows a poll fetched while the reader was inside the panel — applied once they leave it
   let heardTop = -1;    // the highest notification id this page has seen (-1: no list read yet): only a higher one is a new arrival worth a chime
   const bellLabel = (n) => 'Notifications' + (n ? ', ' + n + ' in your list' : '');
@@ -15,8 +16,10 @@
 
   function render() {
     if (!signedIn()) { mount.innerHTML = ''; return; }
-    const n = items.length;
+    const n = items.length, dmN = (dm.chats || 0) + (dm.requests || 0);
     mount.innerHTML =
+      // Messages (owner, 2026-12-04): private chats and Frens, one tap from every page
+      '<a class="dm-link-nav" id="dm-nav" href="/messages" data-tip="Opens your private Messages, Rockets and Frens" aria-label="Messages' + (dmN ? ', ' + dmN + ' new' : '') + '"><span aria-hidden="true">💬</span>' + badgeHTML(dmN) + '</a>' +
       /* No aria-haspopup="true": that announces a MENU, and this is a list of links with a dismiss
          button each — a menuitem cannot hold a nested focusable control. aria-expanded + aria-controls
          describe a disclosure, which is what it is. The badge is decorative and hidden: the count is in
@@ -57,6 +60,7 @@
       }
       if (!r.ok) return;
       const j = await r.json();
+      if (j.dm) dm = j.dm;
       const next = j.items || [];
       /* Rebuilding innerHTML detaches whatever the reader is focused on and drops focus to <body>, which
          on a 25-second poll means a keyboard user can be interrupted mid-row. Hold the new rows in `pending`

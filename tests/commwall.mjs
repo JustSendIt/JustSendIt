@@ -104,6 +104,7 @@ try {
 
   // ---- the following feed obeys the same boundary ----
   db.prepare('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)').run(outsider.id, author.id, Date.now());
+  db.prepare('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)').run(author.id, outsider.id, Date.now());   // Frens: a follow each way
   const foll = await api('/api/posts?feed=following&sort=new', { sid: outsider.sid });
   const fids = (foll.j.posts || []).map(p => p.id);
   check('following shows the public community post', fids.includes(pPublicComm));

@@ -154,6 +154,7 @@ try {
   const lastWall = mkPost(uid, { created_at: t2 }) && t2;
   const fan = mkUser('SeoFan_' + tag);
   db.prepare('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)').run(fan, uid, Date.now());
+  db.prepare('INSERT INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)').run(uid, fan, Date.now());   // Frens: a follow each way
 
   const cs = mkComm(uid, { symbol: 'SEOT', name: 'Seo Test Token', status: 'live', went_live_at: Date.now() - 1000 });
   mkPost(uid, { community_id: cs, private: 1, text: 'holders only — never counted in public' });   // not in the Posts stat
@@ -189,8 +190,8 @@ try {
   const person = ld && ld.mainEntity;
   check('  ...and ProfilePage JSON-LD that parses', ldOf(H).length === 1 && ld && ld['@type'] === 'ProfilePage' && ld.url === url && person && person['@type'] === 'Person' && person.name === name, ldOf(H)[0] && ldOf(H)[0].slice(0, 160));
   const stat = (arr, t) => ((arr || []).find((x) => x.interactionType === 'https://schema.org/' + t) || {}).userInteractionCount;
-  check('  ...whose figures are the wall\'s: 2 posts, 1 follower, 0 following — and nothing the wall does not show', person && stat(person.agentInteractionStatistic, 'WriteAction') === 2
-    && stat(person.interactionStatistic, 'FollowAction') === 1 && stat(person.agentInteractionStatistic, 'FollowAction') === 0 && !('sameAs' in person) && !('dateCreated' in (ld || {})) && !JSON.stringify(ld).includes('rank'), JSON.stringify(person));
+  check('  ...whose figures are the wall\'s: 2 posts, 1 Fren — and nothing the wall does not show', person && stat(person.agentInteractionStatistic, 'WriteAction') === 2
+    && stat(person.interactionStatistic, 'FollowAction') === 1 && stat(person.agentInteractionStatistic, 'FollowAction') === undefined && !('sameAs' in person) && !('dateCreated' in (ld || {})) && !JSON.stringify(ld).includes('rank'), JSON.stringify(person));
   check('  ...the name is in the <h1> before any script runs', wall.text.includes('<span id="pub-username">' + name + '</span>'));
   check('  ...and the rest of the page is the real wall', wall.text.includes('<script src="/upage.js"></script>') || /<script src="\/upage\.js\?v=[^"]+"><\/script>/.test(wall.text));
 

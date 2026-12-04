@@ -147,7 +147,7 @@ Two more earn types have **no fixed base** — they're computed live from perfor
 | Someone follows you | 10 | | "Send It!" (a Send) | 30 — paid only on a verified buy |
 | Comment | 20 | | Swap | 3 |
 | Send Call (point events) | 20 | | Track wallet | 3 |
-| Follow someone | 10 | | Connect wallet | 1 |
+| Become Frens | 10 | | Connect wallet | 1 |
 
 **Three earn types are deliberately uncapped by count**, because they reward real market performance rather than clicks: per‑X call milestones, the diamond‑hands hold bonuses, and the check‑in bonus (once every 24 hours from the last one). Each is fenced by its own structural limit instead (milestone ladder caps at 50x; the hold bonus is bounded by whatever the call's budget has left — up to about **737,600** for the caller and **184,407** for a Sender, after boosts; and everything pauses when a pool loses liquidity). **Every Send Call also has a lifetime budget.** Everything one call ever pays its caller — the opening award, every milestone and the hold bonus together, after multipliers — is capped at the Send Power it takes to reach **Level 70 (≈ 737,627)**, and no single payout can take more than a tenth of that. A Sender's budget on that call is a quarter of the caller's. Level 100 is about 20 perfect calls; a single call cannot reach the top of the leaderboard on its own. And two hard ceilings apply to **every** award: after the base is multiplied by your boosts, a single event can never mint more than **73,762** points, and a shared rolling‑24h budget of the same **73,762** covers **every kind that has a daily cap plus the daily check‑in** — which includes opening a Send Call, tapping Send It, a verified swap and the founder bonus. Only three kinds sit outside it: the per‑X milestones (`call_x`) and the two hold bonuses (`call_hold`, `hop_hold`). So "Send Call performance pays in full" is true of the ladder and the hold bonus, but **not** of the opening award — that one draws on the same shared grind budget as posting.
 
@@ -440,12 +440,42 @@ negative kind — could never appear in it, while two pages promised "every drai
 points history". Negative rows now render in their own list, and a negative day is signed and coloured as
 a loss instead of printing `+-1,234` in gain green.
 
+### 3.6c Frens, Messages and Rockets 🤝💬🚀
+
+**Frens** (owner, 2026-12-04: "Make all follows Frens and have people send a Fren request to people"). **＋ Add Fren** on
+anyone's wall sends a request; when they accept, you are Frens and each of you sees the other's posts in the Send Wall's
+**🤝 Frens** tab. A Fren is a follow each way, so every follow made before became a request and every pair who already
+followed each other became Frens. Send Power is paid once per pair when two people become Frens (`PTS.follow` each),
+never for a request. `POST /api/users/<name>/fren {action: request|accept|decline|cancel|remove}`, `GET /api/frens`.
+
+**Messages** (`/messages`) are private chats. Each member's browser makes an ECDH P-256 key pair (`public/sendcrypt.js`,
+Web Crypto). The site keeps the public half, and the private half only as the browser locked it with the member's
+**message passcode** (PBKDF2-SHA-256, 600,000 rounds, AES-GCM), so the site has no key to it. On each device the passcode
+unlocks it once, and the unlocked key stays in that browser (IndexedDB, not extractable) until sign-out. Every message is
+sealed in the sender's browser with AES-GCM under a key both ends derive (ECDH → HKDF-SHA-256 with a fresh salt), and the
+server stores only that ciphertext with the two public keys. Moderators cannot read messages. A report from Messages
+carries the reporter's own copy of the latest messages. The **🛡️ Safety code** (20 digits from both public keys) lets two
+people check that nobody swapped a key. A forgotten passcode means a new key, and older messages can't be opened again.
+Frens write freely. Anyone else lands in **Requests** and may send 3 messages until accepted. A reply counts as accepting.
+**Block** stops messages, Rockets and Fren requests both ways. Messages pay no Send Power. The bell's answer carries the
+unread count (the 💬 beside the bell).
+
+**Rockets** 🚀 are messages that can carry ETH or $SEND on Robinhood Chain, sent from a wall's **🚀 Send a Rocket**, the
+Messages page, or the **🚀 Rocket** tab of the bottom-right composer. The crypto is a plain transfer that the sender's own
+wallet shows and the sender confirms. The site only fills in the recipient's wallet, the coin and the amount, and never
+holds anything. A member receives crypto only after picking one of their linked wallets in Messages → Settings, because
+the sender sees that address when confirming. The message carries the transaction hash, which is stored encrypted with a
+blind index. The amount both people see is read from the chain afterwards: the ETH the transaction paid that wallet, or
+the $SEND its Transfer logs moved there (after $SEND's 1% transfer tax). A transaction older than the Rocket, or one that
+moved nothing there, says so. `POST /api/rockets/prepare`, `POST /api/msg/send {kind: 'rocket', rocket, tx}`, and
+`lib/messages.js` `verify()`, which the sweeper runs every 30 s for 2 hours.
+
 ### 3.6d Wall alerts — "tell me when this person posts" 🔔
 
 On anyone else's wall, **🔔 Alerts** turns on a private subscription: when they post, make a Send Call, or
 post publicly in a community, a row lands in your 🔔 bell and clicking it takes you **to that post**.
 
-**It is private, and it is not Follow.** Following is public, pays Send Power on both sides and puts
+**It is private, and it is not Frens.** Being Frens is mutual, pays Send Power on both sides and puts
 someone in your feed; an alert rings your bell and nothing else. Conflating the two would either start
 notifying every existing follow or make "quietly keep up with them" impossible. It is modelled on
 **mutes** instead: the target is never told, no count is exposed anywhere, and it pays nobody anything.

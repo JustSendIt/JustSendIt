@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Messages and Frens — Just Send It</title>
+<meta name="description" content="Private chats with your Frens on Just Send It: messages locked in your own browser so only the two of you can read them, plus Rockets that can carry crypto.">
+<meta name="robots" content="noindex, follow">
+<meta name="theme-color" content="#c6f000">
+<link rel="manifest" href="/site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Just Send It">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Messages 💬 — private chats and Rockets">
+<meta property="og:description" content="Private chats with your Frens, locked in your own browser, and Rockets that can carry crypto.">
+<meta property="og:image" content="https://sendrh.com/assets/logo-og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="$Send — Just Send It logo">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@sendrh_">
+<meta name="twitter:title" content="Messages 💬 — private chats and Rockets">
+<meta name="twitter:description" content="Private chats with your Frens, locked in your own browser, and Rockets that can carry crypto.">
+<meta name="twitter:image" content="https://sendrh.com/assets/logo-og.png">
+<meta name="twitter:image:alt" content="$Send — Just Send It logo">
+<link rel="icon" href="assets/logo-128.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/logo-180.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="cursor.css">
+<script src="cursor.js"></script>
+<script src="agegate.js"></script>
+<link rel="stylesheet" href="tokentext.css">
+<link rel="stylesheet" href="responsive.css">
+<link rel="stylesheet" href="messages.css">
+<script src="/ga.js" defer></script>
+</head>
+<body class="dm-page">
+<a class="skip-link" href="#main">Skip to Messages</a>
+
+<nav class="nav is-compact" aria-label="Main">
+  <a class="nav-logo" href="/"><img src="assets/logo-mark-sm.png" alt="$Send home" width="42" height="42"><span>$Send</span></a>
+  <div class="nav-menu" id="nav-menu">
+    <span id="nav-search-slot"></span>
+    <a href="/about">About</a>
+    <a href="/arcade">Arcade</a>
+    <a href="/communities">Communities</a>
+    <a href="/guide">How&nbsp;to&nbsp;Buy</a>
+    <a href="/market">Market&nbsp;Data</a>
+    <a href="/newpairs">Scanner</a>
+    <a href="/dex">Send&nbsp;Dex</a>
+    <a href="/wall">Send&nbsp;Wall</a>
+    <a href="/sendygg">Sendy.GG</a>
+    <a href="/support">Support</a>
+    <a href="/swap">Swap</a>
+    <a href="/tokens">Tokens</a>
+    <a href="/watchlist">Watchlist</a>
+
+    <a href="/whitepaper">White&nbsp;Paper</a>
+
+    </div>
+  <span id="nav-notif"></span>
+  <span id="nav-auth" class="nav-persist"></span>
+  <button class="nav-toggle" type="button" data-tip="Shows or hides the list of page links" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+</nav>
+
+<main id="main" class="dm-main">
+  <p class="dm-gate" id="dm-gate" role="status" aria-live="polite">Loading your Messages…</p>
+  <div class="dm-lock" id="dm-lock" hidden></div>
+  <div class="dm-app" id="dm-app" hidden role="region" aria-label="Messages">
+    <aside class="dm-side" aria-label="Your conversations">
+      <div class="dm-side-head">
+        <h1 class="dm-h1 display">Messages</h1>
+        <button class="dm-ico" type="button" id="dm-new" aria-label="New message" data-tip="Starts a new conversation with any member">✏️</button>
+        <button class="dm-ico" type="button" id="dm-rocket" data-rocket-to="" aria-label="Send a Rocket" data-tip="Sends a Rocket: a private message that can carry crypto">🚀</button>
+      </div>
+      <div class="dm-tabs" role="tablist" aria-label="Your boxes">
+        <button class="dm-tab" type="button" role="tab" id="dm-tab-chats" data-box="chats" aria-selected="true" aria-controls="dm-list" data-tip="Shows your chats">Chats <span class="dm-count" hidden></span></button>
+        <button class="dm-tab" type="button" role="tab" id="dm-tab-requests" data-box="requests" aria-selected="false" aria-controls="dm-list" tabindex="-1" data-tip="Shows messages from people who aren’t your Frens yet">Requests <span class="dm-count" hidden></span></button>
+        <button class="dm-tab" type="button" role="tab" id="dm-tab-frens" data-box="frens" aria-selected="false" aria-controls="dm-list" tabindex="-1" data-tip="Shows your Frens and Fren requests">Frens <span class="dm-count" hidden></span></button>
+      </div>
+      <label class="sr-only" for="dm-search">Search a member to message</label>
+      <input class="dm-search" id="dm-search" type="search" autocomplete="off" spellcheck="false" placeholder="🔎 Message a @handle">
+      <div class="dm-list" id="dm-list" role="tabpanel" aria-label="Conversations"></div>
+      <div class="dm-side-foot"><span>🔐 Locked in your browser</span><button class="dm-link" type="button" id="dm-settings" data-tip="Opens your Rocket wallet, passcode and device settings">Settings</button></div>
+    </aside>
+    <div class="dm-thread" role="region" aria-label="Conversation">
+      <div class="dm-empty" id="dm-empty">
+        <div class="dm-sendy" aria-hidden="true">💬</div>
+        <p><b>Your messages</b></p>
+        <p>Pick a chat, or start one with any member. Everything you write here is locked in your browser before it leaves, so only you and the person you write to can read it.</p>
+      </div>
+      <div class="dm-conv" id="dm-conv" hidden>
+        <div class="dm-conv-head">
+          <button class="dm-ico dm-back" type="button" id="dm-back" aria-label="Back to your chats" data-tip="Goes back to your list of chats">←</button>
+          <div class="dm-who" id="dm-who"></div>
+          <button class="dm-ico" type="button" id="dm-conv-rocket" data-rocket-to="" aria-label="Send a Rocket" data-tip="Sends this person a Rocket: a private message that can carry crypto">🚀</button>
+          <div class="dm-menu-wrap">
+            <button class="dm-ico" type="button" id="dm-more" aria-label="More" aria-expanded="false" aria-controls="dm-menu" data-tip="Shows the safety code, report and block">⋯</button>
+            <div class="dm-menu" id="dm-menu" hidden>
+              <button type="button" data-menu="safety" data-tip="Shows a code you both can compare to be sure your messages are locked to each other">🛡️ Safety code</button>
+              <button type="button" data-menu="report" data-tip="Sends the moderators your own copy of their latest messages">🚩 Report</button>
+              <button type="button" data-menu="block" data-tip="Stops them messaging you, sending Rockets or Fren requests">⛔ Block</button>
+            </div>
+          </div>
+        </div>
+        <div class="dm-banner" id="dm-banner" hidden></div>
+        <ol class="dm-msgs" id="dm-msgs" aria-live="polite"></ol>
+        <form class="dm-compose" id="dm-compose">
+          <label class="sr-only" for="dm-text">Your message</label>
+          <textarea id="dm-text" rows="1" maxlength="1000" placeholder="Message…"></textarea>
+          <span class="dm-left" id="dm-left" aria-hidden="true"></span>
+          <button class="dm-send" type="submit" id="dm-send" disabled aria-label="Send" data-tip="Locks your message in this browser and sends it">➤</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="disclaimer">🎉 Entertainment Purposes Only 🎉</div>
+  <p class="fine">
+    Questions and answers here are user content — other senders helping each other, not official support or financial advice. Not affiliated with Robinhood Markets, Inc.<br>
+    Powered by <a href="https://GenerationalWealthCoin.com" target="_blank" rel="noopener">Generational Wealth Coin $GWC</a> · <a class="foot-social" href="https://t.me/generationalwealthcoin" target="_blank" rel="noopener nofollow">Telegram 💬</a> · <a class="foot-social" href="https://x.com/sendrh_" target="_blank" rel="me noopener">X 🐦</a> 💸
+  </p>
+   <div class="nav-foot">
+     <a href="/about">About</a>
+     <a href="/arcade">Arcade</a>
+     <a href="/communities">Communities</a>
+     <a href="/developers">Developers</a>
+     <a href="/">Home</a>
+     <a href="/guide">How to Buy</a>
+    <a href="/market">Market Data</a>
+     <a href="/profile">My Profile</a>
+    <a href="/newpairs">Scanner</a>
+     <a href="/dex">Send Dex</a>
+     <a href="/wall">Send Wall</a>
+     <a href="/sendygg">Sendy.GG</a>
+     <a href="/support">Support</a>
+     <a href="/privacy">Privacy</a>
+     <a href="/tracker">Wallet Tracker</a>
+     <a href="/swap">Swap</a>
+     <a href="/tokens">Tokens</a>
+     <a href="/watchlist">Watchlist</a>
+     <a href="/whitepaper">White Paper</a>
+   </div>
+</footer>
+
+<script src="prefs.js"></script>
+<script src="app.js"></script>
+<script src="sfx.js"></script>
+<script src="eggs.js"></script>
+<script src="matrix.js"></script>
+<script src="tips.js"></script>
+<script src="livex.js"></script>
+<script src="tokentext.js"></script>
+<script src="nav.js"></script>
+<script src="movers-strip.js"></script>
+<script src="wallet.js"></script>
+<script src="auth.js"></script>
+<script src="search.js"></script>
+<script src="notifications.js"></script>
+<script src="compose.js"></script>
+<script src="sendcrypt.js"></script>
+<script src="rocket.js"></script>
+<script src="messages.js"></script>
+<script src="sendy.js"></script>
+<script src="onboard.js"></script>
+</body>
+</html>
