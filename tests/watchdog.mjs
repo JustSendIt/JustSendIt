@@ -50,12 +50,13 @@ const runDog = (extra = {}) => new Promise((resolve) => execFile('/bin/bash', [p
   env: { HOME: process.env.HOME, WATCHDOG_URL: 'http://127.0.0.1:' + fake.address().port + '/healthz', WATCHDOG_DIR: TMP, WATCHDOG_SERVICE: NOSUCH, WATCHDOG_RESTART: 'touch "' + MARK + '"', WATCHDOG_TIMEOUT: '1', ...extra },
   timeout: 30000 }, (err, out, errOut) => resolve({ code: err ? err.code : 0, out: out + errOut })));
 const state = () => JSON.parse(readFileSync(J, 'utf8'));
+const MAC = process.platform === 'darwin';   // the Mac's figures come from macOS's sysctl; elsewhere (CI's Linux) they are null, never 0
 const log = () => (existsSync(LOG) ? readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 try {
   const r1 = await runDog(), s1 = state();
-  check('a good check: the state says answering (200, no failures), with the Mac\'s load, CPUs, swap and the heaviest processes, and nothing is logged',
-    r1.code === 0 && s1.ok === true && s1.code === 200 && s1.fails === 0 && s1.downSince === null && s1.stopped === false && Array.isArray(s1.load) && s1.load.length === 3 && s1.cpus > 0
-    && s1.swapTotalMB >= 0 && Array.isArray(s1.top) && s1.top.length > 0 && s1.top.every((p) => p.pid > 0 && p.rssKB >= 0 && typeof p.name === 'string' && p.name) && !existsSync(LOG), r1.out + JSON.stringify(s1).slice(0, 300));
+  check('a good check: the state says answering (200, no failures), with the Mac\'s load, CPUs and swap (null off macOS) and the heaviest processes, and nothing is logged',
+    r1.code === 0 && s1.ok === true && s1.code === 200 && s1.fails === 0 && s1.downSince === null && s1.stopped === false && (MAC ? Array.isArray(s1.load) && s1.load.length === 3 && s1.cpus > 0 && s1.swapTotalMB >= 0 : [s1.load, s1.cpus, s1.swapTotalMB].every((v) => v === null || typeof v === 'number'))
+    && Array.isArray(s1.top) && s1.top.length > 0 && s1.top.every((p) => p.pid > 0 && p.rssKB >= 0 && typeof p.name === 'string' && p.name) && !existsSync(LOG), r1.out + JSON.stringify(s1).slice(0, 300));
   mode = 'down'; await runDog(); mode = 'hang'; await runDog();
   const s3 = state(), l3 = log();
   check('failed checks are logged, an error answer and no answer alike, with what the Mac looked like; two in a row do not restart yet',
