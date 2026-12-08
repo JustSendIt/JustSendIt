@@ -15564,7 +15564,12 @@ async function watchdogView() {
   for (const l of lines) { if (!l) continue; try { const e = JSON.parse(l); if (e && Number.isFinite(e.t)) events.push(e); } catch {} }
   events.reverse();   // the file is in the order things happened (a restart and its failed check share a second), newest last
   const since = now() - 7 * DAY_MS, week = events.filter((e) => e.t >= since);
+  // the edge check (scripts/edgecheck.mjs): what Cloudflare serves for both sites against what our servers send
+  let edge = null, edgeEvents = [];
+  try { edge = JSON.parse(await fs.promises.readFile(path.join(DATA_DIR, 'edgecheck.json'), 'utf8')); } catch {}
+  try { edgeEvents = (await fs.promises.readFile(path.join(DATA_DIR, 'edgecheck.log'), 'utf8')).split('\n').filter(Boolean).slice(-100).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).reverse(); } catch {}
   return {
+    edge, edgeEvents,
     installed: !!state, state, events: events.slice(0, WATCHDOG_EVENTS), logged: events.length,
     week: { failedChecks: week.filter((e) => e.kind === 'fail').length, restarts: week.filter((e) => e.kind === 'restart').length,
       outages: week.filter((e) => e.kind === 'recovered').length, longestS: week.reduce((m, e) => (e.kind === 'recovered' && e.downS > m ? e.downS : m), 0) },

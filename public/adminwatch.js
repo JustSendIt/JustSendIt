@@ -51,13 +51,32 @@
       '</tbody></table></div>' +
       (d.events.length > 50 ? '<button class="btn btn-sm" type="button" id="adm-watch-all" data-tip="' + (all ? 'Shows only the latest 50 entries' : 'Shows every entry the watchdog has kept') + '">' + (all ? 'Show the latest 50' : 'Show all ' + d.events.length) + '</button>' : '');
   }
+  /* the edge check: is what Cloudflare serves for each site exactly what our servers send (scripts/edgecheck.mjs) */
+  function edgeHTML(d) {
+    const e = d.edge;
+    if (!e) return '<h3 class="adm-h3">Edge check: what Cloudflare serves 🛡️</h3><p class="modal-note">Not run yet. On the Mac that serves the sites, run <code>node scripts/edgecheck.mjs install</code> in the live checkout.</p>';
+    const age = (d.at - e.at) / 1000;
+    const rows = e.sites.map((s) => {
+      const bad = s.problems.filter((p) => p.kind !== 'stale'), stale = s.problems.filter((p) => p.kind === 'stale');
+      const head = s.error ? '⚠️ ' + esc(s.name) + ': the check could not run (' + esc(s.error) + ')'
+        : s.originDown ? '⚠️ ' + esc(s.name) + ': its own server did not answer, so nothing was compared'
+        : s.ok ? '✔ ' + esc(s.name) + ': ' + s.pages + ' pages and ' + s.assets + ' scripts and stylesheets match what our server sends' + (stale.length ? ' (' + stale.length + ' old cached cop' + (stale.length === 1 ? 'y' : 'ies') + ' at Cloudflare)' : '')
+        : '🚨 ' + esc(s.name) + ': Cloudflare is serving something our server did not send';
+      return '<li class="' + (s.ok ? 'is-ok' : 'is-bad') + '"><b>' + head + '</b>' +
+        (bad.length || stale.length ? '<ul class="adm-wd-top">' + bad.concat(stale).slice(0, 12).map((p) => '<li><b>' + esc(p.kind) + '</b> ' + esc(p.url.replace(/^https?:\/\/[^/]+/, '')) + ' · ' + esc(p.detail) + '</li>').join('') + '</ul>' : '') + '</li>';
+    }).join('');
+    const ev = (d.edgeEvents || []).slice(0, 20).map((x) => '<li>' + esc(when(x.t)) + ' · <b>' + esc(x.site) + '</b> · ' + esc(x.kind) + (x.problems && x.problems.length ? ': ' + esc(x.problems.slice(0, 3).map((p) => p.url.replace(/^https?:\/\/[^/]+/, '') + ' (' + p.kind + ')').join(', ')) : '') + '</li>').join('');
+    return '<h3 class="adm-h3">Edge check: what Cloudflare serves 🛡️</h3>' +
+      '<p class="modal-note">Every 15 minutes each site\u2019s pages, scripts and stylesheets are fetched through Cloudflare and compared byte for byte with what our own server sends, security headers included. A difference means something between our server and visitors changed the site. Last checked ' + span(age) + ' ago' + (age > 2400 ? ' \u2014 the check may have stopped' : '') + '.</p>' +
+      '<ul class="adm-edge">' + rows + '</ul>' + (ev ? '<details><summary>Earlier findings</summary><ul class="adm-wd-top">' + ev + '</ul></details>' : '');
+  }
   function paint() {
     if (!data) return;
     const [cls, text] = status(data);
     sum.className = 'modal-note adm-wd-sum ' + cls; sum.textContent = text;
-    body.innerHTML = !data.installed ? '' : tiles(data) +
+    body.innerHTML = !data.installed ? edgeHTML(data) : tiles(data) +
       '<h3 class="adm-h3">The heaviest processes now</h3>' + (procs(data.state.top) || '<p class="modal-note">The watchdog could not list them.</p>') +
-      '<h3 class="adm-h3">Log: failed checks, restarts and recoveries</h3>' + events(data);
+      '<h3 class="adm-h3">Log: failed checks, restarts and recoveries</h3>' + events(data) + edgeHTML(data);
   }
   async function load() {
     try {

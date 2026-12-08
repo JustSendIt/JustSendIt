@@ -464,6 +464,13 @@ curl -fsS http://127.0.0.1:8642/healthz && node scripts/live-check.mjs https://s
 
 The tunnel's ingress stays `service: http://127.0.0.1:8642`.
 
+**The edge check.** Run `node scripts/edgecheck.mjs install` once in `~/justsendit-live`. Every 15 minutes it fetches
+sendrh.com's and sendy.gg's pages, and every script and stylesheet they load (module imports included), through
+Cloudflare and straight from each site's own server on this Mac (127.0.0.1:8642 and the sendy.gg relay on :4800), and
+compares the bytes and the security headers. Anything Cloudflare serves that our servers did not send (an injected
+script, a changed file, a dropped CSP) shows on `/admin` under Site watchdog as a 🚨; an old cached copy that matches once
+the cache is skipped is only a warning. It reads public files only, with no account. `uninstall` removes it.
+
 **The watchdog.** Run `scripts/watchdog.sh install` once in `~/justsendit-live`. It adds the LaunchAgent
 `com.justsendit.watchdog`, which asks `/healthz` every minute and runs `launchctl kickstart -k` on the server after
 three failed checks in a row. While the site stays down, each later restart waits 5 minutes longer than the one before
