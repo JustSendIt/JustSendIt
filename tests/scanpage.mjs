@@ -375,7 +375,7 @@ try {
      named no chain — so with it left on Ethereum the $SEND example, every home-chain recent and community chip, a name-search
      row and a shared ?scan= link all went looking on Ethereum. Now every chip carries its chain, rows and links name theirs,
      and the chooser governs only what the reader types or pastes. */
-  check('the Scanner lead names its three chains (the trailing note stays)', /Paste any token or pool address on Robinhood Chain, Ethereum or Solana and read its profile — market cap, liquidity, holders, the contract’s powers, LP lock, block-0 buyers \(on Robinhood Chain\) and honeypot flags/.test(HTML)
+  check('the Scanner lead names its three chains (the trailing note stays)', /Paste a token or pool address on Robinhood Chain, Ethereum or Solana: market cap, liquidity, holders, contract powers, LP lock and honeypot flags\./.test(HTML)
     && /🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there\./.test(HTML) && !/Paste any token or pool address on Robinhood Chain and read/.test(HTML));
   const chips = [...HTML.matchAll(/<button class="np-chip" type="button" data-scan="[^"]+"[^>]*>/g)].map((m) => m[0]);
   check('every example chip names its chain — $SEND and $GWC Robinhood Chain\'s, PEPE Ethereum\'s, BONK Solana\'s — and its tip says so without repeating the label',
@@ -390,7 +390,7 @@ try {
     && (farRow.match(/class="np-chip"/g) || []).length === 2 && /data-scan-chain="ethereum" data-tip="Scans PEPE on Ethereum — a widely traded token used only as an example read, not a pick">PEPE · Ξ</.test(farRow)
     && /data-scan-chain="solana" data-tip="Scans BONK on Solana — a widely traded token used only as an example read, not a pick">BONK · ◎</.test(farRow) && !/memecoin/.test(farRow + homeRow), JSON.stringify([homeRow.slice(0, 80), farRow.slice(0, 80)]));
   check('the help line says what is listed and where: the pools Dexscreener lists (up to 30, on Ethereum and Solana), and a name lists Robinhood Chain tokens (the name search reads that chain alone)',
-    /a pool address resolves to the token it prices, and on Ethereum and Solana the pools Dexscreener lists for it \(up to 30\) are listed\. Or type a name to list the Robinhood Chain tokens called that — traded or not — with their market cap, volume and holders\./.test(HTML)
+    /on Ethereum and Solana, the pools Dexscreener lists for it \(up to 30\) are listed\. Or type a name to list the Robinhood Chain tokens called that\./.test(HTML)
     && !/every pool of the token is listed/.test(HTML) && !/Or type a name to list the tokens called that/.test(HTML));
   check('  ...and so does every recent and community chip the page builds — the home chain written out, never left to the chooser',
     /data-scan="' \+ esc\(r\.addr\) \+ '" data-scan-chain="' \+ esc\(r\.chain \|\| 'robinhood'\) \+ '" data-tip="Scans this address again on ' \+ esc\(chainName\(r\.chain \|\| 'robinhood'\)\) \+ '"/.test(SC)

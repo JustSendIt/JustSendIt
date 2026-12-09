@@ -71,7 +71,7 @@
 
 <header class="np-hero">
   <h1 class="section-title display green" style="margin-bottom:0.35rem;">Paper Trading 📄</h1>
-  <p class="section-sub" style="margin-bottom:0.5rem;">Ten strategies from our 24-hour bot derby, or your own rules, trading pretend money on the pools this site records for nine chains. Backtest one over up to 90 days of history, or set one trading forward and watch it. For verified Send members.</p>
+  <p class="section-sub" style="margin-bottom:0.5rem;">Ten bot strategies, or your own rules, trading pretend money on recorded pools across nine chains. Backtest up to 90 days, or run one forward. Verified Send members only.</p>
   <p class="np-hero-warn">⚠️ <b>Paper only:</b> no money moves and no wallet is touched. Fills are simulated from recorded pool data, a backtest says nothing about what happens next, and nothing here is advice or a reason to buy. Entertainment only.</p>
 </header>
 
@@ -124,11 +124,11 @@
     <section class="card pb-how">
       <h2 class="pb-h">How the paper trading works</h2>
       <ul class="pb-how-list">
-        <li><b>The data</b> is the same pool history the <a href="/data">Data API</a> serves as <code>pools</code>: each chain’s most-traded pools as GeckoTerminal lists them (price, liquidity, volume, change, pool age). Robinhood Chain is recorded every 10 minutes for the last 7 days and hourly before that, to 90 days, about 200 pools at a time. Ethereum, Solana, Base, BNB Chain, Arbitrum, Polygon, Avalanche and Optimism are recorded hourly for 7 days and daily before that, about 60 pools at a time.</li>
-        <li><b>Your own strategies</b>: pick any strategy, open “Build your own”, change the rules (what to enter on, how much, when to take profit or stop), name it and save it. Up to 20 are kept with your account, and each one can be backtested on any chain or started as a paper bot. Where the data is a day apart, the dip and liquidity rules have no hour-ago reading and make no trades.</li>
-        <li><b>Who can use it</b>: verified Send members. Signed out or not verified yet, the page explains itself and runs nothing.</li>
-        <li><b>A fill</b> uses constant-product (Uniswap v2) math on half of the pool’s recorded liquidity, a 0.3% swap fee, and a cost allowance on each side (1% unless you change it) for token taxes and anything else the data can’t see. A pretend trade doesn’t move the pool, and for v3 and v4 pools the math is an approximation.</li>
-        <li><b>A pool that drops off the most-traded list</b> can’t be priced or sold until it’s back. After an hour unseen its position is <i>stale</i>: the value and the return leave it out, because a pool that left the list has often died, and a second figure shows the result with stale positions at the last price seen.</li>
+        <li><b>The data</b>: the <a href="/data">Data API</a>’s <code>pools</code>, each chain’s most-traded pools as GeckoTerminal lists them. Robinhood Chain every 10 minutes (hourly past 7 days, to 90 days); eight more chains hourly (daily past 7 days).</li>
+        <li><b>Your own strategies</b>: open “Build your own”, change the rules, name them and save. Up to 20, each one good on any chain or as a paper bot.</li>
+        <li><b>Who can use it</b>: verified Send members.</li>
+        <li><b>A fill</b>: constant-product math on half of the pool’s recorded liquidity, a 0.3% swap fee and a 1% cost allowance per side. An approximation for v3 and v4 pools.</li>
+        <li><b>A pool that drops off the most-traded list</b> can’t be priced or sold. After an hour its position is <i>stale</i>: left out of the value and the return, and shown apart at its last price.</li>
         <li><b>Results are not predictions.</b> Real trades pay gas, meet taxes and slippage the data doesn’t record, and can’t always sell. Nothing here tells you to buy anything.</li>
       </ul>
     </section>

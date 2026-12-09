@@ -160,7 +160,7 @@
       <div class="card gold-card" style="margin-bottom:1.6rem;">
         <h2 class="display" style="color:var(--gold); font-size:max(var(--text-floor), 1.7rem); margin-bottom:0.4rem;">Wallet Tracker 💼</h2>
         <p class="privacy-chip" style="margin-bottom:0.8rem;">🔒 Private — only you can see it</p>
-        <p class="modal-note" style="margin:0 0 0.9rem;">Track any wallet on Robinhood Chain — holdings, every token transaction, a value-over-time chart, cost basis and PNL, read from the chain by this site, so the explorer never learns which wallets you watch. On the public node a wallet's first read can take an hour or more — you can leave; it keeps reading, is saved to your account, and you get a notification when it is ready. Later refreshes read only what is new and take seconds. It has its own page now (also in your account menu ▾).</p>
+        <p class="modal-note" style="margin:0 0 0.9rem;">Track any wallet on Robinhood Chain: holdings, trades, value over time and PNL, private to you. It has its own page now (also in your account menu ▾).</p>
         <a class="btn btn-gold" href="/tracker" data-tip="Goes to the wallet tracker page">Open the Wallet Tracker 💼 →</a>
       </div>
       </div>
@@ -210,7 +210,7 @@
 
             <div id="wl-block" hidden>
               <div class="f-label" style="margin-top:0.9rem;">Your wallets <span id="wl-count" class="privacy-chip" style="margin-left:0.4rem;"></span></div>
-              <p class="modal-note" style="margin:0.15rem 0 0.6rem;">Every wallet here is <b>read-only</b> to this site — it reads them and can never move anything. Each proved it's yours with a signature, or with a burn you sent from it yourself. <b>All of them add up</b> into one Holder Boost, one Diamond streak and one Send Call size, so there's no reason to spread a bag across accounts.</p>
+              <p class="modal-note" style="margin:0.15rem 0 0.6rem;">Every wallet here is <b>read-only</b>: this site reads them and can never move anything. <b>All of them add up</b> into one Holder Boost, one Diamond streak and one Send Call size.</p>
               <ul class="wl-list" id="wl-list" aria-label="Linked wallets"></ul>
               <p class="modal-note" id="wl-status" role="status" aria-live="polite" style="margin:0.4rem 0 0;"></p>
             </div>
@@ -246,7 +246,7 @@
 
             <div id="add-email-block" hidden style="margin-top:1.1rem; border-top:1px solid var(--ink-4); padding-top:0.9rem;">
               <div class="f-label" style="margin-top:0;">Add an email + password</div>
-              <p class="modal-note">You signed in with a wallet. Adding an email + password gives you a second way in, lets you disconnect the wallet without locking yourself out, and unlocks <b>password as two-factor</b> for wallet sign-ins. Stored encrypted; we never email you unless you ask.</p>
+              <p class="modal-note">An email + password gives you a second way in and unlocks <b>password as two-factor</b> for wallet sign-ins. Stored encrypted; we never email you unless you ask.</p>
               <form id="add-email-form" autocomplete="off" style="display:grid; gap:0.5rem; max-width:420px;">
                 <label class="f-label" for="ae-email" style="margin:0;">Email</label>
                 <input class="addr-input" id="ae-email" type="email" autocomplete="email" style="margin:0;" placeholder="you@example.com" required>
@@ -285,7 +285,7 @@
         <details class="setting-card" id="sec-apps">
           <summary>🔑 Apps you’ve signed in to <span class="sec-state" id="apps-state" aria-live="polite"></span></summary>
           <div class="setting-body">
-            <p class="modal-note" style="margin-top:0;">Apps built around Send that you signed in to with your Send account, and what each one can see. Revoke ends an app’s sign-in at once and forgets what you allowed it: it gets nothing more from your account unless you sign in to it again. Changing your password, ending your other sessions or turning two-factor off signs you out of every app too. No app ever gets your email, your wallets or your sign-in history.</p>
+            <p class="modal-note" style="margin-top:0;">Apps you signed in to with your Send account, and what each can see. Revoke ends an app’s sign-in at once. No app ever gets your email, your wallets or your sign-in history.</p>
             <ul class="grant-list" id="grant-list" aria-label="Apps you have signed in to"></ul>
             <p class="modal-note" id="grant-note" role="status" aria-live="polite"></p>
             <p class="modal-note">Building an app yourself? <a href="/developers">Sign in with Send for developers</a>.</p>
@@ -318,7 +318,7 @@
         <details class="setting-card" id="sec-alerts">
           <summary>🔔 Post Alerts</summary>
           <div class="setting-body">
-            <p class="modal-note" style="margin-top:0;">Walls you asked to be told about. When one of them posts or makes a Send Call, it lands in your 🔔 bell with a link straight to it. This is <b>private</b> — nobody is told you set an alert on them, and it earns no Send Power either way.</p>
+            <p class="modal-note" style="margin-top:0;">Walls you asked to be told about: their posts and Send Calls land in your 🔔 bell. This is <b>private</b>: nobody is told, and it earns no Send Power.</p>
             <ul class="alert-list" id="alert-list" aria-live="polite"></ul>
             <p class="modal-note" id="alert-list-note"></p>
           </div>
@@ -330,9 +330,9 @@
             <label class="f-label" style="margin-top:0;">Site color <span style="font-weight:400;">(re-themes the whole site, just for you)</span></label>
             <div class="color-swatches" id="site-accent-swatches" role="radiogroup" aria-label="Site accent color"></div>
             <div class="theme-editor" id="theme-editor">
-              <p class="p-sub" style="margin:0.6rem 0 0.4rem;">Or set each part of the site yourself. Every colour is checked for readability as you pick it — if a choice would make text or buttons hard to see, it is nudged until it is legible and the applied value is shown.</p>
+              <p class="p-sub" style="margin:0.6rem 0 0.4rem;">Or set each part of the site yourself. Every colour is checked for readability as you pick it, and nudged until it is legible.</p>
               <div class="theme-rows" id="theme-rows"></div>
-              <p class="theme-note warn-box" id="theme-note">Backgrounds are kept dark on purpose. Around forty shadows and overlays across the site are painted with fixed dark values that do not invert, so on a light background text, buttons and focus outlines stop being readable. Light picks are darkened to the lightest ground that still works.</p>
+              <p class="theme-note warn-box" id="theme-note">Backgrounds are kept dark on purpose: the site’s shadows and overlays do not invert, so light picks are darkened to the lightest ground that still works.</p>
               <div class="theme-actions">
                 <button class="btn btn-ghost btn-sm" id="theme-reset" type="button" data-tip="Puts every colour back to the site default">Reset all colours</button>
               </div>

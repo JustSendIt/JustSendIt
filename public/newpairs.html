@@ -70,7 +70,7 @@
 
 <header class="np-hero">
   <h1 class="section-title display green" style="margin-bottom:0.35rem;">Scanner 🔎</h1>
-  <p class="section-sub" style="margin-bottom:0.5rem;">Paste any token or pool address on Robinhood Chain, Ethereum or Solana and read its profile — market cap, liquidity, holders, the contract’s powers, LP lock, block-0 buyers (on Robinhood Chain) and honeypot flags — from public chain data plus third-party price and security feeds. The same detail the site shows for every coin; no sign-in needed. <span class="section-sub-note">🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there.</span></p>
+  <p class="section-sub" style="margin-bottom:0.5rem;">Paste a token or pool address on Robinhood Chain, Ethereum or Solana: market cap, liquidity, holders, contract powers, LP lock and honeypot flags. No sign-in needed. <span class="section-sub-note">🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there.</span></p>
   <p class="np-hero-warn">⚠️ A scan is a reading of public chain data and price feeds, not an audit and not advice. We flag the obvious traps — but never do we tell you to buy. <b>Do your own research.</b></p>
 </header>
 
@@ -91,7 +91,7 @@
         </div>
         <button class="btn btn-primary btn-sm sc-go" id="sc-go" type="submit" data-tip="Looks the address up and shows its profile, or lists every token with that name">Scan 🔎</button>
       </form>
-      <p class="sc-help" id="sc-help">Any token, or any pool, on Robinhood Chain, Ethereum or Solana — a pool address resolves to the token it prices, and on Ethereum and Solana the pools Dexscreener lists for it (up to 30) are listed. Or type a name to list the Robinhood Chain tokens called that — traded or not — with their market cap, volume and holders. Copy an address from the token’s own page or the explorer, never from a chat.</p>
+      <p class="sc-help" id="sc-help">Any token, or any pool, on Robinhood Chain, Ethereum or Solana: on Ethereum and Solana, the pools Dexscreener lists for it (up to 30) are listed. Or type a name to list the Robinhood Chain tokens called that. Copy an address from the token’s own page or the explorer, never from a chat.</p>
       <!-- the chain the address is read on (owner, 2026-10-23): Auto reads it from the address — a Solana address is Solana's, a 0x
            address is tried on Robinhood Chain and then on Ethereum — or one chain is named. A token read on Ethereum is framed in
            Ethereum blue, one on Solana in Solana purple, so the chain is never a surprise. -->
@@ -115,14 +115,14 @@
         <span class="sc-recent-lead">🌐 Scanned by the community:</span>
         <span class="sc-recent-list" id="sc-community-list"></span>
       </div>
-      <p class="sc-foot-note">Every scan re-reads the chain and is kept for everyone, so a coin someone already scanned pulls up with its latest read — and each new scan updates it. What is kept is the token, the time and the count; never who scanned it.</p>
+      <p class="sc-foot-note">Every scan re-reads the chain and is kept for everyone. What is kept is the token, the time and the count; never who scanned it.</p>
       <p class="np-runners-foot">🎉 Entertainment only · nothing here is a recommendation — most new tokens go to zero. DYOR.</p>
     </section>
 
     <section class="sc-panel" id="sc-new" role="tabpanel" aria-labelledby="sc-tab-new" hidden>
       <div class="sc-locked" id="sc-locked" hidden>
         <p class="sc-locked-h">🔒 The New Pairs radar is for members</p>
-        <p class="sc-locked-p">A live feed of every new pool on the chain’s main factory, scored and flagged as it lands. Reading the site is free for everyone; the radar takes an account — and an account takes an invite code from someone already inside.</p>
+        <p class="sc-locked-p">A live feed of every new pool on the chain’s main factory, scored and flagged as it lands. Free to read; the radar takes a free account.</p>
         <div class="inv-actions">
           <button class="btn btn-primary btn-sm" id="sc-signin" type="button" data-tip="Opens sign-in, where you can make a free account with a wallet or an email">Sign in or create an account</button>
         </div>
@@ -131,7 +131,7 @@
   <!-- The radar reads ONE UniswapV2-style factory. "Every new token on the chain" was a claim the code
        cannot support: launches on other venues (pools.trade among them) never appear here at all, and a
        scanner that says it sees everything makes an absence look like a verdict. -->
-  <p class="section-sub" style="margin-bottom:0.5rem;">New pools on Robinhood Chain’s main Uniswap-V2 factory — read straight from the chain, with honest flags on the ones to avoid. <span class="section-sub-note">Not every venue: launches on other DEXes won’t show up here, so a token missing from this list hasn’t been judged — it just hasn’t been seen.</span></p>
+  <p class="section-sub" style="margin-bottom:0.5rem;">New pools on Robinhood Chain’s main Uniswap-V2 factory, read straight from the chain, with honest flags on the ones to avoid. <span class="section-sub-note">Not every venue: a token missing from this list hasn’t been judged, it just hasn’t been seen.</span></p>
   <p class="np-hero-warn">⚠️ Fresh tokens are dangerous by default. Most go to zero. We flag the obvious traps — but never do we tell you to buy. <b>Do your own research.</b></p>
 
     <div class="np-chainbar" id="np-chainbar" role="tablist" aria-label="Blockchain"></div>
@@ -323,7 +323,7 @@
           <button class="np-seg" type="button" role="radio" aria-checked="false" data-win="all" data-tip="Ranks the biggest gainers with no time limit">All</button>
         </div>
       </div>
-      <p class="np-runners-note">📈 Biggest gains in the window — a past run says nothing about the next one. 🔎 is how far it has run <b>since our scanner first priced it</b> — the same maths as a Send Call (+100% = 1x). Tap any token to see its risk scan before you even think about buying.</p>
+      <p class="np-runners-note">📈 Biggest gains in the window: a past run says nothing about the next one. 🔎 is the run <b>since our scanner first priced it</b> (+100% = 1x). Tap any token for its risk scan.</p>
       <p class="np-runners-status" id="np-runners-status" role="status" aria-live="polite">Loading best runners…</p>
       <ol class="np-runners-list" id="np-runners-list" aria-label="Top gaining tokens"></ol>
       <p class="np-runners-foot">🎉 Entertainment only · a big run is not a recommendation — most tokens round-trip to zero. DYOR.</p>
@@ -336,7 +336,7 @@
       <h2 class="np-tg-h" id="np-tg-h">📡 Take the scanner to Telegram</h2>
       <p class="np-tg-sub" id="np-tg-sub"></p>
       <div class="np-tg-actions" id="np-tg-actions"></div>
-      <p class="np-tg-fine">It runs the same scan as this page — same checks, same verdict rule, and the same habit of telling you what it <b>couldn't</b> read instead of counting it as a pass. Entertainment only, never a signal to buy.</p>
+      <p class="np-tg-fine">The same scan as this page: same checks, same verdict rule, and it says what it <b>couldn't</b> read instead of counting it as a pass. Entertainment only, never a signal to buy.</p>
     </section>
       </div><!-- /sc-radar -->
     </section><!-- /sc-new -->
