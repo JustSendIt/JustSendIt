@@ -316,7 +316,8 @@
 
     drawMarkers(ctx, cv, data);
     // chart patterns and signal dots, when a verified member has switched them on (public/chartta.js). A line chart: dots sit by the close
-    if (cv._ta) cv._ta.draw(ctx, { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true });
+    if (cv._ta) cv._ta.draw(ctx, { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true,
+      tAt: (xx) => (t0 + ((xx - PAD.l) / Math.max(1, W - PAD.l - PAD.r)) * (t1 - t0)) * 1000, pAt: (yy) => yMin + (1 - (yy - PAD.t) / Math.max(1, H - PAD.t - PAD.b)) * (yMax - yMin) });
     drawCrosshair(ctx, cv, data);
   }
 
@@ -1176,8 +1177,8 @@
       '</div>' +
       // the marker legend is the home chain's: no layer is read for a pool elsewhere, so no row of toggles is built for one (renderLegend guards the same)
       (farChain(host) ? '' : '<div class="oc-legend" role="group" aria-label="Which markers to show"></div>') +
-      // chart patterns and signal dots, for verified members: two switches, off until pressed (public/chartta.js fills these)
-      '<div class="oc-ta" role="group" aria-label="Analysis, for verified members"></div><div class="cta-box" hidden></div>' +
+      // chart tools (public/chartta.js fills these): patterns and signal dots for verified members, and lines anyone can draw
+      '<div class="oc-ta" role="group" aria-label="Chart tools"></div><div class="cta-box" hidden></div>' +
       '<p class="oc-status" role="status" aria-live="polite"></p>' +
       '<details class="oc-data"><summary>View the numbers</summary><div class="oc-table-wrap"></div></details>' +
       '<details class="oc-data oc-trades" hidden><summary>Recent transactions ⛓️</summary><div class="oc-tape-wrap"></div></details>';
@@ -1185,6 +1186,8 @@
     withTA((TA) => {
       if (host._dead || !host._wired || host._ta) return;
       host._ta = TA.attach({ bar: host.querySelector('.oc-ta'), box: host.querySelector('.cta-box'), btnClass: 'oc-mk', query: () => taQuery(host), every: () => TA_EVERY[host.dataset.tf || '1h'] || 300e3,
+        canvas: host.querySelector('canvas'), quiet: () => { const c = host.querySelector('canvas'); if (c) c._hover = null; hideTip(host); },
+        linesKey: () => (host.dataset.pair && host.dataset.token ? 'pair:' + (host.dataset.chain || 'robinhood') + ':' + host.dataset.pair.toLowerCase() + ':' + host.dataset.token.toLowerCase() : null),
         fmt: (v) => fmtPrice(v, quoteUsd(host._data || {}), (host._data || {}).quote), redraw: () => { if (!host._dead && host._data) paint(host, true); } });
       host.querySelector('canvas')._ta = host._ta;
     });

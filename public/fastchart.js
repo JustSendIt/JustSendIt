@@ -54,8 +54,8 @@
           '<button type="button" class="lm-range" data-style="line" aria-pressed="false" data-tip="Draws the closing prices as one line">Line</button>' +
           '<button type="button" class="lm-range" data-act="reset" data-tip="Back to the newest trades, fitted to the screen">Reset</button>' +
         '</div>' +
-        // chart patterns and signal dots, for verified members: two switches, off until pressed (public/chartta.js fills these)
-        '<div class="lm-ranges fc-ta" role="group" aria-label="Analysis, for verified members"></div></div>' +
+        // chart tools (public/chartta.js fills these): patterns and signal dots for verified members, and lines anyone can draw
+        '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools"></div></div>' +
       '<div class="cta-box" hidden></div>' +
       '<p class="sr-only fc-sr"></p>' +
       '<p class="lm-note fc-note"></p>';
@@ -115,7 +115,8 @@
           ctx.fillRect(xx - bw / 2, Math.min(yo, yc), bw, Math.max(1, Math.abs(yc - yo)));
         }
       }
-      if (ta) ta.draw(ctx, { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4 });
+      if (ta) ta.draw(ctx, { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4,
+        lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) });
       ctx.restore();
       // the last trade: a line across and its price on the scale
       const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
@@ -239,6 +240,7 @@
     withTA((TA) => {
       if (dead) return;
       ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), redraw: () => drawSoon(),
+        canvas: cv, linesKey: () => 'live:' + sym, quiet: () => { hover = null; tip.hidden = true; },
         query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) });
     });
 

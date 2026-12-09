@@ -103,6 +103,10 @@
       keywords: ['fear and greed', 'fear & greed', 'fear greed', 'greed index', 'fear index', 'market mood', 'sentiment'],
       answer: 'The Send Fear & Greed Index (the 🌡️ tab on /market) is one number from 0 (extreme fear) to 100 (extreme greed), worked out from six things this site already reads: momentum, volatility, how many of the 100 largest coins are up, funding, OKX\'s long/short ratio and the order books. It is this site\'s own index, not Alternative.me\'s or CNN\'s. A part that cannot be read is left out, and with too few parts there is no number. It forecasts nothing and is never a reason to buy or sell.'
     },
+    'draw lines': {
+      keywords: ['draw', 'draw line', 'draw lines', 'drawing', 'trend line', 'trendline', 'trend lines', 'delete line', 'line colour', 'line color'],
+      answer: 'You can draw your own lines on any price chart. Press ✏️ Draw under the chart and tap two points, or press and drag. Pick one of six colours while you draw. Tap a line later to recolour it, drag its ends or delete it, and Delete all clears the chart. It is open to everyone, and your lines stay on your device.'
+    },
     'chart patterns': {
       keywords: ['chart pattern', 'chart patterns', 'patterns', 'signals', 'buy signal', 'sell signal', 'green dot', 'red dot', 'technical analysis', 'head and shoulders', 'double top', 'double bottom', 'triangle', 'wedge', 'support and resistance', 'rsi', 'macd', 'bollinger'],
       answer: 'Patterns and Signals are two switches under every price chart, for verified Send members, off until you switch them on. Patterns draws the classic chart patterns, support and resistance, and candlestick marks. Signals puts a green dot (a buy signal) or a red dot (a sell signal) on a finished candle where four or more standard rules agree, and each dot lists its rules. It is not financial advice: a best estimate from maths on the chart\'s own candles, and it can be wrong and often is. Nothing says how likely a dot is to work. Under the chart you can see what followed the earlier dots.'

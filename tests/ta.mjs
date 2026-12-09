@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import vm from 'node:vm';
 import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const require = createRequire(import.meta.url);
@@ -232,6 +233,34 @@ try {
     check('About, the White Paper, the README, llms.txt and Sendy all describe it', [ABOUT, WP, README, LLMS, SENDY].every((d) => /chart patterns/i.test(d) && /verified/i.test(d)));
     check('  ...each says it is not financial advice and a best estimate', [ABOUT, WP, README, LLMS].every((d) => /Patterns and (signals|dots)[^]{0,900}(not financial advice|Not financial advice)/.test(d) && /best estimate/.test(d)));
     check('  ...and the White Paper and README give the rules, the four-rule bar and the honest count', [WP, README].every((d) => /RSI/.test(d) && /MACD/.test(d) && /Bollinger/.test(d) && /four or more/.test(d) && /base rate|every candle|any candle/.test(d) && /60 finished candles/.test(d)));
+  }
+  /* ═══ 7. lines the visitor draws (owner, 2026-12-09: "allow users to draw lines and change the color of them through a simple
+     edit feature when the line is being made or selected, and allow users to easily delete the lines as well") ═══ */
+  {
+    const CT = PUB('chartta.js'), FC = PUB('fastchart.js'), OC = PUB('chart.js'), CSS = PUB('styles.css');
+    const win = {}; vm.runInNewContext(CT, { window: win, localStorage: { getItem: () => null, setItem() {} }, document: {}, Date, Math, JSON, Number, Array, Object, String });
+    const LN = win.ChartTA.lines;
+    check('six line colours, each with a name', LN.COLOURS.length === 6 && LN.COLOURS.every((c) => /^#[0-9a-f]{6}$/.test(c[0]) && c[1].length > 2) && new Set(LN.COLOURS.map((c) => c[0])).size === 6);
+    const kept = LN.clean([{ a: [1, 2], b: [3, 4], c: 2 }, { a: [1, 2], b: [3, 'x'], c: 1 }, null, { a: [1, 2] }, { a: [5, 6], b: [7, 8], c: 99 }, { a: [5, 6], b: [7, 8], c: '<img>' }]);
+    check('what was kept on the device is read as data: a thing that is not a line is dropped, an unknown colour becomes the first', kept.length === 3 && kept[0].c === 2 && kept[1].c === 0 && kept[2].c === 0 && JSON.stringify(kept[0]) === '{"a":[1,2],"b":[3,4],"c":2}', JSON.stringify(kept));
+    check('  ...and never more than ' + LN.MAX_LINES + ' lines a chart: the newest are kept', LN.clean(Array.from({ length: 55 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 }))).length === LN.MAX_LINES && LN.clean(Array.from({ length: 55 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 })))[0].a[0] === 15 && LN.clean('nope').length === 0);
+    check('a press counts as on a line by its distance to the line between the two ends, not to the endless line', near(LN.dist(5, 3, 0, 0, 10, 0), 3) && near(LN.dist(13, 4, 0, 0, 10, 0), 5) && near(LN.dist(2, 2, 2, 2, 2, 2), 0));
+    check('Draw is a third switch for everyone, off until pressed', /data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart\. Tap a line to recolour or delete it">✏️ Draw<\/button>/.test(CT) && !/Verified members: [^']*[Dd]raws a line/.test(CT));
+    check('the lines live on the device and nowhere else: one key, and no request carries them', LN.KEY === 'jsi:chart-lines' && /localStorage\.setItem\(LKEY, JSON\.stringify\(s\)\)/.test(CT) && (CT.match(/fetch\(/g) || []).length === 1 && /fetch\('\/api\/ta\?' \+ q,/.test(CT));
+    check('while a line is being made or is selected the bar shows: six colours, then Cancel or Delete line, and Delete all', /const L = lines\(\), s = sel != null \? L\[sel\] : null, show = drawing \|\| !!s;/.test(CT) && /data-line="delete"[^>]*>🗑 Delete line</.test(CT) && /data-line="cancel"[^>]*>Cancel</.test(CT) && /data-line="all"[^>]*>🧹 Delete all /.test(CT));
+    check('a colour pressed goes to the selected line and to the next one drawn', /STORE\.color = i; if \(s\) s\.c = i; persist\(\);/.test(CT));
+    check('every colour button has a name and a tip', /class="cta-sw" data-c="' \+ i \+ '" aria-pressed="' \+ \(i === cur\) \+ '" aria-label="' \+ name \+ ' line" data-tip="Makes /.test(CT));
+    check('deleting every line at once asks twice', /if \(sure && Date\.now\(\) - sure < 5000\) \{ remove\(true\);/.test(CT) && /Sure\? Tap again to delete all /.test(CT));
+    check('Delete or Backspace removes the selected line (not while typing), and Escape lets go', /\(e\.key === 'Delete' \|\| e\.key === 'Backspace'\) && sel != null && !typing/.test(CT) && /if \(e\.key === 'Escape'\) \{ drawing = false; pend = null; sel = null; mode\(\); \}/.test(CT));
+    check('a line can be made by press and drag or by two taps, and two taps on one spot are not a line', /if \(pend && pend\.tapped\) \{ pend\.b = at\(\); finish\(\); return true; \}/.test(CT) && /< 8\) \{ pend\.tapped = true; return true; \}/.test(CT) && /< 6\) \{ opt\.redraw\(\); return; \}/.test(CT));
+    check('the layer hears the chart’s pointer first and keeps a press it uses from dragging the chart', /cvs\.addEventListener\(t, onPtr, true\)/.test(CT) && /e\.stopImmediatePropagation\(\);/.test(CT) && /cvs\.removeEventListener\(t, onPtr, true\)/.test(CT) && /document\.removeEventListener\('keydown', onKey\)/.test(CT));
+    check('both charts hand it their canvas, a key for the market, and the way back from pixels to time and price',
+      /canvas: cv, linesKey: \(\) => 'live:' \+ sym,/.test(FC) && /tAt: \(xx\) => W\.t0 \+ \(xx \/ plotW\) \* \(W\.t1 - W\.t0\), pAt: \(yy\) => lo \+ \(1 - yy \/ priceH\) \* \(hi - lo\)/.test(FC) &&
+      /canvas: host\.querySelector\('canvas'\)/.test(OC) && /'pair:' \+ \(host\.dataset\.chain \|\| 'robinhood'\) \+ ':'/.test(OC) && /tAt: \(xx\) => \(t0 \+ /.test(OC) && /pAt: \(yy\) => yMin \+ /.test(OC));
+    check('the colour buttons are 44px, and a chart being drawn on keeps the finger', /\.cta-sw \{ width: 44px; height: 44px;/.test(CSS) && /canvas\.cta-busy \{ touch-action: none;/.test(CSS) && /\.cta-hint \{[^}]*font-size: max\(var\(--text-floor\)/.test(CSS));
+    const ABOUT = PUB('about.html'), WP = PUB('whitepaper.html'), LLMS = PUB('llms.txt'), SENDY = PUB('sendy.js'), README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+    check('About, the White Paper, the README, llms.txt and Sendy say how to draw, recolour and delete a line, and that lines stay on the device',
+      [ABOUT, WP, README, LLMS, SENDY].every((d) => /[Dd]raw/.test(d) && /six colours/.test(d) && /delete/i.test(d) && /(on|to) (your|the|the visitor(&rsquo;|')s own) device|kept on the device/.test(d)));
   }
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n')[1]);
