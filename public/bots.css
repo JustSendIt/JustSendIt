@@ -1,0 +1,78 @@
+/* ===== Paper Trading (/paper): tabs, the rules editor, saved strategies, results ===== */
+.pb-wrap { display: grid; gap: 1rem; padding: 0 0.75rem 2rem; }
+.pb-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pb-tab { min-height: 44px; padding: 0 1.1rem; border-radius: 999px; border: 1.5px solid var(--ink-4); background: var(--ink-2); color: var(--text); font: inherit; font-weight: 800; font-size: max(var(--text-floor), 0.95rem); cursor: pointer; display: inline-flex; align-items: center; gap: 0.45rem; }
+.pb-tab:hover:not(:disabled) { border-color: var(--green-bright); }
+.pb-tab[aria-selected="true"] { background: var(--green-bright); border-color: var(--green-bright); color: #0a0d05; }
+.pb-tab:focus-visible { outline: 3px solid var(--diamond, #9fe0ff); outline-offset: 3px; }
+.pb-gate { border: 1px solid rgba(255,179,64,0.35); border-radius: 12px; padding: 0.6rem 0.85rem; background: rgba(255,179,64,0.07); }
+.pb-panel { display: grid; gap: 1rem; }
+.pb-panel[hidden] { display: none; }
+.pb-h { font-size: max(var(--text-floor), 1.15rem); margin: 0 0 0.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.pb-form { display: grid; gap: 0.8rem; }
+.pb-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.8rem; }
+.pb-field { display: grid; gap: 0.3rem; font-size: max(var(--text-floor), 0.88rem); color: var(--text-dim); }
+.pb-field i { font-style: normal; color: var(--text-mute); }
+.pb-field input, .pb-field select { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 0.7rem; border-radius: 10px; border: 1px solid var(--ink-4); background: var(--ink-1); color: var(--text); font: inherit; font-size: max(var(--text-floor), 0.95rem); }
+.pb-field input:focus-visible, .pb-field select:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 1px; }
+.pb-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 0.7rem; padding-top: 0.7rem; }
+.pb-entry-note { grid-column: 1 / -1; margin: 0; }
+.pb-adv > summary, .pb-sum { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 800; font-size: max(var(--text-floor), 0.95rem); }
+.pb-new { padding: 0.4rem 1rem 1rem; }
+.pb-presets { border: 0; margin: 0; padding: 0; min-width: 0; }
+.pb-presets legend { font-weight: 800; margin-bottom: 0.5rem; font-size: max(var(--text-floor), 0.95rem); }
+.pb-preset-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 0.6rem; }
+.pb-preset { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1.5px solid var(--ink-4); background: var(--ink-2); cursor: pointer; min-height: 44px; }
+.pb-preset:has(input:checked) { border-color: var(--green-bright); background: var(--g-tint, rgba(198,240,0,0.08)); }
+.pb-preset input { margin-top: 0.25rem; width: 1.1rem; height: 1.1rem; accent-color: var(--green-bright); flex: none; }
+.pb-preset-t { display: grid; gap: 0.2rem; font-size: max(var(--text-floor), 0.84rem); color: var(--text-dim); line-height: 1.45; }
+.pb-preset-t b { color: var(--text); font-size: max(var(--text-floor), 0.95rem); }
+.pb-list { display: grid; gap: 0.8rem; }
+.pb-bot { display: grid; gap: 0.5rem; padding: 0.9rem 1rem; }
+.pb-bot-h { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: max(var(--text-floor), 1.02rem); }
+.pb-bot-sub { margin: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.84rem); }
+.pb-bot-figs { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: max(var(--text-floor), 0.88rem); color: var(--text-dim); }
+.pb-bot-figs b { color: var(--text); font-variant-numeric: tabular-nums; margin-left: 0.25rem; }
+.pb-chip { font-size: max(var(--text-floor), 0.72rem); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 0.15rem 0.55rem; border-radius: 999px; border: 1px solid var(--ink-4); color: var(--text-dim); }
+.pb-chip-on { border-color: var(--green-bright); color: var(--green-bright); }
+.pb-res { display: grid; gap: 0.8rem; padding: 1rem; min-width: 0; }
+.pb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; }
+.pb-stat { display: grid; gap: 0.15rem; padding: 0.6rem 0.7rem; border-radius: 10px; background: var(--ink-2); border: 1px solid var(--hair); }
+.pb-stat span { font-size: max(var(--text-floor), 0.78rem); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+.pb-stat b { font-size: max(var(--text-floor), 1.15rem); font-variant-numeric: tabular-nums; }
+.pb-stat small { font-size: max(var(--text-floor), 0.76rem); color: var(--text-mute); }
+.pb-up { color: var(--green-bright); }
+.pb-down { color: var(--red); }
+.pb-chart { margin: 0; }
+.pb-chart svg { width: 100%; height: 180px; display: block; background: var(--ink-1); border-radius: 10px; border: 1px solid var(--hair); }
+.pb-chart figcaption { font-size: max(var(--text-floor), 0.78rem); color: var(--text-mute); margin-top: 0.35rem; }
+.pb-base { stroke: var(--text-mute); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.pb-line-up, .pb-line-down { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.pb-line-up { stroke: var(--green-bright); }
+.pb-line-down { stroke: var(--red); }
+.pb-area-up { fill: var(--green-bright); opacity: 0.12; }
+.pb-area-down { fill: var(--red); opacity: 0.12; }
+.pb-tablewrap { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.pb-table { width: 100%; border-collapse: collapse; font-size: max(var(--text-floor), 0.84rem); }
+.pb-table caption { text-align: left; font-weight: 800; padding-bottom: 0.4rem; color: var(--text); }
+.pb-table th, .pb-table td { text-align: left; padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--hair); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pb-table th { color: var(--text-dim); font-weight: 700; }
+.pb-table .pb-why { white-space: normal; min-width: 14rem; color: var(--text-dim); }
+.pb-buy { color: var(--green-bright); font-weight: 700; }
+.pb-sell { color: var(--gold); font-weight: 700; }
+.pb-stale { font-size: max(var(--text-floor), 0.7rem); text-transform: uppercase; letter-spacing: 0.04em; color: var(--gold); border: 1px solid rgba(255,179,64,0.4); border-radius: 999px; padding: 0 0.4rem; }
+.pb-assume { font-size: max(var(--text-floor), 0.8rem); }
+.pb-how { padding: 1rem; }
+.pb-how-list { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.5rem; font-size: max(var(--text-floor), 0.88rem); color: var(--text-dim); line-height: 1.55; }
+.pb-how-list b { color: var(--text); }
+.pb-detail[hidden] { display: none; }
+
+/* a member's own strategies: saved from the rules editor, picked like a preset */
+.pb-save { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin-top: 0.8rem; }
+.pb-save .pb-field { flex: 1 1 220px; min-width: 0; }
+.pb-save .btn { min-height: 44px; }
+.pb-preset-mine { display: flex; gap: 0.4rem; align-items: stretch; min-width: 0; }
+.pb-preset-mine .pb-preset { flex: 1 1 auto; min-width: 0; }
+.pb-del { flex: 0 0 auto; min-width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--hair, rgba(255,255,255,0.14)); background: transparent; color: var(--text-dim, #c8d2c8); font-size: max(var(--text-floor), 0.95rem); cursor: pointer; }
+.pb-del:hover, .pb-del:focus-visible { border-color: var(--red, #ff6b6b); color: var(--red, #ff6b6b); }
+.pb-locked .pb-panel > form, .pb-locked .pb-panel > details, .pb-locked .pb-list, .pb-locked .pb-tabs { display: none; }

@@ -91,6 +91,10 @@
       keywords: ['data api', 'api key', 'send api', 'developer', 'export my data'],
       answer: 'The Data API (/data) serves the site\'s public data — and your own account\'s data — to programs, read-only, behind a key. The key is backed by a $SEND burn from your linked wallets; the page explains how, and the limits per key.'
     },
+    'paper bots': {
+      keywords: ['paper bot', 'paper trading', 'backtest', 'trading bot', 'bots', 'my strategy', 'own strategy', 'strategies'],
+      answer: 'Paper Trading (/paper) runs the ten strategies from our bot derby, or your own saved rules, with pretend money on the pools this site records for nine chains (Robinhood Chain, Ethereum, Solana, Base and more): backtest one over up to 90 days, or set one trading forward. Verified members only; no money moves, and results are never advice.'
+    },
     'appeal': {
       keywords: ['appeal', 'restricted', 'strike', 'suspended', 'read-only', 'muted', 'banned'],
       answer: 'If your account was restricted, there is a free appeal: email ' + EMAIL + ' with your account name and what happened, and a person will look at it. Strikes never expire on their own, but an appeal can lift a restriction.'
@@ -137,6 +141,7 @@
     '/tracker': { tips: ['Track any wallet: holdings, every token transaction, a value chart, cost basis, PNL — read from the chain.', 'On the public node a first read can take an hour or more — leave the page: it keeps its place in line, keeps reading, is saved, and you get a notification when it is ready (or when the node refuses it for so long that it stops; it goes on from where it stopped when you come back). Later refreshes take seconds.', 'The explorer never learns which wallets you look at; this site reads them.', 'A wallet you track reopens from its saved report; a refresh reads only what is new.'] },
     '/arcade': { tips: ['Ten games, played with Send Power only.', 'Every game here is in beta testing: tell us what breaks on the Support page.', 'All games shows every game here; Sendy Universe has golf, soccer, football and more.', 'Send Poker: take a seat at a live table against other members.', 'Signed out? Play free, then make it real when you sign up and verify your $SEND.', '1% of every play stays with the Arcade: play for fun.', 'A game’s ⛶ button fills your screen with it.'] },
     '/sendygg': { tips: ['My own 3D game lives on sendy.gg.', 'It runs on free play money: no wallet needed.'] },
+    '/paper': { tips: ['Paper only: no money moves and no wallet is touched.', 'A backtest replays the pool history the Data API serves as pools.', 'A pool that leaves the most-traded list is marked stale until it is back.', 'Open “Build your own”, change the rules, name them and save: that is your own strategy.', 'Pick a chain: nine are recorded, Robinhood Chain in the most detail.'] },
     '/data': { tips: ['The Data API is read-only public data behind a key.', 'Keys are the burn kind — the docs on this page say how.', 'Limits are per key; the page lists them.'] },
     '/developers': { tips: ['Building an app or a game? Members can sign in to it with their Send account here: standard OpenID Connect.', 'An app only ever gets what each member ticks: never an email, a wallet or a sign-in history.', 'Register an app at the bottom of this page: you get its client ID at once.'] }
   };

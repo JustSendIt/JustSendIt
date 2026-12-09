@@ -24,6 +24,7 @@ const PAGES = {
   'newpairs.html':    ['Robinhood Chain Token Scanner & New Pairs — Just Send It', 'index'],   // back as its own page beside Send Dex (2026-11-30)
   'market.html':      ['Market Data — Just Send It', 'index'],
   'tracker.html':     ['Robinhood Chain Wallet Tracker: Holdings, PNL — Just Send It', 'index'],
+  'paper.html':       ['Paper Trading Bots and Backtests — Just Send It', 'index'],
   'developers.html':  ['Sign in with Send for Developers — Just Send It', 'index'],
   'arcade.html':      ['Arcade: Every $Send Game in One Hub — Just Send It', 'index'],   // SendArcade's games, played with Send Power (2026-11-29)
   'sendygg.html':     ['Sendy.GG: Sendy Universe, a Free 3D Game — Just Send It', 'index'],   // its own page since 2026-11-29

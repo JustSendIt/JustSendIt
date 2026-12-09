@@ -290,8 +290,8 @@ try {
   check('  ...and answers a repeat with a 304', !!idx.h('etag') && again304.status === 304, idx.h('etag') + ' ' + again304.status);
 
   const pagesMap = await get('/sitemap-pages.xml');
-  const want = ['/', '/about', '/wall', '/communities', '/dex', '/newpairs', '/market', '/support', '/tracker', '/developers', '/arcade', '/sendygg', '/whitepaper', '/privacy'].map((p) => BASE + p);
-  check('the static pages sitemap lists exactly the fourteen indexable pages (Send Dex, and the Scanner and Market Data on their own pages again since 2026-11-30; Sendy.GG since 2026-11-29), with no invented lastmod or priority', pagesMap.status === 200 && JSON.stringify(locs(pagesMap.text).sort()) === JSON.stringify(want.slice().sort()) && !/<lastmod>|<priority>|<changefreq>/.test(pagesMap.text), locs(pagesMap.text).join(' '));
+  const want = ['/', '/about', '/wall', '/communities', '/dex', '/newpairs', '/market', '/support', '/tracker', '/paper', '/developers', '/arcade', '/sendygg', '/whitepaper', '/privacy'].map((p) => BASE + p);
+  check('the static pages sitemap lists exactly the fifteen indexable pages (Send Dex, and the Scanner and Market Data on their own pages again since 2026-11-30; Sendy.GG since 2026-11-29; Paper Trading since 2026-12-08), with no invented lastmod or priority', pagesMap.status === 200 && JSON.stringify(locs(pagesMap.text).sort()) === JSON.stringify(want.slice().sort()) && !/<lastmod>|<priority>|<changefreq>/.test(pagesMap.text), locs(pagesMap.text).join(' '));
   check('  ...and public/sitemap.xml is gone (the index is built by the server)', !existsSync(path.join(PUB, 'sitemap.xml')));
 
   const prof = await get('/sitemap-profiles.xml'), pl = locs(prof.text);

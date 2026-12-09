@@ -1286,7 +1286,10 @@
     const msg = document.createElement('a');   // private chats, Rockets and Frens (messages.js)
     msg.className = 'npm-item'; msg.setAttribute('role', 'menuitem'); msg.tabIndex = -1; msg.href = '/messages';
     msg.innerHTML = '<span class="npm-ico" aria-hidden="true">💬</span> Messages &amp; Frens';
-    menu.appendChild(wall); menu.appendChild(msg); menu.appendChild(dash); menu.appendChild(trk); menu.appendChild(dat);
+    const bots = document.createElement('a');   // paper trading and backtests (bots.js)
+    bots.className = 'npm-item'; bots.setAttribute('role', 'menuitem'); bots.tabIndex = -1; bots.href = '/paper';
+    bots.innerHTML = '<span class="npm-ico" aria-hidden="true">🤖</span> Paper Trading';
+    menu.appendChild(wall); menu.appendChild(msg); menu.appendChild(dash); menu.appendChild(trk); menu.appendChild(bots); menu.appendChild(dat);
     if (user.admin) {   // only the admin account is told the page exists; the server 404s it for everyone else
       const adm = document.createElement('a');
       adm.className = 'npm-item'; adm.setAttribute('role', 'menuitem'); adm.tabIndex = -1; adm.href = '/admin';

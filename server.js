@@ -15496,6 +15496,7 @@ function ownDataView(u) {
     communities: db.prepare('SELECT c.id, c.symbol, c.name, c.token_addr, c.status, cm.joined_at, cm.conviction_xp, cm.qualified FROM community_members cm JOIN communities c ON c.id = cm.community_id WHERE cm.user_id = ?').all(u.id),
     frenRequestsSentOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ?').all(u.id),
     frenRequestsReceivedOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ?').all(u.id),
+    paperBots: BOTS.exportOf(u.id),   // { bots (with their trades), strategies }
     // Messages are sealed in the browser: the site holds only this ciphertext, which your message passcode opens on /messages
     messages: db.prepare("SELECT m.id, s.username sender, m.kind, m.env sealed, m.sender_pub, m.recipient_pub, m.created_at FROM dm_msgs m JOIN dm_convos c ON c.id = m.convo_id JOIN users s ON s.id = m.sender_id WHERE c.a_id = ?1 OR c.b_id = ?1 ORDER BY m.id DESC LIMIT 5000").all(u.id),
     rockets: db.prepare("SELECT r.id, s.username sender, t.username recipient, r.token, r.status, r.amount, r.created_at FROM rockets r JOIN users s ON s.id = r.sender_id JOIN users t ON t.id = r.recipient_id WHERE r.sender_id = ?1 OR r.recipient_id = ?1 ORDER BY r.id DESC").all(u.id),
@@ -17735,6 +17736,10 @@ const MSG = require('./lib/messages.js').createMessages({
   onBlock: (a, b) => { try { db.prepare('DELETE FROM follows WHERE (follower_id = ? AND followee_id = ?) OR (follower_id = ? AND followee_id = ?)').run(a, b, b, a); } catch {} },
 });
 setInterval(() => { MSG.sweep().catch(() => {}); }, 30e3).unref();
+/* Paper Trading (lib/paperbots.js): the September paper fleet's strategies and a member's own saved rules, backtested on the
+   pool snapshots Market Data keeps for every chain and run forward with pretend money. Verified members only. No live bot. */
+const BOTS = require('./lib/paperbots.js').createPaperBots({ db, now, send, bad, readBody, rateLimit, blockReadOnly });
+setInterval(() => { try { BOTS.tick(); } catch (e) { console.error('paper bots', e && e.message); } }, 60e3).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
 function oidcRevokeUser(userId) { try { OIDC.revokeUser(userId); } catch {} }
 /* A change to how the account is proved (a password change, "end other sessions", two-factor off): every app's grant ends
@@ -17835,6 +17840,8 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/oauth/') || p.startsWith('/api/admin/oauth/')) { if (await OIDC.api(req, res, p, me)) return; }
       /* ---- Messages and Rockets (lib/messages.js) ---- */
       if (p.startsWith('/api/msg/') || p.startsWith('/api/rockets/')) { if (await MSG.api(req, res, p, me)) return; }
+      /* ---- Paper Bots (lib/paperbots.js) ---- */
+      if (p === '/api/bots' || p.startsWith('/api/bots/')) return BOTS.api(req, res, p, me, url);
       /* ---- the participation gate: ask for the check, and watch it ---- */
       if (p === '/api/holder/state' && req.method === 'GET') {
         if (!me) return bad(res, 'sign in first', 401);
@@ -18784,6 +18791,7 @@ const server = http.createServer(async (req, res) => {
           try { db.prepare('DELETE FROM mutes WHERE user_id = ? OR muted_id = ?').run(uid, uid); } catch {}
           try { db.prepare('DELETE FROM follows WHERE follower_id = ? OR followee_id = ?').run(uid, uid); } catch {}
           for (const q of ['DELETE FROM msg_keys WHERE user_id = ?', 'DELETE FROM rocket_wallets WHERE user_id = ?', 'DELETE FROM dm_blocks WHERE blocker_id = ?1 OR blocked_id = ?1', 'DELETE FROM arcade_plays WHERE user_id = ?', 'DELETE FROM arcade_open WHERE user_id = ?']) { try { db.prepare(q).run(uid); } catch {} }
+          try { BOTS.forget(uid); } catch {}   // paper bots and their trades
           db.prepare('DELETE FROM reports WHERE reporter_id = ?').run(uid);   // the reports they filed: keyed by reporter_id, so the user_id loop above never reached them (it sat in that list until 2026-11-17)
           try { db.prepare('DELETE FROM notifications WHERE actor_id = ?').run(uid); } catch {}
           db.prepare('DELETE FROM posts WHERE user_id = ? AND call_id IS NULL').run(uid);

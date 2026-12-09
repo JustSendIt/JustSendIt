@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paper Trading Bots and Backtests — Just Send It</title>
+<meta name="description" content="Paper trading bots on nine chains: backtest ten strategies or your own rules on the pools this site records, with pretend money. Entertainment only.">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<meta name="theme-color" content="#c6f000">
+<link rel="canonical" href="https://sendrh.com/paper">
+<link rel="manifest" href="/site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Just Send It">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://sendrh.com/paper">
+<meta property="og:title" content="Paper Trading 📄 — Just Send It">
+<meta property="og:description" content="Ten strategies or your own rules, run with pretend money on recorded pools across nine chains. No money moves. Entertainment only.">
+<meta property="og:image" content="https://sendrh.com/assets/logo-og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="$Send — Just Send It logo">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@sendrh_">
+<meta name="twitter:title" content="Paper Trading 📄 — Just Send It">
+<meta name="twitter:description" content="Ten strategies or your own rules, run with pretend money on recorded pools across nine chains. No money moves. Entertainment only.">
+<meta name="twitter:image" content="https://sendrh.com/assets/logo-og.png">
+<meta name="twitter:image:alt" content="$Send — Just Send It logo">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://sendrh.com/paper#webpage","url":"https://sendrh.com/paper","name":"Paper Trading Bots and Backtests — Just Send It","description":"Paper trading bots on nine chains: backtest ten strategies or your own rules on the pools this site records, with pretend money. Entertainment only.","inLanguage":"en","isPartOf":{"@type":"WebSite","@id":"https://sendrh.com/#website","name":"Just Send It","url":"https://sendrh.com/"},"breadcrumb":{"@id":"https://sendrh.com/paper#breadcrumb"}},{"@type":"BreadcrumbList","@id":"https://sendrh.com/paper#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sendrh.com/"},{"@type":"ListItem","position":2,"name":"Paper Trading","item":"https://sendrh.com/paper"}]}]}</script>
+<link rel="icon" href="assets/logo-128.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/logo-180.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="cursor.css">
+<script src="cursor.js"></script>
+<script src="agegate.js"></script>
+<link rel="stylesheet" href="moderation.css">
+<link rel="stylesheet" href="tokentext.css">
+<link rel="stylesheet" href="responsive.css">
+<link rel="stylesheet" href="bots.css">
+<script src="/ga.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<nav class="nav is-compact" aria-label="Main">
+  <a class="nav-logo" href="/"><img src="assets/logo-mark-sm.png" alt="$Send home" width="42" height="42"><span>$Send</span></a>
+  <div class="nav-menu" id="nav-menu">
+    <span id="nav-search-slot"></span>
+    <a href="/about">About</a>
+    <a href="/arcade">Arcade</a>
+    <a href="/communities">Communities</a>
+    <a href="/guide">How&nbsp;to&nbsp;Buy</a>
+    <a href="/market">Market&nbsp;Data</a>
+    <a href="/newpairs">Scanner</a>
+    <a href="/dex">Send&nbsp;Dex</a>
+    <a href="/wall">Send&nbsp;Wall</a>
+    <a href="/sendygg">Sendy.GG</a>
+    <a href="/support">Support</a>
+    <a href="/swap">Swap</a>
+    <a href="/tokens">Tokens</a>
+    <a href="/watchlist">Watchlist</a>
+
+    <a href="/whitepaper">White&nbsp;Paper</a>
+
+  </div>
+  <span id="nav-notif"></span>
+  <span id="nav-auth" class="nav-persist"></span>
+  <button class="nav-toggle" type="button" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu" data-tip="Shows or hides the page links and search"><span class="nav-toggle-bars" aria-hidden="true"></span></button>
+</nav>
+
+<header class="np-hero">
+  <h1 class="section-title display green" style="margin-bottom:0.35rem;">Paper Trading 📄</h1>
+  <p class="section-sub" style="margin-bottom:0.5rem;">Ten strategies from our 24-hour bot derby, or your own rules, trading pretend money on the pools this site records for nine chains. Backtest one over up to 90 days of history, or set one trading forward and watch it. For verified Send members.</p>
+  <p class="np-hero-warn">⚠️ <b>Paper only:</b> no money moves and no wallet is touched. Fills are simulated from recorded pool data, a backtest says nothing about what happens next, and nothing here is advice or a reason to buy. Entertainment only.</p>
+</header>
+
+<main id="main">
+  <div class="np-wrap pb-wrap">
+    <div class="pb-tabs" id="pb-tabs" role="tablist" aria-label="Paper Trading">
+      <button class="pb-tab" type="button" role="tab" id="tab-paper" aria-controls="pb-paper" aria-selected="true" data-tab="paper" data-tip="Shows your paper bots: they trade pretend money as new pool data arrives">🤖 Paper bots</button>
+      <button class="pb-tab" type="button" role="tab" id="tab-backtest" aria-controls="pb-backtest" aria-selected="false" tabindex="-1" data-tab="backtest" data-tip="Replays a strategy over the pool history this site has recorded">🧪 Backtest</button>
+    </div>
+
+    <p class="dk-note pb-data" id="pb-data" aria-live="polite">Reading what pool history there is…</p>
+    <p class="dk-note pb-gate" id="pb-gate" hidden></p>
+
+    <section class="pb-panel" id="pb-paper" role="tabpanel" aria-labelledby="tab-paper">
+      <div class="pb-list" id="pb-list"></div>
+      <details class="card pb-new" id="pb-new">
+        <summary class="pb-sum" data-tip="Opens the form for a new paper bot">➕ New paper bot</summary>
+        <form class="pb-form" id="pb-new-form">
+          <label class="pb-field"><span>Name</span><input id="pb-new-name" maxlength="40" autocomplete="off" placeholder="My bot"></label>
+          <label class="pb-field"><span>Strategy</span><select id="pb-new-preset"></select></label>
+          <label class="pb-field"><span>Chain</span><select id="pb-new-network"></select></label>
+          <label class="pb-field"><span>Pretend starting cash ($)</span><input id="pb-new-cash" type="number" inputmode="decimal" min="10" max="1000000" step="1" value="100"></label>
+          <details class="pb-adv"><summary data-tip="Shows every rule the strategy uses, to change any of them">Fine-tune the rules</summary><div class="pb-params" id="pb-new-params"></div></details>
+          <p class="dk-note">It starts with the next batch of that chain’s pool data (every 10 minutes on Robinhood Chain, hourly on the others) and trades only forward: no history is replayed.</p>
+          <div class="dk-actions"><button class="btn btn-sm btn-primary" id="pb-new-go" type="submit" data-tip="Starts this paper bot trading pretend money">Start paper bot</button></div>
+        </form>
+      </details>
+      <div class="pb-detail" id="pb-detail" hidden></div>
+    </section>
+
+    <section class="pb-panel" id="pb-backtest" role="tabpanel" aria-labelledby="tab-backtest" hidden>
+      <form class="card pb-form" id="bt-form">
+        <fieldset class="pb-presets"><legend>Strategy</legend><div class="pb-preset-list" id="bt-presets"></div></fieldset>
+        <fieldset class="pb-presets" id="bt-mine-box" hidden><legend>My strategies</legend><div class="pb-preset-list" id="bt-mine"></div></fieldset>
+        <div class="pb-row">
+          <label class="pb-field"><span>Chain</span><select id="bt-network"></select></label>
+          <label class="pb-field"><span>History to replay</span><select id="bt-window"><option value="1d">Last day</option><option value="3d">Last 3 days</option><option value="7d" selected>Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option></select></label>
+          <label class="pb-field"><span>Pretend starting cash ($)</span><input id="bt-cash" type="number" inputmode="decimal" min="10" max="1000000" step="1" value="100"></label>
+        </div>
+        <details class="pb-adv" id="bt-adv"><summary data-tip="Shows every rule the strategy uses, to change any of them">Build your own: change the rules</summary><div class="pb-params" id="bt-params"></div>
+          <div class="pb-save"><label class="pb-field"><span>Save these rules as my strategy</span><input id="bt-save-name" maxlength="40" autocomplete="off" placeholder="Name it, e.g. My sniper"></label>
+            <button class="btn btn-sm btn-ghost" id="bt-save" type="button" data-tip="Saves these rules under that name, to backtest or run again">💾 Save strategy</button></div>
+        </details>
+        <p class="dk-note" id="bt-net-note"></p>
+        <div class="dk-actions"><button class="btn btn-sm btn-primary" id="bt-go" type="submit" data-tip="Replays this strategy over the history you picked">Run backtest</button></div>
+      </form>
+      <div class="pb-result" id="bt-result" aria-live="polite"></div>
+    </section>
+
+    <section class="card pb-how">
+      <h2 class="pb-h">How the paper trading works</h2>
+      <ul class="pb-how-list">
+        <li><b>The data</b> is the same pool history the <a href="/data">Data API</a> serves as <code>pools</code>: each chain’s most-traded pools as GeckoTerminal lists them (price, liquidity, volume, change, pool age). Robinhood Chain is recorded every 10 minutes for the last 7 days and hourly before that, to 90 days, about 200 pools at a time. Ethereum, Solana, Base, BNB Chain, Arbitrum, Polygon, Avalanche and Optimism are recorded hourly for 7 days and daily before that, about 60 pools at a time.</li>
+        <li><b>Your own strategies</b>: pick any strategy, open “Build your own”, change the rules (what to enter on, how much, when to take profit or stop), name it and save it. Up to 20 are kept with your account, and each one can be backtested on any chain or started as a paper bot. Where the data is a day apart, the dip and liquidity rules have no hour-ago reading and make no trades.</li>
+        <li><b>Who can use it</b>: verified Send members. Signed out or not verified yet, the page explains itself and runs nothing.</li>
+        <li><b>A fill</b> uses constant-product (Uniswap v2) math on half of the pool’s recorded liquidity, a 0.3% swap fee, and a cost allowance on each side (1% unless you change it) for token taxes and anything else the data can’t see. A pretend trade doesn’t move the pool, and for v3 and v4 pools the math is an approximation.</li>
+        <li><b>A pool that drops off the most-traded list</b> can’t be priced or sold until it’s back. After an hour unseen its position is <i>stale</i>: the value and the return leave it out, because a pool that left the list has often died, and a second figure shows the result with stale positions at the last price seen.</li>
+        <li><b>Results are not predictions.</b> Real trades pay gas, meet taxes and slippage the data doesn’t record, and can’t always sell. Nothing here tells you to buy anything.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="disclaimer">🎉 Entertainment Purposes Only 🎉</div>
+  <p class="fine">
+    Paper trading is simulated: no money moves, and results are not an investment, a forecast, or advice. Data is best-effort from public on-chain sources — not a guarantee, not an audit. Not affiliated with Robinhood Markets, Inc.<br>
+    Powered by <a href="https://GenerationalWealthCoin.com" target="_blank" rel="noopener">Generational Wealth Coin $GWC</a> · <a class="foot-social" href="https://t.me/generationalwealthcoin" target="_blank" rel="noopener nofollow">Telegram 💬</a> · <a class="foot-social" href="https://x.com/sendrh_" target="_blank" rel="me noopener">X 🐦</a> 💸
+  </p>
+  <div class="nav-foot">
+    <a href="/about">About</a>
+    <a href="/arcade">Arcade</a>
+    <a href="/communities">Communities</a>
+    <a href="/developers">Developers</a>
+    <a href="/">Home</a>
+    <a href="/guide">How to Buy</a>
+    <a href="/market">Market Data</a>
+    <a href="/profile">My Profile</a>
+    <a href="/paper">Paper Trading</a>
+    <a href="/newpairs">Scanner</a>
+    <a href="/dex">Send Dex</a>
+    <a href="/wall">Send Wall</a>
+    <a href="/sendygg">Sendy.GG</a>
+    <a href="/support">Support</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/tracker">Wallet Tracker</a>
+    <a href="/swap">Swap</a>
+    <a href="/tokens">Tokens</a>
+    <a href="/watchlist">Watchlist</a>
+    <a href="/whitepaper">White Paper</a>
+  </div>
+</footer>
+
+<script src="prefs.js"></script>
+<script src="app.js"></script>
+<script src="sfx.js"></script>
+<script src="eggs.js"></script>
+<script src="matrix.js"></script>
+<script src="tips.js"></script>
+<script src="livex.js"></script>
+<script src="tokentext.js"></script>
+<script src="nav.js"></script>
+<script src="movers-strip.js"></script>
+<script src="wallet.js"></script>
+<script src="auth.js"></script>
+<script src="moderation.js"></script>
+<script src="search.js"></script>
+<script src="player.js"></script>
+<script src="notifications.js"></script>
+<script src="bots.js"></script>
+<script src="voicememo.js"></script>
+<script src="compose.js"></script>
+<script src="sendcrypt.js"></script>
+<script src="rocket.js"></script>
+<script src="sendy.js"></script>
+<script src="onboard.js"></script>
+</body>
+</html>
