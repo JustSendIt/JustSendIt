@@ -19,6 +19,8 @@
       $(t.getAttribute('aria-controls')).hidden = !on;
     }
     if (name === 'paper') loadBots();
+    $('pb-data').hidden = name === 'perps';   // the pool-history line is about the bots and backtests, not the perps
+    if (window.PaperPerps) { if (name === 'perps') PaperPerps.show(); else PaperPerps.hide(); }
     if (history.replaceState) history.replaceState(null, '', name === 'paper' ? location.pathname : '#' + name);
   }
   for (const t of tabs) t.addEventListener('click', () => { if (!t.disabled) show(t.dataset.tab); });
@@ -245,7 +247,7 @@
     if (!signedIn) { const g = $('pb-gate'); g.innerHTML = '🔒 <a href="/profile">Sign in</a> to use Paper Trading: it’s for verified Send members only.'; g.hidden = false; document.querySelector('.pb-wrap').classList.add('pb-locked'); }
     else await loadMine(null);
     const want = (location.hash || '').slice(1);
-    show(want === 'backtest' ? want : 'paper');
+    show(want === 'backtest' || want === 'perps' ? want : 'paper');
     setInterval(() => { if (!document.hidden && !$('pb-paper').hidden) loadBots(); }, 60e3);
   }
   start();

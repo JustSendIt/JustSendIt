@@ -1,0 +1,85 @@
+/* ===== The Liquidity Map (liqmap.js) and Paper Perps (perps.js): the heat map, the trade ticket, positions ===== */
+.lm { display: grid; gap: 0.7rem; min-width: 0; }
+.lm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.lm-ranges { display: flex; gap: 0.35rem; }
+.lm-range { min-height: 44px; min-width: 52px; padding: 0 0.8rem; border-radius: 999px; border: 1.5px solid var(--ink-4); background: var(--ink-2); color: var(--text); font: inherit; font-weight: 800; font-size: max(var(--text-floor), 0.85rem); cursor: pointer; }
+.lm-range[aria-pressed="true"] { border-color: var(--green-bright); color: var(--green-bright); }
+.lm-range:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+.lm-legend { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; font-size: max(var(--text-floor), 0.8rem); color: var(--text-dim); }
+.lm-key { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-left: 0.5rem; }
+.lm-key-bid { background: var(--green-bright); } .lm-key-ask { background: var(--red); } .lm-key-px { background: var(--text); height: 3px; border-radius: 2px; }
+.lm-stage { position: relative; height: clamp(300px, 52vh, 520px); border-radius: 16px; overflow: hidden; border: 1.5px solid var(--ink-4); background: var(--ink-2); }
+.lm-canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: crosshair; }
+.lm-tip { position: absolute; z-index: 2; pointer-events: none; min-width: 160px; padding: 0.45rem 0.6rem; border-radius: 10px; background: rgba(2, 3, 1, 0.92); border: 1px solid var(--ink-4); color: var(--text); font-size: max(var(--text-floor), 0.78rem); line-height: 1.45; }
+.lm-tip i { font-style: normal; color: var(--text-mute); }
+.lm-bid { color: var(--green-bright); } .lm-ask { color: var(--red); }
+.lm-empty { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: var(--text-dim); font-size: max(var(--text-floor), 0.95rem); }
+.lm-depth, .lm-perps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.6rem; }
+.lm-tile, .lm-fact { padding: 0.7rem 0.85rem; border-radius: 14px; border: 1.5px solid var(--ink-4); background: var(--ink-2); min-width: 0; }
+.lm-tile span, .lm-fact span { display: block; font-size: max(var(--text-floor), 0.75rem); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-mute); }
+.lm-tile p { margin: 0.45rem 0 0; font-size: max(var(--text-floor), 0.9rem); color: var(--text-dim); }
+.lm-split { height: 10px; margin-top: 0.5rem; border-radius: 999px; overflow: hidden; background: var(--red); }
+.lm-split i { display: block; height: 100%; background: var(--green-bright); }
+.lm-fact b { display: block; font-size: max(var(--text-floor), 1.3rem); margin-top: 0.15rem; }
+.lm-fact small { display: block; color: var(--text-mute); font-size: max(var(--text-floor), 0.78rem); }
+.lm-venues > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 800; font-size: max(var(--text-floor), 0.9rem); }
+.lm-venue-list { display: flex; flex-wrap: wrap; gap: 0.4rem; padding-top: 0.3rem; }
+.lm-venue { padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--ink-4); background: var(--ink-2); font-size: max(var(--text-floor), 0.8rem); color: var(--text); }
+.lm-venue i { font-style: normal; color: var(--text-mute); }
+.lm-venue-off { color: var(--text-mute); border-style: dashed; }
+.lm-note { margin: 0; color: var(--text-mute); font-size: max(var(--text-floor), 0.8rem); }
+
+.pp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; min-width: 0; }
+.pp > * { min-width: 0; }   /* a wide positions table scrolls in its own wrap, never the page */
+.pp .pb-tablewrap { position: relative; }   /* so the table's screen-reader-only labels scroll with it and cannot widen the page */
+.pp-mkts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pp-mkt { min-height: 52px; display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 1rem; border-radius: 16px; border: 1.5px solid var(--ink-4); background: var(--ink-2); color: var(--text); font: inherit; cursor: pointer; }
+.pp-mkt b { font-family: 'Luckiest Guy', cursive; font-weight: 400; font-size: max(var(--text-floor), 1.15rem); letter-spacing: 0.03em; }
+.pp-mkt span { font-weight: 700; font-size: max(var(--text-floor), 0.95rem); }
+.pp-mkt i { font-style: normal; font-weight: 700; font-size: max(var(--text-floor), 0.82rem); color: var(--text-mute); }
+.pp-mkt[aria-selected="true"] { border-color: var(--green-bright); background: var(--g-tint, rgba(198, 240, 0, 0.08)); }
+.pp-mkt:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+.pp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 0.6rem; }
+.pp-stats > div { padding: 0.6rem 0.85rem; border-radius: 14px; border: 1.5px solid var(--ink-4); background: var(--ink-2); min-width: 0; }
+.pp-stats span { display: block; font-size: max(var(--text-floor), 0.75rem); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-mute); }
+.pp-stats b { display: block; font-size: max(var(--text-floor), 1.25rem); }
+.pp-stats small { display: block; color: var(--text-mute); font-size: max(var(--text-floor), 0.76rem); }
+.pp-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; align-items: start; }
+@media (min-width: 980px) { .pp-grid { grid-template-columns: minmax(0, 1fr) 340px; } }
+.pp-ticket { display: grid; gap: 0.8rem; padding: 1rem; border-radius: 20px; border: 1.5px solid var(--ink-4); background: var(--ink-3); min-width: 0; }
+.pp-side { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; padding: 0.3rem; border-radius: 16px; background: var(--ink-1); }
+.pp-side button { min-height: 48px; border-radius: 12px; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-family: 'Luckiest Guy', cursive; font-size: max(var(--text-floor), 1.1rem); letter-spacing: 0.04em; cursor: pointer; }
+.pp-side button[data-side="long"][aria-pressed="true"] { background: var(--green-bright); color: var(--ink-1); }
+.pp-side button[data-side="short"][aria-pressed="true"] { background: var(--red); color: var(--ink-1); }
+.pp-side button:focus-visible, .pp-quick button:focus-visible, .pp-levs button:focus-visible, .pp-ptabs button:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+.pp-box { display: grid; gap: 0.45rem; padding: 0.8rem; border-radius: 16px; background: var(--ink-2); border: 1.5px solid var(--ink-4); }
+.pp-box > label, .pp-lab { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; font-size: max(var(--text-floor), 0.82rem); font-weight: 700; color: var(--text-dim); }
+.pp-box small { color: var(--text-mute); font-weight: 500; font-size: max(var(--text-floor), 0.78rem); }
+.pp-coll { width: 100%; min-height: 52px; box-sizing: border-box; padding: 0 0.8rem; border-radius: 12px; border: 1px solid var(--ink-4); background: var(--ink-1); color: var(--text); font: inherit; font-weight: 800; font-size: max(var(--text-floor), 1.35rem); }
+.pp-coll:focus-visible, .pp-trig input:focus-visible, .pp-more input:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 1px; }
+.pp-quick, .pp-levs { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.pp-quick button, .pp-levs button { flex: 1 1 0; min-width: 48px; min-height: 44px; border-radius: 10px; border: 1px solid var(--ink-4); background: var(--ink-3); color: var(--text); font: inherit; font-weight: 700; font-size: max(var(--text-floor), 0.82rem); cursor: pointer; }
+.pp-lev-out { font-family: 'Luckiest Guy', cursive; font-weight: 400; font-size: max(var(--text-floor), 1.7rem); color: var(--green-bright); letter-spacing: 0.03em; }
+.pp-ticket[data-side="short"] .pp-lev-out { color: var(--red); }
+.pp-lev { width: 100%; min-height: 44px; accent-color: var(--green-bright); }
+.pp-ticket[data-side="short"] .pp-lev { accent-color: var(--red); }
+.pp-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; font-size: max(var(--text-floor), 0.88rem); color: var(--text-dim); }
+.pp-more label, .pp-trig label { display: grid; gap: 0.25rem; font-size: max(var(--text-floor), 0.8rem); color: var(--text-dim); margin-bottom: 0.45rem; }
+.pp-more input, .pp-trig input { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 0.7rem; border-radius: 10px; border: 1px solid var(--ink-4); background: var(--ink-1); color: var(--text); font: inherit; font-size: max(var(--text-floor), 0.95rem); }
+.pp-sum { margin: 0; display: grid; gap: 0.3rem; }
+.pp-sum > div { display: flex; justify-content: space-between; gap: 0.6rem; font-size: max(var(--text-floor), 0.86rem); }
+.pp-sum dt { color: var(--text-mute); } .pp-sum dd { margin: 0; font-weight: 700; text-align: right; } .pp-sum dd i { font-style: normal; font-weight: 500; color: var(--text-mute); }
+.pp-go { min-height: 56px; border-radius: 16px; border: 0; font: inherit; font-family: 'Luckiest Guy', cursive; font-size: max(var(--text-floor), 1.25rem); letter-spacing: 0.04em; cursor: pointer; color: var(--ink-1); background: linear-gradient(180deg, var(--green-bright), var(--green-dark)); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.45); }
+.pp-ticket[data-side="short"] .pp-go { background: linear-gradient(180deg, #ff7d7d, #d83c3c); }
+.pp-go:disabled { cursor: not-allowed; filter: saturate(0.25) brightness(0.75); font-family: inherit; font-weight: 800; font-size: max(var(--text-floor), 0.95rem); letter-spacing: 0; }
+.pp-go:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.pp-fine { margin: 0; color: var(--text-mute); font-size: max(var(--text-floor), 0.78rem); }
+.pp-ptabs { display: flex; gap: 0.4rem; }
+.pp-ptabs button { min-height: 44px; padding: 0 1rem; border-radius: 999px; border: 1.5px solid var(--ink-4); background: var(--ink-2); color: var(--text); font: inherit; font-weight: 800; font-size: max(var(--text-floor), 0.9rem); cursor: pointer; }
+.pp-ptabs button[aria-pressed="true"] { border-color: var(--green-bright); color: var(--green-bright); }
+.pp-table small { color: var(--text-mute); font-size: max(var(--text-floor), 0.76rem); }
+.pp-side-long { color: var(--green-bright); text-transform: capitalize; } .pp-side-short { color: var(--red); text-transform: capitalize; }
+.pp-trig > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: max(var(--text-floor), 0.84rem); }
+.pp-close, .pp-trig-save { min-height: 44px; min-width: 64px; }
+.pp-rules { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.88rem); }
+.pb-locked .pb-panel > .pp { display: none; }

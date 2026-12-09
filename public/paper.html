@@ -38,6 +38,7 @@
 <link rel="stylesheet" href="tokentext.css">
 <link rel="stylesheet" href="responsive.css">
 <link rel="stylesheet" href="bots.css">
+<link rel="stylesheet" href="perps.css">
 <script src="/ga.js" defer></script>
 </head>
 <body>
@@ -71,7 +72,7 @@
 
 <header class="np-hero">
   <h1 class="section-title display green" style="margin-bottom:0.35rem;">Paper Trading 📄</h1>
-  <p class="section-sub" style="margin-bottom:0.5rem;">Ten bot strategies, or your own rules, trading pretend money on recorded pools across nine chains. Backtest up to 90 days, or run one forward. Verified Send members only.</p>
+  <p class="section-sub" style="margin-bottom:0.5rem;">Ten bot strategies, or your own rules, trading pretend money on recorded pools across nine chains. Backtest up to 90 days, or run one forward. ⚡ Perps: long or short BTC, ETH and SOL with Send Power. Verified Send members only.</p>
   <p class="np-hero-warn">⚠️ <b>Paper only:</b> no money moves and no wallet is touched. Fills are simulated from recorded pool data, a backtest says nothing about what happens next, and nothing here is advice or a reason to buy. Entertainment only.</p>
 </header>
 
@@ -80,6 +81,7 @@
     <div class="pb-tabs" id="pb-tabs" role="tablist" aria-label="Paper Trading">
       <button class="pb-tab" type="button" role="tab" id="tab-paper" aria-controls="pb-paper" aria-selected="true" data-tab="paper" data-tip="Shows your paper bots: they trade pretend money as new pool data arrives">🤖 Paper bots</button>
       <button class="pb-tab" type="button" role="tab" id="tab-backtest" aria-controls="pb-backtest" aria-selected="false" tabindex="-1" data-tab="backtest" data-tip="Replays a strategy over the pool history this site has recorded">🧪 Backtest</button>
+      <button class="pb-tab" type="button" role="tab" id="tab-perps" aria-controls="pb-perps" aria-selected="false" tabindex="-1" data-tab="perps" data-tip="Opens Paper Perps: pretend longs and shorts played with your Send Power">⚡ Perps</button>
     </div>
 
     <p class="dk-note pb-data" id="pb-data" aria-live="polite">Reading what pool history there is…</p>
@@ -119,6 +121,73 @@
         <div class="dk-actions"><button class="btn btn-sm btn-primary" id="bt-go" type="submit" data-tip="Replays this strategy over the history you picked">Run backtest</button></div>
       </form>
       <div class="pb-result" id="bt-result" aria-live="polite"></div>
+    </section>
+
+    <section class="pb-panel" id="pb-perps" role="tabpanel" aria-labelledby="tab-perps" hidden>
+      <div class="pp">
+        <h2 class="pb-h">⚡ Paper Perps</h2>
+        <p class="dk-note">Go long or short on BTC, ETH or SOL at up to 100x, with your Send Power. Pretend positions on real prices: no order is placed anywhere. In beta: rules and numbers may change.</p>
+        <div class="pp-mkts" id="pp-mkts" role="tablist" aria-label="Market"></div>
+        <div class="pp-stats" id="pp-stats" aria-live="off"></div>
+        <div class="pp-grid">
+          <div id="pp-map"></div>
+          <form class="pp-ticket" id="pp-ticket" data-side="long" autocomplete="off">
+            <div class="pp-side" id="pp-side" role="group" aria-label="Side">
+              <button type="button" data-side="long" aria-pressed="true" data-tip="Long: the position gains when the price rises">Long</button>
+              <button type="button" data-side="short" aria-pressed="false" data-tip="Short: the position gains when the price falls">Short</button>
+            </div>
+            <div class="pp-box">
+              <label for="pp-coll"><span>You put up (⚡ Send Power)</span><small id="pp-bal"></small></label>
+              <input class="pp-coll" id="pp-coll" type="number" inputmode="numeric" min="10" max="1000000" step="1" value="100">
+              <div class="pp-quick" id="pp-quick" role="group" aria-label="Share of your Send Power">
+                <button type="button" data-f="0.1" data-tip="Puts up a tenth of your Send Power">10%</button>
+                <button type="button" data-f="0.25" data-tip="Puts up a quarter of your Send Power">25%</button>
+                <button type="button" data-f="0.5" data-tip="Puts up half of your Send Power">50%</button>
+                <button type="button" data-f="1" data-tip="Puts up all you have, less the open fee">Max</button>
+              </div>
+            </div>
+            <div class="pp-box">
+              <label for="pp-lev" class="pp-lab"><span>Leverage</span><output class="pp-lev-out" id="pp-lev-out" for="pp-lev">10x</output></label>
+              <input class="pp-lev" id="pp-lev" type="range" min="1.1" max="100" step="0.1" value="10" aria-describedby="pp-lev-note">
+              <div class="pp-levs" id="pp-levs" role="group" aria-label="Quick leverage">
+                <button type="button" data-lev="2" data-tip="Sets the leverage to 2 times">2x</button>
+                <button type="button" data-lev="5" data-tip="Sets the leverage to 5 times">5x</button>
+                <button type="button" data-lev="10" data-tip="Sets the leverage to 10 times">10x</button>
+                <button type="button" data-lev="25" data-tip="Sets the leverage to 25 times">25x</button>
+                <button type="button" data-lev="50" data-tip="Sets the leverage to 50 times">50x</button>
+                <button type="button" data-lev="100" data-tip="Sets the leverage to 100 times, the most">100x</button>
+              </div>
+              <small id="pp-lev-note">More leverage, closer liquidation.</small>
+            </div>
+            <details class="pp-more">
+              <summary data-tip="Adds an optional take profit and stop loss to this order">Take profit / stop loss</summary>
+              <label>Take profit at ($) <input id="pp-tp" type="number" inputmode="decimal" step="any" min="0" placeholder="empty = none"></label>
+              <label>Stop loss at ($) <input id="pp-sl" type="number" inputmode="decimal" step="any" min="0" placeholder="empty = none"></label>
+            </details>
+            <dl class="pp-sum" id="pp-sum"></dl>
+            <button class="pp-go" id="pp-go" type="submit" disabled title="Reading the price" data-tip="Opens a pretend long: it gains when the price rises">Reading the price…</button>
+            <p class="pp-fine">Pretend positions. No order is placed anywhere. Send Power is this site’s points: it has no monetary value.</p>
+          </form>
+        </div>
+        <div class="pp-ptabs" id="pp-ptabs" role="group" aria-label="Your positions">
+          <button type="button" data-t="open" id="pp-ptab-open" aria-pressed="true" data-tip="Shows the positions you have open now">Positions</button>
+          <button type="button" data-t="hist" aria-pressed="false" data-tip="Shows your last 30 closed positions">History</button>
+        </div>
+        <div id="pp-rows" aria-live="polite"></div>
+        <details class="pb-adv">
+          <summary data-tip="Opens the rules: fills, fees, liquidation and triggers">How Paper Perps works</summary>
+          <ul class="pp-rules">
+            <li><b>Nothing is traded.</b> A position is a row on this site, marked to the median of public price tickers.</li>
+            <li><b>Fills at the next tick.</b> An order fills at the first price read after it arrives, a few seconds later. No tick in a minute: cancelled, everything back.</li>
+            <li><b>Fees.</b> 0.06% of the position’s size to open and to close, 0.0015% of its size an hour.</li>
+            <li><b>Liquidation.</b> When what the position is worth falls to 0.5% of its size, it closes there. What is left comes back, never less than nothing.</li>
+            <li><b>Take profit and stop loss</b> fill at the tick that crosses them, at that tick’s price.</li>
+            <li><b>Whole Send Power.</b> Fees round up and what comes back rounds down. Up to 10 positions, 10 to 1,000,000 Send Power each.</li>
+            <li><b>The chart</b> is the <a href="/market#mkt-liq">Liquidity Map</a>: resting buy and sell orders on public order books. Orders can be pulled at any moment.</li>
+            <li><b>Verified Send members only.</b> Entertainment only. Nothing here is advice.</li>
+          </ul>
+        </details>
+      </div>
     </section>
 
     <section class="card pb-how">
@@ -181,6 +250,8 @@
 <script src="search.js"></script>
 <script src="player.js"></script>
 <script src="notifications.js"></script>
+<script src="liqmap.js"></script>
+<script src="perps.js"></script>
 <script src="bots.js"></script>
 <script src="voicememo.js"></script>
 <script src="compose.js"></script>

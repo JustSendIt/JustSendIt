@@ -95,6 +95,14 @@
       keywords: ['paper bot', 'paper trading', 'backtest', 'trading bot', 'bots', 'my strategy', 'own strategy', 'strategies'],
       answer: 'Paper Trading (/paper) runs the ten strategies from our bot derby, or your own saved rules, with pretend money on the pools this site records for nine chains (Robinhood Chain, Ethereum, Solana, Base and more): backtest one over up to 90 days, or set one trading forward. Verified members only; no money moves, and results are never advice.'
     },
+    'paper perps': {
+      keywords: ['perps', 'paper perps', 'perpetual', 'leverage', '100x', 'go long', 'go short', 'longs and shorts', 'liquidation', 'liquidated', 'take profit', 'stop loss'],
+      answer: 'Paper Perps (the ⚡ Perps tab on /paper) lets verified members go long or short on BTC, ETH or SOL at up to 100x, with Send Power as the collateral. Nothing is traded: a position is marked to public price tickers, fills at the next tick, and is liquidated when it is worth 0.5% of its size. Send Power is points, not money, and nothing there is advice.'
+    },
+    'liquidity map': {
+      keywords: ['liquidity map', 'heat map', 'heatmap', 'order book', 'order books', 'resting orders', 'open interest', 'funding rate'],
+      answer: 'The Liquidity Map (on /market) is a heat map of resting buy and sell orders for BTC, ETH and SOL, added up across eighteen public order books: green is waiting to buy, red is waiting to sell, brighter means more. Orders can be pulled at any moment, and it is never advice.'
+    },
     'appeal': {
       keywords: ['appeal', 'restricted', 'strike', 'suspended', 'read-only', 'muted', 'banned'],
       answer: 'If your account was restricted, there is a free appeal: email ' + EMAIL + ' with your account name and what happened, and a person will look at it. Strikes never expire on their own, but an appeal can lift a restriction.'

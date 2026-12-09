@@ -120,7 +120,7 @@ try {
   const pe = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount), 0) s, COALESCE(SUM(comp_amount), 0) c, MIN(mult) mm FROM points_events WHERE user_id = ? AND kind = 'arcade'").get(u.id);
   const ap = db.prepare('SELECT COUNT(*) n, SUM(stake) s, SUM(payout) p FROM arcade_plays WHERE user_id = ?').get(u.id);
   check('  ...each play that changed it is one points_events row (kind arcade, the net change, never a Biggest Sender figure) and every play an arcade_plays row', pe.s === after - before && pe.c === 0 && pe.mm === 1 && ap.n === 7 && ap.s === staked && ap.p === paid, JSON.stringify([pe, ap]));
-  check('  ...and the boot backfill that counts points for the Biggest Sender board leaves Arcade rows out', /kind NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free','poker'\)/.test(SRC));
+  check('  ...and the boot backfill that counts points for the Biggest Sender board leaves Arcade rows out', /kind NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free','poker','perps'\)/.test(SRC));
   // a round of Mines across requests, and a hand of Blackjack
   const MP = (a, mm, t) => J(['uint256', 'uint256', 'uint256'], [String(a), String(mm), String(t)]);
   let [s1, m1] = await play(u, 'mines', 20, MP(0, 1, 0));
@@ -190,7 +190,7 @@ try {
   const pe = db.prepare("SELECT amount, comp_amount, mult FROM points_events WHERE user_id = ? AND kind = 'arcade_free'").all(m.id), after = db.prepare('SELECT points, claimed_by, claimed_points FROM arcade_free WHERE guest = ?').get(gk);
   check('  ...verified, "Make it real" adds the stack to the account\'s Send Power, at most 10,000 (25,000 played up → 10,000), as one arcade_free row that is never a Biggest Sender figure; the stack is spent and marked as made real',
     ok[0] === 200 && ok[1].amount === 10000 && ptsOf(m.id) === 10100 && pe.length === 1 && pe[0].amount === 10000 && pe[0].comp_amount === 0 && pe[0].mult === 1 && after.points === 0 && after.claimed_by === m.id && after.claimed_points === 10000
-    && /kind NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free','poker'\)/.test(SRC), JSON.stringify([ok, pe, after]));
+    && /kind NOT IN \('commxp','convxp','commact','squadxp','arcade','arcade_free','poker','perps'\)/.test(SRC), JSON.stringify([ok, pe, after]));
   const again = await gpost('/api/arcade/free/claim', {}, mjar);
   // another browser's stack, the same account: once per account
   const [, , c2] = await gpost('/api/arcade/play', { game: 'coinflip', stake: '1', params: FLIP }, 'jsi_age=18', NET + '7');

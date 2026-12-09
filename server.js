@@ -1372,7 +1372,7 @@ try { for (const r of db.prepare('SELECT id, tracker_prefs, site_prefs FROM user
 // existed to take out). Community XP, conviction XP and activity rows share this table but are NOT Send
 // Power — they never touch users.points — so they are excluded here and in the standings query; without
 // that exclusion a restart promoted them onto the board and the settled winner depended on deploy timing.
-try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade','arcade_free','poker')").run(); } catch {}   // an Arcade result (a poker seat's stack too) is never a Biggest Sender figure
+try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amount = 0 AND amount > 0 AND kind NOT IN ('commxp','convxp','commact','squadxp','arcade','arcade_free','poker','perps')").run(); } catch {}   // an Arcade result (a poker seat's stack too) is never a Biggest Sender figure
 // A burn-backed key always carries an expiry: any row minted before expiries existed gets its year from its mint.
 try { db.prepare("UPDATE api_keys SET expires_at = minted_at + 31536000000 WHERE expires_at IS NULL AND source = 'burn'").run(); } catch {}
 // The repair has to clear the tier too, or a wallet-less account keeps a stale tier (and its payout) — and a re-decision it
@@ -15497,6 +15497,7 @@ function ownDataView(u) {
     frenRequestsSentOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.followee_id WHERE f.follower_id = ?').all(u.id),
     frenRequestsReceivedOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ?').all(u.id),
     paperBots: BOTS.exportOf(u.id),   // { bots (with their trades), strategies }
+    paperPerps: PERPS.exportOf(u.id),   // every Paper Perps position, open and closed
     // Messages are sealed in the browser: the site holds only this ciphertext, which your message passcode opens on /messages
     messages: db.prepare("SELECT m.id, s.username sender, m.kind, m.env sealed, m.sender_pub, m.recipient_pub, m.created_at FROM dm_msgs m JOIN dm_convos c ON c.id = m.convo_id JOIN users s ON s.id = m.sender_id WHERE c.a_id = ?1 OR c.b_id = ?1 ORDER BY m.id DESC LIMIT 5000").all(u.id),
     rockets: db.prepare("SELECT r.id, s.username sender, t.username recipient, r.token, r.status, r.amount, r.created_at FROM rockets r JOIN users s ON s.id = r.sender_id JOIN users t ON t.id = r.recipient_id WHERE r.sender_id = ?1 OR r.recipient_id = ?1 ORDER BY r.id DESC").all(u.id),
@@ -17740,6 +17741,22 @@ setInterval(() => { MSG.sweep().catch(() => {}); }, 30e3).unref();
    pool snapshots Market Data keeps for every chain and run forward with pretend money. Verified members only. No live bot. */
 const BOTS = require('./lib/paperbots.js').createPaperBots({ db, now, send, bad, readBody, rateLimit, blockReadOnly });
 setInterval(() => { try { BOTS.tick(); } catch (e) { console.error('paper bots', e && e.message); } }, 60e3).unref();
+/* ----- the Liquidity Map and Paper Perps (owner, 2026-12-08; lib/liquidity.js, lib/perps.js). The collector reads public order
+   books and tickers through the same honest fetch as Market Data, paced and counted per venue like every other outbound call,
+   and only where collectors run. Perps are pretend positions marked to those tickers and played with Send Power. ----- */
+const LIQ = require('./lib/liquidity.js').createLiquidity({
+  db, now, log: (m) => console.warn(m),
+  fetchJson: async (url, o) => { try { await outboundTake('liq:' + new URL(url).hostname); } catch { return { ok: false, status: 0, data: null, reason: 'paced: too many requests to this venue' }; } return MKT_HTTP.fetchJson(url, o); },
+});
+const PERPS = require('./lib/perps.js').createPerps({
+  db, now, send, bad, readBody, rateLimit, blockReadOnly, liq: LIQ, syms: require('./lib/liquidity.js').SYMS, log: (m) => console.warn(m),
+  gateOf: (me) => (restrictionOf(me) ? 'Your account is in read-only mode' : needsHolderProof(me) ? 'For verified Send members: verify on your dashboard' : null),
+});
+LIQ.setHold(() => PERPS.hasLive());   // the tickers stay quick while a position is open
+// on where Market Data's collectors are on; LIQ_COLLECT=0 switches this one off alone, LIQ_COLLECT=1 on alone
+const LIQ_ON = process.env.LIQ_COLLECT === '1' || (MKT_COLLECT_ON && process.env.LIQ_COLLECT !== '0');
+if (LIQ_ON) LIQ.start();
+setInterval(() => { try { PERPS.tick(); } catch (e) { console.error('paper perps', e && e.message); } }, 2000).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
 function oidcRevokeUser(userId) { try { OIDC.revokeUser(userId); } catch {} }
 /* A change to how the account is proved (a password change, "end other sessions", two-factor off): every app's grant ends
@@ -17842,6 +17859,9 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/msg/') || p.startsWith('/api/rockets/')) { if (await MSG.api(req, res, p, me)) return; }
       /* ---- Paper Bots (lib/paperbots.js) ---- */
       if (p === '/api/bots' || p.startsWith('/api/bots/')) return BOTS.api(req, res, p, me, url);
+      /* ---- the Liquidity Map (public) and Paper Perps (lib/liquidity.js, lib/perps.js) ---- */
+      if (p.startsWith('/api/liquidity/')) return LIQ.api(req, res, p, url, send, bad);
+      if (p.startsWith('/api/perps/')) return PERPS.api(req, res, p, me, url);
       /* ---- the participation gate: ask for the check, and watch it ---- */
       if (p === '/api/holder/state' && req.method === 'GET') {
         if (!me) return bad(res, 'sign in first', 401);
@@ -18792,6 +18812,7 @@ const server = http.createServer(async (req, res) => {
           try { db.prepare('DELETE FROM follows WHERE follower_id = ? OR followee_id = ?').run(uid, uid); } catch {}
           for (const q of ['DELETE FROM msg_keys WHERE user_id = ?', 'DELETE FROM rocket_wallets WHERE user_id = ?', 'DELETE FROM dm_blocks WHERE blocker_id = ?1 OR blocked_id = ?1', 'DELETE FROM arcade_plays WHERE user_id = ?', 'DELETE FROM arcade_open WHERE user_id = ?']) { try { db.prepare(q).run(uid); } catch {} }
           try { BOTS.forget(uid); } catch {}   // paper bots and their trades
+          try { PERPS.forget(uid); } catch {}   // Paper Perps positions
           db.prepare('DELETE FROM reports WHERE reporter_id = ?').run(uid);   // the reports they filed: keyed by reporter_id, so the user_id loop above never reached them (it sat in that list until 2026-11-17)
           try { db.prepare('DELETE FROM notifications WHERE actor_id = ?').run(uid); } catch {}
           db.prepare('DELETE FROM posts WHERE user_id = ? AND call_id IS NULL').run(uid);

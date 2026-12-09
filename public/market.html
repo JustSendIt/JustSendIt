@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="moderation.css">
 <link rel="stylesheet" href="tokentext.css">
 <link rel="stylesheet" href="market.css">
+<link rel="stylesheet" href="perps.css">
 <link rel="stylesheet" href="responsive.css">
 <script src="/ga.js" defer></script>
 </head>
@@ -142,6 +143,21 @@
         <details class="mkt-tbl mkt-map-list" id="mkt-map-list"><summary>Show as a list</summary><div class="mkt-map-table" id="mkt-map-table"></div></details>
         <div class="mkt-foot mkt-map-foot" id="mkt-map-foot"></div>
       </div>
+    </section>
+
+    <!-- the Liquidity Map (owner, 2026-12-08): resting buy and sell orders across public order books, as a heat map.
+         liqmap.js draws it from /api/liquidity/book; liqpage.js mounts it and switches the market -->
+    <section class="mkt-map mkt-liq" id="mkt-liq" aria-labelledby="mkt-liq-h">
+      <div class="mkt-map-head">
+        <h2 class="mkt-map-h" id="mkt-liq-h">🔥 Liquidity Map: where the orders are waiting</h2>
+        <div class="lm-ranges" id="mkt-liq-syms" role="group" aria-label="Market">
+          <button type="button" class="lm-range" data-sym="BTC" aria-pressed="true" data-tip="Shows resting orders for Bitcoin">BTC</button>
+          <button type="button" class="lm-range" data-sym="ETH" aria-pressed="false" data-tip="Shows resting orders for Ethereum">ETH</button>
+          <button type="button" class="lm-range" data-sym="SOL" aria-pressed="false" data-tip="Shows resting orders for Solana">SOL</button>
+        </div>
+      </div>
+      <p class="mkt-note">Buy and sell orders resting on public order books, spot and perps, added up by price. Brighter means more is waiting. Orders can be pulled at any moment. Not advice. Members can trade it on paper in <a href="/paper#perps">⚡ Paper Perps</a>.</p>
+      <div id="mkt-liq-map"></div>
     </section>
 
     <div class="mkt-layout">
@@ -398,6 +414,8 @@
 <script src="tokenmodal.js"></script>
 <script src="swapkit.js"></script>
 <script src="market.js"></script>
+<script src="liqmap.js"></script>
+<script src="liqpage.js"></script>
 <script src="block0.js"></script>
 <script src="bundlers.js"></script>
 <script src="voicememo.js"></script>
