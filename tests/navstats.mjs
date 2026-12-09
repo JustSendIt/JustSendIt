@@ -170,7 +170,10 @@ async function boot() {
   return false;
 }
 async function halt() { if (!server) return; const s = server; server = null; const done = new Promise((r) => s.once('exit', r)); try { s.kill('SIGTERM'); } catch {} await Promise.race([done, sleep(4000)]); }
-const ip = () => '198.51.100.' + (1 + (randomBytes(1)[0] % 250));   // TEST-NET-2: a fresh address for each limit that is counted
+// TEST-NET-2: a fresh address for each limit that is counted — never one this run has used already (two picks landing on the
+// same address put one request too many in the 120-a-minute count: CI, 2026-12-09, [200,429,429])
+const ipsUsed = new Set();
+const ip = () => { let a; do { a = '198.51.100.' + (1 + (randomBytes(1)[0] % 250)); } while (ipsUsed.has(a)); ipsUsed.add(a); return a; };
 async function api(p, o = {}) {
   const r = await fetch(B + p, { headers: { 'X-Forwarded-For': o.ip || ip(), ...(o.headers || {}) } });
   const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
