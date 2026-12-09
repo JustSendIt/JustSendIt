@@ -15451,8 +15451,14 @@ async function sendPriceUsd() { return guardedPriceUsd(TOK.SEND); }
 function dataKeyOf(req) {
   const m = /^Bearer\s+(sk_[0-9a-f]{48})$/i.exec(String(req.headers.authorization || '').trim());
   if (!m) return null;
-  const row = db.prepare('SELECT k.key_hash, k.user_id, k.last_used_at, k.expires_at, k.source, u.og, u.og_tier, u.og_requal FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.key_hash = ? AND k.revoked_at IS NULL').get(hashToken(m[1]));
+  const row = db.prepare('SELECT k.key_hash, k.user_id, k.last_used_at, k.expires_at, k.source, u.deleted_at, u.og, u.og_tier, u.og_requal FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.key_hash = ? AND k.revoked_at IS NULL').get(hashToken(m[1]));
   if (!row) return null;
+  /* The Send admin (owner, 2026-12-08: "Allow unlimited access to the API to the admin Send"): the admin's key never
+     expires and has no rate limit, for as long as the account is in ADMIN_USER_IDS. The scope does not change: public
+     data in bulk plus the admin's OWN private data, like every key. An 'admin' key stops the moment the account is not. */
+  row.admin = !row.deleted_at && ADMIN_USER_IDS.has(row.user_id);
+  if (row.source === 'admin' && !row.admin) return null;
+  if (row.admin) { if (now() - (row.last_used_at || 0) > 60000) db.prepare('UPDATE api_keys SET last_used_at = ? WHERE key_hash = ?').run(now(), row.key_hash); return row; }
   if (row.expires_at != null && row.expires_at <= now()) return null;                 // a year is a year
   // A Gold key is free WHILE the badge is live. If it replaced a paid key, the paid remainder rides along as
   // expires_at, and that remainder is honoured even after the badge goes — nobody loses time they paid for.
@@ -18022,10 +18028,14 @@ const server = http.createServer(async (req, res) => {
         if (!me) return bad(res, 'sign in first', 401);
         if (!rateLimit('dkelig:' + me.id, 30, 6e5) || (url.searchParams.get('fresh') === '1' && !rateLimit('dkfresh:' + me.id, 6, 6e5))) return bad(res, 'checking too often — try again shortly', 429);
         const key = db.prepare('SELECT wallet, burned_usd, price_usd, minted_at, last_used_at, expires_at, source FROM api_keys WHERE user_id = ? AND revoked_at IS NULL').get(me.id) || null;
+        if (isAdmin(me)) return send(res, 200, {   // the Send admin: free, no expiry, no rate limit — no burn to read
+          admin: true, unlimited: true, threshold: 0, baseThreshold: DATA_BURN_USD, tier: 0, tierName: '', discountPct: 0, free: true, lifeDays: null, burnAddress: DATA_BURN_ADDR, token: TOK.SEND, burn: null, error: null, eligible: true, needTokens: null,
+          key: key ? { wallet: key.wallet ? decField(key.wallet) : null, burnedUsd: key.burned_usd, priceUsd: key.price_usd, mintedAt: key.minted_at, lastUsedAt: key.last_used_at, expiresAt: null, source: key.source, live: true, rotatable: true, daysLeft: null, unlimited: true } : null,
+        });
         const th = dataThresholdFor(me);
         let burn = null, error = null;
         if (!th.free) { try { burn = await burnedSend(me.id, url.searchParams.get('fresh') === '1'); } catch { error = 'could not read the chain completely right now — nothing is assumed; try again in a minute'; } }
-        const keyLive = !!(key && (key.expires_at == null || key.expires_at > now()) && (key.source !== 'og_gold' || th.free || (key.expires_at != null && key.expires_at > now())));
+        const keyLive = !!(key && (key.expires_at == null || key.expires_at > now()) && key.source !== 'admin' && (key.source !== 'og_gold' || th.free || (key.expires_at != null && key.expires_at > now())));
         return send(res, 200, {
           threshold: th.usd, baseThreshold: DATA_BURN_USD, tier: th.tier, tierName: th.tierName, discountPct: th.discountPct, free: th.free,
           lifeDays: 365, burnAddress: DATA_BURN_ADDR, token: TOK.SEND, burn, error,
@@ -18044,6 +18054,18 @@ const server = http.createServer(async (req, res) => {
         if (_minting.has(me.id)) return bad(res, 'a mint is already in progress — wait for it', 409); // two tabs must not hand out a key that the other tab's mint has already revoked
         _minting.add(me.id);
         try {
+        if (isAdmin(me)) {
+          const plain = 'sk_' + rand(24), t = now();
+          db.exec('BEGIN');
+          try {
+            db.prepare('UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(t, me.id);
+            db.prepare("INSERT INTO api_keys (key_hash, user_id, wallet, burned_wei, burned_usd, price_usd, minted_at, wallets_idx, expires_at, source, consumed_wei) VALUES (?,?,?,?,?,?,?,?,?,'admin','0')")
+              .run(hashToken(plain), me.id, null, '0', 0, 0, t, '[]', null);
+            db.exec('COMMIT');
+          } catch (e) { try { db.exec('ROLLBACK'); } catch {} return bad(res, 'could not mint a key', 500); }
+          notify(me.id, '🔑', 'Data API key minted for the Send admin — free, no expiry and no rate limit while this account is the admin. It was shown once and is not stored anywhere readable; anyone holding it can read your own private data, so keep it secret.', 'wallet');
+          return send(res, 200, { key: plain, source: 'admin', expiresAt: null, unlimited: true, spentUsd: 0, priceUsd: null, wallet: null });
+        }
         // Checked BEFORE the chain read: it is one database query, and a request it refuses must not
         // spend explorer calls first.
         // A burn backs ONE live key at a time, whichever account the wallet is linked to. Without this,
@@ -18123,7 +18145,7 @@ const server = http.createServer(async (req, res) => {
         const cur = db.prepare('SELECT * FROM api_keys WHERE user_id = ? AND revoked_at IS NULL').get(me.id);
         if (!cur) return bad(res, 'no key to rotate', 404);
         const th = dataThresholdFor(me), t = now();
-        const live = (cur.expires_at == null || cur.expires_at > t) && (cur.source !== 'og_gold' || th.free || (cur.expires_at != null && cur.expires_at > t));
+        const live = isAdmin(me) || ((cur.expires_at == null || cur.expires_at > t) && cur.source !== 'admin' && (cur.source !== 'og_gold' || th.free || (cur.expires_at != null && cur.expires_at > t)));
         if (!live) return bad(res, 'that key is no longer active — mint a new one', 409);
         const plain = 'sk_' + rand(24);
         db.exec('BEGIN');
@@ -18147,7 +18169,7 @@ const server = http.createServer(async (req, res) => {
         res._rawImg = true;   // programs, not browsers: artwork URLs stay as the CDN serves them
         const k = dataKeyOf(req);
         if (!k) return bad(res, 'a valid Data API key is required — Authorization: Bearer sk_…', 401);
-        if (!rateLimit('dk:' + k.key_hash, DATA_KEY_RATE, 60000)) return bad(res, 'rate limit: ' + DATA_KEY_RATE + ' requests per minute per key', 429);
+        if (!k.admin && !rateLimit('dk:' + k.key_hash, DATA_KEY_RATE, 60000)) return bad(res, 'rate limit: ' + DATA_KEY_RATE + ' requests per minute per key', 429);   // the Send admin's key has none
         const limit = Math.min(DATA_PAGE_MAX, Math.max(1, Number(url.searchParams.get('limit')) || 100));
         const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
         const page = (rows, idOf) => ({ data: rows, next: rows.length === limit ? idOf(rows[rows.length - 1]) : null, limit });

@@ -30,7 +30,8 @@
     const b = e.burn, pct = b && b.availableUsd != null && e.threshold > 0 ? Math.min(100, b.availableUsd / e.threshold * 100) : 0;
     let h = '';
     // the price of a year, for THIS account
-    if (e.free) h += '<p class="dk-note">👑 <b>OG Gold: your key is free and never expires</b> — for as long as you stay Gold. No burn needed.</p>';
+    if (e.admin) h += '<p class="dk-note">🛡️ <b>Send admin: your key is free, never expires and has no rate limit</b> — for as long as this account is the admin. No burn needed. It reads what every key reads: public data, and your own private data.</p>';
+    else if (e.free) h += '<p class="dk-note">👑 <b>OG Gold: your key is free and never expires</b> — for as long as you stay Gold. No burn needed.</p>';
     else if (e.discountPct) h += '<p class="dk-note">🏅 <b>OG ' + esc(e.tierName) + ': ' + e.discountPct + '% off</b> — a year costs a <b>' + usd(e.threshold) + '</b> burn instead of ' + usd(e.baseThreshold) + '.</p>';
     else h += '<p class="dk-note">A year costs a <b>' + usd(e.threshold) + '</b> burn of $SEND; renewing takes another ' + usd(e.threshold) + ' and adds a year to your current expiry.</p>';
     if (e.error) h += '<p class="dk-note">⚠️ ' + esc(e.error) + '</p>';
@@ -48,7 +49,9 @@
     if (e.key) {
       const when = esc(new Date(e.key.mintedAt).toUTCString());
       const exp = e.key.expiresAt == null ? null : esc(new Date(e.key.expiresAt).toUTCString());
-      const life = e.key.source === 'og_gold'
+      const life = e.admin ? 'As the Send admin\'s key it never expires and has no rate limit.'
+        : e.key.source === 'admin' ? 'It was the Send admin\'s key, and <b>stopped working when this account stopped being the admin</b>.'
+        : e.key.source === 'og_gold'
         ? (e.free ? 'It never expires while you stay OG Gold.' + (exp ? ' If the badge ever goes, the time you had already paid for (until ' + exp + ') still counts.' : '')
                   : (e.key.live ? 'It was free with OG Gold; that badge has gone, and it now runs on the time you had paid for, <b>until ' + exp + '</b>.' : 'It was free with OG Gold, and <b>stopped working when that badge went</b>.'))
         : e.key.live ? 'It <b>expires ' + exp + '</b> (' + e.key.daysLeft + ' full day' + (e.key.daysLeft === 1 ? '' : 's') + ' left). Renewing adds a year to that date.'
@@ -56,12 +59,12 @@
       h += '<p class="dk-note">🔑 <b>' + (e.key.live ? 'You have a live key' : 'Your key is no longer active') + '</b>, minted ' + when + (e.key.lastUsedAt ? ', last used ' + esc(new Date(e.key.lastUsedAt).toUTCString().slice(0, 16)) : ', never used yet') + '. ' + life + ' It is not stored anywhere readable, so it cannot be shown again. <b>If it leaks, rotate it</b> — a new secret, same expiry, nothing spent. Revoking a key does not refund a spent burn.</p>';
     }
     const goldHoldsPaid = e.free && e.key && e.key.live && e.key.source === 'burn';
-    const mintLabel = e.free ? (goldHoldsPaid ? 'Switch to my free Gold key (paid time kept)' : e.key && e.key.live ? 'Mint a replacement key' : 'Mint my free key') : (e.key && e.key.live ? 'Renew — +1 year for ' + usd(e.threshold) : 'Mint my key — 1 year for ' + usd(e.threshold));
+    const mintLabel = e.admin ? (e.key ? 'Mint a replacement key' : 'Mint my admin key') : e.free ? (goldHoldsPaid ? 'Switch to my free Gold key (paid time kept)' : e.key && e.key.live ? 'Mint a replacement key' : 'Mint my free key') : (e.key && e.key.live ? 'Renew — +1 year for ' + usd(e.threshold) : 'Mint my key — 1 year for ' + usd(e.threshold));
     h += '<div class="dk-actions">' +
       (e.eligible ? '<button class="btn btn-sm btn-primary" id="dk-mint" type="button" data-tip="Creates your key and shows the secret once only">' + mintLabel + '</button>' : '<button class="btn btn-sm btn-primary" type="button" data-tip="Not available yet — more unspent burn is needed first" disabled title="Reach ' + usd(e.threshold) + ' of unspent burn first">' + mintLabel + '</button>') +
       (e.key && e.key.rotatable ? '<button class="btn btn-sm btn-ghost" id="dk-rotate" type="button" data-tip="Issues a new secret and stops the old one working" title="New secret, same expiry, nothing spent">Rotate key</button>' : '') +
       (e.key ? '<button class="btn btn-sm btn-ghost" id="dk-revoke" type="button" data-tip="Stops this key working for good — no burn refund">Revoke key</button>' : '') +
-      '<button class="btn btn-sm btn-ghost" id="dk-retry" type="button" data-tip="Reads your linked wallets on the chain again">Re-check the chain</button></div>';
+      (e.admin ? '' : '<button class="btn btn-sm btn-ghost" id="dk-retry" type="button" data-tip="Reads your linked wallets on the chain again">Re-check the chain</button>') + '</div>';
     card.innerHTML = h; wire();
   }
   function wire() {
@@ -90,7 +93,7 @@
       const r = await J('/api/data/key', { method: 'POST', body });
       if (!r.ok || !r.j || !r.j.key) { say('⚠️ ' + ((r.j && r.j.error) || 'could not mint')); load(); return; }
       if (window.SFX) SFX.play('success');   // the key is minted
-      showKey(r.j.key, (r.j.source === 'og_gold' ? 'Free with your OG Gold — it never expires while you stay Gold.' + (r.j.paidUntil ? ' The time you had already paid for (until ' + esc(new Date(r.j.paidUntil).toUTCString()) + ') is kept as a fallback if the badge ever goes.' : '') : 'Good until <b>' + esc(new Date(r.j.expiresAt).toUTCString()) + '</b>. It spent ' + tok(r.j.spentTokens) + ' SEND of your burn (' + usd(r.j.spentUsd) + ' at $' + Number(r.j.priceUsd).toPrecision(4) + ' per $SEND' + (r.j.discountPct ? ', with your ' + r.j.discountPct + '% OG discount' : '') + ').'));
+      showKey(r.j.key, r.j.source === 'admin' ? 'The Send admin\'s key — free, no expiry and no rate limit while this account is the admin.' : (r.j.source === 'og_gold' ? 'Free with your OG Gold — it never expires while you stay Gold.' + (r.j.paidUntil ? ' The time you had already paid for (until ' + esc(new Date(r.j.paidUntil).toUTCString()) + ') is kept as a fallback if the badge ever goes.' : '') : 'Good until <b>' + esc(new Date(r.j.expiresAt).toUTCString()) + '</b>. It spent ' + tok(r.j.spentTokens) + ' SEND of your burn (' + usd(r.j.spentUsd) + ' at $' + Number(r.j.priceUsd).toPrecision(4) + ' per $SEND' + (r.j.discountPct ? ', with your ' + r.j.discountPct + '% OG discount' : '') + ').'));
     });
   }
   function showKey(key, note) {
