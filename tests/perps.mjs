@@ -49,8 +49,8 @@ async function until(fn, ms = 9000) { const end = Date.now() + ms; for (;;) { co
     && LQ.VENUES.every((v) => LQ.SYMS.every((s) => typeof v.s[s] === 'string' && /^https:\/\//.test(v.url(v.s[s]))) && typeof v.parse === 'function'), LQ.VENUES.length);
   check('  ...the venues that refuse this server are named, with why (never proxied, never guessed)', LQ.REFUSED.length >= 2 && LQ.REFUSED.every((r) => r.name && /refuses/.test(r.why)));
   const V = (id) => LQ.VENUES.find((v) => v.id === id), ctx = { okxCtVal: { BTC: 0.01 } };
-  const bk = LQ.readBook(V('binanceus'), 'BTC', { bids: [['100.00', '2'], ['99.00', '1'], ['50.00', '9']], asks: [['100.10', '3'], ['130.00', '9']] }, ctx);
-  check('a book is cut to the prices near the market, sizes become dollars', Math.abs(bk.mid - 100.05) < 1e-9 && bk.bids.length === 2 && bk.asks.length === 1 && bk.bids[0][1] === 200 && Math.abs(bk.asks[0][1] - 300.3) < 1e-9, bk);
+  const bk = LQ.readBook(V('binanceus'), 'BTC', { bids: [['100.00', '2'], ['99.00', '1'], ['50.00', '9']], asks: [['100.10', '3'], ['130.00', '9'], ['140.00', '9']] }, ctx);
+  check('a book is cut to the prices the wide band can hold (about a third each way), sizes become dollars', Math.abs(bk.mid - 100.05) < 1e-9 && bk.bids.length === 2 && bk.asks.length === 2 && bk.bids[0][1] === 200 && Math.abs(bk.asks[0][1] - 300.3) < 1e-9 && bk.asks[1][0] === 130, bk);
   check('  ...an answer with no book says so, it is not a zero', !!LQ.readBook(V('kraken'), 'BTC', { error: ['EService:Busy'] }, ctx).why && !!LQ.readBook(V('okx'), 'BTC', { data: [] }, ctx).why);
   check('  ...a crossed or absurd book is refused', !!LQ.readBook(V('binanceus'), 'BTC', { bids: [['100', '1']], asks: [['200', '1']] }, ctx).why);
   const sw = LQ.readBook(V('okxswap'), 'BTC', { data: [{ bids: [['100', '50']], asks: [['100.1', '50']] }] }, ctx);
@@ -66,6 +66,14 @@ async function until(fn, ms = 9000) { const end = Date.now() + ms; for (;;) { co
   check('  ...depth within 1% and within 0.1% of the price', d1.bid === 8000 && d1.ask === 10000 && d01.bid === 7000 && d01.ask === 7000, [d1, d01]);
   check('a level is kept as one byte on a log scale: within about 4%', [1, 950, 123456, 5e7].every((u) => Math.abs(LQ.dec(LQ.enc(u)) / u - 1) < 0.045) && LQ.enc(0) === 0);
   check('the price step is a round number near 0.025% of the price', LQ.niceStep(47400) === 10 && LQ.niceStep(1426) === 0.25 && LQ.niceStep(59.8) === 0.01);
+  // the wide band (owner, 2026-12-09: "show the full chart liquidity"): the levels past the fine ones, in rows ten levels tall
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const wcol = LQ.column([{ mid: 100, bids: [[99.99, 5000], [90.05, 700], [80, 9]], asks: [[100.01, 7000], [110.05, 300], [120, 11]] }, { mid: 100.02, bids: [[100, 2000]], asks: [[100.5, 3000]] }], 0.02);
+  check('a column keeps a wide band too: 161 rows, each ten fine levels tall', LQ.WIDE === 10 && LQ.WROWS === 161 && wcol.wbids.length === 161 && wcol.wasks.length === 161 && Math.abs(wcol.wstep - 0.2) < 1e-12, [wcol.wstep, wcol.wbids.length]);
+  check('  ...a level past the fine ones lands in its wide row (a bid 10% under, an ask 10% over)', wcol.wbids[Math.floor(90.05 / 0.2) - wcol.wlo] === 700 && wcol.wasks[Math.floor(110.05 / 0.2) - wcol.wlo] === 300, [wcol.wlo]);
+  check('  ...a level is in the fine band or the wide one, never both: nothing is counted twice', sum(wcol.bids) === 7000 && sum(wcol.wbids) === 700 && sum(wcol.asks) === 10000 && sum(wcol.wasks) === 300);
+  check('  ...a level past the wide band is left out, and the column says how many venues reach past the fine levels (one of two)', wcol.wn === 1 && wcol.venues === 2);
+  check('  ...the depth totals near the price are what they were', LQ.depthOf(wcol, 1).bid === 7000 && LQ.depthOf(wcol, 1).ask === 10000);
 
   // the whole collector against made-up answers: nothing leaves the machine
   const mem = new DatabaseSync(':memory:'); let T = 1.8e12; const asked = [];
@@ -92,6 +100,30 @@ async function until(fn, ms = 9000) { const end = Date.now() + ms; for (;;) { co
   check('  ...its depth is the dollars read, each side (1 + 2 BTC to buy, 2 + 1 to sell)', view.depth && Math.round(view.depth['1'].bid) === 50000 + 99980 && Math.round(view.depth['1'].ask) === 100020 + 50020, view.depth);
   const later = liq.view('BTC', view.cols[view.cols.length - 1][0], 10);
   check('  ...and a poll that brings no new column still carries that depth (the map kept losing its depth tiles between columns)', later.cols.length === 0 && later.depth && later.depth.at === view.depth.at && later.depth['1'].bid === view.depth['1'].bid, later.depth);
+  check('a column is served with its wide band: eleven fields, the row size and the oldest column kept', view.cols[0].length === 11 && typeof view.cols[0][8] === 'string' && Buffer.from(view.cols[0][8], 'base64').length === 161 && view.cols[0][10] === 0 && view.wide === 10 && view.wrows === 161 && view.first === view.cols[0][0] && view.every === 1, [view.cols[0].length, view.wide, view.first]);
+  check('  ...and the note says a venue counts only as far as its book goes', /only as far as its public book goes/.test(view.note));
+  { // a long window: one column for each stretch of `every` minutes, the newest in it
+    const m2 = new DatabaseSync(':memory:'); let T2 = Math.floor(1.8e12 / 3e5) * 3e5; const T0 = T2;
+    const l2 = LQ.createLiquidity({ db: m2, now: () => T2, fetchJson: async () => ({ ok: false }) });
+    const bk = (mid) => ({ at: T2, mid, bid: mid - 1, ask: mid + 1, bids: [[mid - 1, 1000], [mid * 0.9, 5000]], asks: [[mid + 1, 2000], [mid * 1.1, 3000]] });
+    l2._books.set('kraken:BTC', bk(50000)); l2._books.set('coinbase:BTC', bk(50010));
+    for (let k = 0; k < 12; k++) { T2 += 60000; for (const b of l2._books.values()) b.at = T2; l2._saveColumns(); }
+    const mins = (v) => v.cols.map((c) => (c[0] - T0) / 60000).join(',');
+    check('every=5 answers with the newest column of each five minutes (12 columns → 3)', mins(l2.view('BTC', 0, 50, 5)) === '4,9,12' && l2.view('BTC', 0, 50, 5).every === 5 && l2.view('BTC', 0, 50, 1).cols.length === 12, mins(l2.view('BTC', 0, 50, 5)));
+    check('  ...together with since', mins(l2.view('BTC', T0 + 7 * 60000, 50, 5)) === '9,12');
+    check('  ...and every is held between 1 and 60', l2.view('BTC', 0, 50, 0).every === 1 && l2.view('BTC', 0, 50, 999).every === 60 && l2.view('BTC', 0, 50, 'x').every === 1);
+    const far = l2.view('BTC', 0, 1, 1).cols[0];
+    check('  ...both venues reach past the fine levels here, and the column says so', far[10] === 2 && Buffer.from(far[8], 'base64').some((b) => b > 0) && Buffer.from(far[9], 'base64').some((b) => b > 0), far[10]);
+  }
+  { // a table from before the wide band gets its columns added, and its old columns are served as they are
+    const m3 = new DatabaseSync(':memory:');
+    m3.exec('CREATE TABLE liq_cols (sym TEXT NOT NULL, at INTEGER NOT NULL, mid REAL NOT NULL, step REAL NOT NULL, lo INTEGER NOT NULL, venues INTEGER NOT NULL, bids BLOB NOT NULL, asks BLOB NOT NULL, depth TEXT, PRIMARY KEY (sym, at))');
+    m3.prepare('INSERT INTO liq_cols VALUES (?,?,?,?,?,?,?,?,?)').run('BTC', 1.8e12 - 60000, 50000, 10, 4860, 3, Buffer.alloc(281, 40), Buffer.alloc(281, 50), '{"0.5":{"bid":1,"ask":1},"1":{"bid":1,"ask":1},"2":{"bid":1,"ask":1}}');
+    const l3 = LQ.createLiquidity({ db: m3, now: () => 1.8e12, fetchJson: async () => ({ ok: false }) });
+    const old = l3.view('BTC', 0, 10).cols;
+    check('a column saved before the wide band is still served: its wide fields are null, never zeros', old.length === 1 && old[0].length === 11 && old[0][7] === null && old[0][8] === null && old[0][9] === null && old[0][10] === null && Buffer.from(old[0][5], 'base64').length === 281, old[0] && old[0].slice(7));
+    check('  ...and making the collector twice adds nothing twice', (() => { try { LQ.createLiquidity({ db: m3, now: () => 1.8e12, fetchJson: async () => ({ ok: false }) }); return m3.prepare('PRAGMA table_info(liq_cols)').all().length === 13; } catch { return false; } })());
+  }
   check('  ...funding, open interest and long/short are unknown until read: null and empty, not 0', view.perps.fundingMedianPct8h === null && view.perps.openInterestUsd === null && view.perps.longShort === null && view.stats.changePct === null && /24 hours/.test(view.stats.changeWhy));
   check('  ...a market with one venue or none draws no column', liq.view('ETH', 0, 10).cols.length === 0);
   check('every request went to a venue’s own public endpoint over https', asked.length > 18 && asked.every((u) => /^https:\/\/[a-z0-9.-]+\//.test(u)));
@@ -206,6 +238,25 @@ try {
   check('the column clock is checked every ten seconds, so a map just opened is not left waiting out an idle five minutes', /if \(first \|\| \(colAt && t - colAt >= every - 2000\)\) \{ saveColumns\(\); colAt = t; \}/.test(readFileSync(path.join(ROOT, 'lib/liquidity.js'), 'utf8')));
   check('both pages load the map script and its stylesheet; nothing inline', /src="liqmap\.js"/.test(page) && /src="perps\.js"/.test(page) && /href="perps\.css"/.test(page) && /src="liqmap\.js"/.test(mk) && /src="liqpage\.js"/.test(mk) && /href="perps\.css"/.test(mk));
   check('the server wires both: the routes, the two-second perps tick, the collector only where collectors run, and the account export and deletion', /p\.startsWith\('\/api\/liquidity\/'\)/.test(SRC) && /p\.startsWith\('\/api\/perps\/'\)/.test(SRC) && /PERPS\.tick\(\)/.test(SRC) && /const LIQ_ON = process\.env\.LIQ_COLLECT === '1' \|\| \(MKT_COLLECT_ON && process\.env\.LIQ_COLLECT !== '0'\);\nif \(LIQ_ON\) LIQ\.start\(\);/.test(SRC) && /paperPerps: PERPS\.exportOf\(u\.id\)/.test(SRC) && /PERPS\.forget\(uid\)/.test(SRC));
+  { // the map's scales (owner, 2026-12-09: "show the full chart liquidity and make the x and y scales adjustable")
+    const lm = PUB('liqmap.js'), lcss = PUB('perps.css');
+    check('the map offers six windows of time, 15 minutes to the 48 hours the server keeps', /SPANS = \[\['15m', 15, /.test(lm) && /\['48h', 2880, '48 hours'\]\]/.test(lm) && /SPAN_HI = 48 \* HOUR/.test(lm));
+    check('  ...and buttons for the price scale: in, out, fit, wide, reset', ['in', 'out', 'fit', 'wide', 'reset'].every((k) => lm.includes('data-y="' + k + '"')));
+    const tips = [...lm.matchAll(/data-tip="([^"]*)"/g)].map((x) => x[1]);
+    check('  ...every button the map draws says what it does', tips.length >= 7 && tips.every((t) => t.length >= 8), tips);
+    check('by default every fine level collected is on screen (the union of the columns shown), and Wide adds the wide band', /let yMode = 'fit'/.test(lm) && /const far = yMode === 'wide' && c\.wb, a = far \? c\.wlo \* c\.step \* wide : c\.lo \* c\.step/.test(lm));
+    check('  ...the wide band is drawn only past the fine levels, its dollars spread over the fine levels a row stands for', /if \(a >= fineLo && b <= fineHi\) continue;/.test(lm) && /wideLut\[b\] = enc\(dec\(b\) \/ wide\)/.test(lm));
+    check('time is a real scale: a pixel takes the column that covers its moment, and a gap in the collecting stays dark', /colAt\[X\] = t > cs\[k\]\.from && t <= cs\[k\]\.c\.at \? k : -1;/.test(lm));
+    check('both scales take a drag, the wheel and a double-click', /scaleDrag\(axY, true\); scaleDrag\(axX, false\);/.test(lm) && /el\.addEventListener\('dblclick', \(\) => \{ if \(isY\) yMode = 'fit'; else tEnd = null; moved\(\); \}\);/.test(lm));
+    check('  ...a drag on the chart moves through time, and two fingers stretch it', /span = g\.W\.t1 - g\.W\.t0; setEnd\(g\.W\.t1 - \(dx \/ g\.plotW\) \* span\);/.test(lm) && /if \(ptrs\.size === 2\)/.test(lm));
+    check('  ...a drag that hands zoomT its start reads the window from it (the first build read the wrong object: the time went NaN and the map went blank)', /const W = from \? from\.W : layout && layout\.W; if \(!W\) return;/.test(lm));
+    check('the page keeps its own scrolling: the wheel over the chart is the map’s only with Ctrl or ⌘, and a finger still scrolls the page', /if \(!\(e\.ctrlKey \|\| e\.metaKey\) \|\| !layout\) return;/.test(lm) && /\.lm-canvas \{[^}]*touch-action: pan-y;/.test(lcss));
+    check('  ...the scale strips sit over the labels and take the touch themselves', /\.lm-ax \{ position: absolute; z-index: 1; touch-action: none; \}/.test(lcss) && /\.lm-ax-y \{[^}]*width: 74px; cursor: ns-resize; \}/.test(lcss) && /\.lm-ax-x \{[^}]*height: 26px; cursor: ew-resize; \}/.test(lcss));
+    check('a long or an earlier window is read coarser, never more than 720 columns an answer', /const everyFor = \(from\) => Math\.max\(1, Math\.ceil\(\(Date\.now\(\) - from\) \/ MIN \/ 700\)\);/.test(lm) && /'&every=' \+ ev \+ '&limit=720'/.test(lm));
+    check('redraws wait on a timer, not an animation frame (a hidden pane gets no frames)', /drawT = setTimeout\(draw, wait\)/.test(lm) && !/requestAnimationFrame/.test(lm));
+    check('the map never draws wider than its box, and a phone keeps its width for the map', /const w = Math\.max\(200, Math\.floor\(stage\.clientWidth\)\)/.test(lm) && /const PROFILE = w < 420 \? 26 : BARS;/.test(lm));
+    check('the hint and the wrapped buttons use the text floor', /\.lm-hint \{[^}]*font-size: max\(var\(--text-floor\), 0\.8rem\); \}/.test(lcss) && /\.lm-ranges \{ display: flex; flex-wrap: wrap; gap: 0\.35rem; \}/.test(lcss));
+  }
   for (const f of ['about.html', 'whitepaper.html', 'llms.txt']) check('the docs say it: ' + f, /Liquidity Map/.test(PUB(f)) && /Paper Perps/.test(PUB(f)));
   check('  ...and the README and Sendy', /Liquidity Map/.test(readFileSync(path.join(ROOT, 'README.md'), 'utf8')) && /Paper Perps/.test(readFileSync(path.join(ROOT, 'README.md'), 'utf8')) && /Paper Perps/.test(PUB('sendy.js')) && /Liquidity Map/.test(PUB('sendy.js')));
 } finally {

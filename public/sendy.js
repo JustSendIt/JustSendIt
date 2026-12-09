@@ -101,7 +101,7 @@
     },
     'liquidity map': {
       keywords: ['liquidity map', 'heat map', 'heatmap', 'order book', 'order books', 'resting orders', 'open interest', 'funding rate'],
-      answer: 'The Liquidity Map (on /market) is a heat map of resting buy and sell orders for BTC, ETH and SOL, added up across eighteen public order books: green is waiting to buy, red is waiting to sell, brighter means more. Orders can be pulled at any moment, and it is never advice.'
+      answer: 'The Liquidity Map (on /market) is a heat map of resting buy and sell orders for BTC, ETH and SOL, added up across eighteen public order books: green is waiting to buy, red is waiting to sell, brighter means more. Drag the chart to move through time, drag the price or time scale to stretch it, and tap Wide for orders far from the price. Orders can be pulled at any moment, and it is never advice.'
     },
     'appeal': {
       keywords: ['appeal', 'restricted', 'strike', 'suspended', 'read-only', 'muted', 'banned'],
