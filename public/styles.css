@@ -4774,6 +4774,21 @@ code.bd-addr { color: var(--text); }
 .oc-dn { color: var(--red); font-weight: 700; }
 
 .oc-legend { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; }
+/* chart patterns and signal dots (public/chartta.js): two switches for verified members, and the words under the chart while a layer is on */
+.oc-ta { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; }
+.oc-ta:empty { display: none; }
+.cta-box { margin-top: 0.55rem; padding: 0.6rem 0.8rem; border: 1px solid var(--hair); border-radius: 12px; background: rgba(2, 3, 1, 0.45); text-align: left; }
+.cta-box[hidden] { display: none; }
+.cta-box p, .cta-list { margin: 0 0 0.4rem; font-size: max(var(--text-floor), 0.85rem); line-height: 1.45; color: var(--text-dim); overflow-wrap: anywhere; }
+.cta-box > :last-child { margin-bottom: 0; }
+.cta-box .cta-note { color: var(--gold); }
+.cta-box a { color: var(--green-bright); }
+.cta-list { padding-left: 1.15rem; }
+.cta-list li + li { margin-top: 0.3rem; }
+.cta-up { color: var(--green-bright); font-weight: 700; }
+.cta-down { color: var(--red); font-weight: 700; }
+.cta-flat { color: var(--gold); font-weight: 700; }
+.lm-tip.cta-tip { max-width: min(34rem, 92%); white-space: normal; line-height: 1.3; }
 .oc-mk {
   display: inline-flex; align-items: center; gap: 0.3rem;
   padding: 0.22rem 0.5rem; border-radius: 999px; cursor: pointer;

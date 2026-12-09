@@ -1,0 +1,251 @@
+/* ===== Chart patterns and signal dots (owner, 2026-12-09: "auto show patterns on a chart if a user wants … show high
+   probability buy and sell signals with green and red dots on the chart that users can toggle on any chart. Make sure users
+   know this is not financial advice and everything is a best estimate based on math"; then "make it only available to
+   verified Send Users.") =====
+   The maths on its own (lib/ta.js: the indicators, the shapes, the dots, what followed them), then the real route on the
+   runner's throwaway server: who may ask, what a bad question gets, and that the maths is not handed out as a public file.
+   Then the two charts' wiring and the words. Every account it makes it deletes. */
+import { readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
+
+const require = createRequire(import.meta.url);
+const TA = require(path.join(ROOT, 'lib', 'ta.js'));
+const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
+const SRC = readFileSync(SERVER_JS, 'utf8');
+const PUB = (f) => readFileSync(path.join(ROOT, 'public', f), 'utf8');
+const LIB = readFileSync(path.join(ROOT, 'lib', 'ta.js'), 'utf8');
+const results = [];
+const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
+const near = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-9);
+const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
+const sha = (t) => createHash('sha256').update(String(t)).digest('hex');
+const made = [];
+function mkUser(name, verified) {
+  db.prepare('DELETE FROM users WHERE username = ?').run(name);
+  const cols = 'username, created_at, avatar, auto_named' + (verified ? ', holder_verified_at, holder_state' : '');
+  const vals = [name, Date.now(), '🧪', 0].concat(verified ? [Date.now(), 'ok'] : []);
+  db.prepare('INSERT INTO users (' + cols + ') VALUES (' + vals.map(() => '?').join(',') + ')').run(...vals);
+  const uid = db.prepare('SELECT id FROM users WHERE username = ?').get(name).id; made.push(uid);
+  const raw = randomBytes(24).toString('hex');
+  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, hashed) VALUES (?,?,?,?,1)').run(sha(raw), uid, Date.now(), Date.now() + 864e5);
+  return { id: uid, cookie: 'sid=' + raw + '; jsi_age=18' };
+}
+async function api(p, o = {}) {
+  const r = await fetch(BASE + p, { method: o.method || 'GET', headers: { 'Content-Type': 'application/json', Origin: BASE, Cookie: o.cookie || 'jsi_age=18' } });
+  const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
+  return { status: r.status, j, text, headers: r.headers };
+}
+
+/* candles from a list of closes: each opens at the close before it, with a small wick each side */
+const T0 = 1.7e12, MIN = 60e3;
+const mk = (closes, pad = 0.1, vol = 10) => closes.map((c, i) => { const o = i ? closes[i - 1] : c; return [T0 + i * MIN, o, Math.max(o, c) + pad, Math.min(o, c) - pad, c, vol]; });
+const line = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * (i + 1)) / n);
+const path2 = (start, legs) => { const out = [start]; let at = start; for (const [to, n] of legs) { out.push(...line(at, to, n)); at = to; } return out; };
+const flip = (cs, about) => cs.map((c) => [c[0], about - c[1], about - c[3], about - c[2], about - c[4], c[5]]);
+function rnd(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function walk(n, seed) {
+  const r = rnd(seed), out = []; let c = 100;
+  for (let i = 0; i < n; i++) { const o = c; c = o * (1 + (r() - 0.5) * 0.02); out.push([T0 + i * MIN, o, Math.max(o, c) * (1 + r() * 0.003), Math.min(o, c) * (1 - r() * 0.003), c, 5 + r() * 20]); }
+  return out;
+}
+
+try {
+  /* ═══ 1. the indicators, against values worked by hand ═══ */
+  {
+    const s = TA.sma([1, 2, 3, 4, 5], 3);
+    check('a simple average is the mean of the last n, and nothing before there are n', s[0] === null && s[1] === null && s[2] === 2 && s[3] === 3 && s[4] === 4, JSON.stringify(s));
+    const e = TA.ema([2, 4, 6, 8], 3);
+    check('an EMA starts at the simple average of its first n, then weights 2/(n+1)', e[1] === null && e[2] === 4 && near(e[3], 8 * 0.5 + 4 * 0.5), JSON.stringify(e));
+    const up = Array.from({ length: 30 }, (_, i) => 100 + i), flat = new Array(30).fill(100);
+    check('RSI 14 of a rise that never falls is 100, of a flat line 50, and is unknown before 15 closes', TA.rsi(up, 14)[29] === 100 && TA.rsi(flat, 14)[29] === 50 && TA.rsi(up, 14)[13] === null && TA.rsi(up, 14)[14] === 100);
+    const dn = Array.from({ length: 30 }, (_, i) => 100 - i);
+    check('  ...and of a fall that never rises, 0', TA.rsi(dn, 14)[29] === 0);
+    // Wilder's own smoothing: 14 moves of +1 then one of -1 gives avg gain 13/14, avg loss 1/14
+    const w = Array.from({ length: 15 }, (_, i) => 100 + i).concat([113]);
+    check('  ...smoothed the way Wilder did it', near(TA.rsi(w, 14)[15], 100 - 100 / (1 + (13 / 14) / (1 / 14)), 1e-9), TA.rsi(w, 14)[15]);
+    const m = TA.macd(flat.concat(flat));
+    check('MACD of a flat line is 0, with its signal line from the 34th close', m.line[25] === 0 && m.line[24] === null && m.sig[33] === 0 && m.sig[32] === null);
+    const b = TA.bollinger([1, 1, 1, 3, 3, 3], 6, 2);
+    check('Bollinger bands are the average and two standard deviations each side', near(b.mid[5], 2) && near(b.up[5], 4) && near(b.lo[5], 0), JSON.stringify([b.mid[5], b.up[5], b.lo[5]]));
+    const H = new Array(20).fill(11), L = new Array(20).fill(9), C = new Array(20).fill(10);
+    check('ATR 14 of candles that each span 2 is 2', near(TA.atr(H, L, C, 14)[19], 2) && TA.atr(H, L, C, 14)[13] === null);
+    const f = TA.fit([[0, 1], [1, 3], [2, 5]]);
+    check('the least-squares line through points on a line is that line', near(f.a, 1) && near(f.b, 2) && near(f.at(10), 21));
+  }
+
+  /* ═══ 2. what it will not do ═══ */
+  {
+    const few = TA.analyse(mk(line(100, 110, 40)), {});
+    check('fewer than 60 finished candles: no analysis, and the answer says why', few.ok === false && /60/.test(few.why) && few.signals.length === 0 && few.patterns.length === 0 && few.record === null, few.why);
+    check('  ...it still carries the notice', /Not financial advice/.test(few.note) && /best estimate/.test(few.note) && /can be wrong/.test(few.note));
+    const cs = walk(120, 7), tEnd = cs[119][0];
+    const open = TA.analyse(cs, { tfMs: MIN, now: tEnd + 30e3 }), shut = TA.analyse(cs, { tfMs: MIN, now: tEnd + MIN });
+    check('the candle still being made is left out', open.n === 119 && shut.n === 120 && open.to === cs[118][0], open.n + ' ' + shut.n);
+    const bad = TA.analyse(cs.concat([[tEnd + MIN, 0, 1, 1, 1, 1], [tEnd + 2 * MIN, NaN, 1, 1, 1, 1], null]), {});
+    check('a candle with no price is dropped, not analysed', bad.n === 120);
+  }
+
+  /* ═══ 3. the dots: placed on finished candles from the candles up to them, and never moved afterwards ═══ */
+  {
+    const cs = walk(420, 42), full = TA.analyse(cs, {});
+    const key = (s) => [s.t, s.dir, s.n, s.rules.join('|')].join('#');
+    check('a long random walk gets dots of both colours', full.ok && full.signals.some((s) => s.dir === 'up') && full.signals.some((s) => s.dir === 'down'), full.signals.length);
+    let same = true, where = '';
+    for (const e of [140, 199, 263, 331, 400]) {
+      const part = TA.analyse(cs.slice(0, e), {}), want = full.signals.filter((s) => s.t <= cs[e - 1][0]).map(key).join('\n'), got = part.signals.map(key).join('\n');
+      if (want !== got) { same = false; where = 'at ' + e; }
+    }
+    check('a dot uses only the candles up to its own: later candles never move, add or remove an earlier dot', same, where);
+    const idx = new Map(cs.map((c, i) => [c[0], i]));
+    check('every dot has at least ' + TA.NEED + ' rules, and says each one', full.signals.every((s) => s.n >= TA.NEED && s.rules.length === s.n && s.rules.every((r) => typeof r === 'string' && r.length > 5)));
+    check('no dot before the slowest average has its 50 candles', full.signals.every((s) => idx.get(s.t) >= TA.WARM));
+    const gaps = (dir) => { const at = full.signals.filter((s) => s.dir === dir).map((s) => idx.get(s.t)); return at.every((v, i) => !i || v - at[i - 1] >= TA.COOL); };
+    check('two dots of one colour are at least ' + TA.COOL + ' candles apart', gaps('up') && gaps('down'));
+    check('a green dot sits at its candle’s low and a red one at its high', full.signals.every((s) => { const c = cs[idx.get(s.t)]; return s.p === (s.dir === 'up' ? c[3] : c[2]) && s.close === c[4]; }));
+    /* what followed: worked again here from the candles */
+    const H = TA.HORIZON, last = cs.length - 1; let ok = true; const cnt = { up: [0, 0], down: [0, 0] };
+    for (const s of full.signals) {
+      const i = idx.get(s.t);
+      if (i + H > last) { if (s.after !== null) ok = false; continue; }
+      const mv = (cs[i + H][4] / cs[i][4] - 1) * 100; if (!near(s.after, Math.round(mv * 100) / 100, 1e-9)) ok = false;
+      cnt[s.dir][0]++; if (s.dir === 'up' ? mv > 0 : mv < 0) cnt[s.dir][1]++;
+    }
+    const R = full.record;
+    check('what followed a dot is the close ' + H + ' candles later against its own close; a dot too new for that says null', ok);
+    check('the counts are the dots that have ' + H + ' candles after them, and how many went the dot’s way', R.up.n === cnt.up[0] && R.up.good === cnt.up[1] && R.down.n === cnt.down[0] && R.down.good === cnt.down[1], JSON.stringify(R));
+    let bn = 0, bu = 0; for (let i = TA.WARM; i + H <= last; i++) { bn++; if (cs[i + H][4] > cs[i][4]) bu++; }
+    check('beside them, what followed every candle (the base rate)', R.base.n === bn && R.base.upPct === Math.round((bu / bn) * 100), JSON.stringify(R.base));
+    check('a share is worked out only from ' + TA.MIN_SAMPLE + ' dots or more: fewer is null with the reason',
+      [R.up, R.down].every((x) => (x.n >= TA.MIN_SAMPLE ? x.pct === Math.round((x.good / x.n) * 100) && x.why === null : x.pct === null && /too few to count/.test(x.why))));
+    const small = TA.analyse(walk(75, 3), {});
+    check('  ...on a short chart both are null', small.ok && small.record.up.pct === null && small.record.down.pct === null && /too few/.test(small.record.up.why), JSON.stringify(small.record.up));
+    check('the record says it is a sample of the past, not a forecast', /not a forecast/.test(R.note) && /sample/.test(R.note));
+    check('no volume on the candles: the volume rule is never claimed', TA.analyse(cs.map((c) => c.slice(0, 5)), {}).signals.every((s) => !s.rules.some((r) => /volume/.test(r))) && full.now.volume === true);
+    check('the state now: trend, RSI and the averages, read from the last finished candle', ['up', 'down', 'sideways'].includes(full.now.trend) && full.now.rsi >= 0 && full.now.rsi <= 100 && full.now.close === cs[last][4] && full.now.ema50 > 0);
+  }
+
+  /* ═══ 4. the shapes, each on candles drawn to be one ═══ */
+  {
+    const dt = mk(path2(106, [[100, 8], [120, 30], [110, 10], [120.2, 10], [98, 24], [99, 6]]));
+    const a = TA.analyse(dt, {}), top = a.patterns.find((p) => p.kind === 'double-top');
+    check('two matching highs and a close under the low between them: a double top, confirmed, leaning down', top && top.state === 'confirmed' && top.bias === 'down' && top.path.length === 3, JSON.stringify(a.patterns.map((p) => p.kind + ':' + p.state)));
+    check('  ...its neckline is that low, and the textbook measured move is the pattern’s height below it', top && near(top.level, 109.9, 1e-6) && near(top.target, 109.9 - (120.1 - 109.9), 1e-6), top && top.level + ' ' + top.target);
+    const b = TA.analyse(flip(dt, 220), {}), bot = b.patterns.find((p) => p.kind === 'double-bottom');
+    check('the same upside down: a double bottom, confirmed, leaning up', bot && bot.state === 'confirmed' && bot.bias === 'up' && bot.target > bot.level, JSON.stringify(b.patterns.map((p) => p.kind + ':' + p.state)));
+    const forming = TA.analyse(mk(path2(106, [[100, 8], [120, 30], [110, 10], [120.2, 10], [114, 6]])), {}).patterns.find((p) => p.kind === 'double-top');
+    check('before the close under the neckline it is only forming, with no measured move', forming && forming.state === 'forming' && forming.target === null);
+    const undone = TA.analyse(mk(path2(106, [[100, 8], [120, 30], [110, 10], [120.2, 10], [116, 4], [126, 10]])), {}).patterns.find((p) => p.kind === 'double-top');
+    check('a close above both highs undoes it: it is not drawn', !undone);
+
+    const hs = mk(path2(106, [[100, 8], [115, 15], [108, 8], [125, 14], [108.5, 14], [115.5, 8], [95, 20], [96, 5]]));
+    const c = TA.analyse(hs, {}), h = c.patterns.find((p) => p.kind === 'head-shoulders');
+    check('a peak between two lower peaks and a close under the line through the dips: head and shoulders, confirmed', h && h.state === 'confirmed' && h.bias === 'down' && h.path.length === 5 && h.target < h.level, JSON.stringify(c.patterns.map((p) => p.kind + ':' + p.state)));
+    const ih = TA.analyse(flip(hs, 220), {}).patterns.find((p) => p.kind === 'inverse-head-shoulders');
+    check('  ...and upside down, the inverse, leaning up', ih && ih.state === 'confirmed' && ih.bias === 'up');
+
+    const zig = (n, upN, upBy, dnN, dnBy) => { const legs = []; let at = 100; for (let i = 0; i < n; i++) { at += upBy; legs.push([at, upN]); at -= dnBy; legs.push([at, dnN]); } return path2(100, legs); };
+    const ch = TA.analyse(mk(zig(6, 12, 10.8, 6, 6)), {}).patterns.find((p) => /channel|wedge|triangle|range/.test(p.kind));
+    check('highs and lows rising side by side: a rising channel, two lines', ch && ch.kind === 'rising-channel' && ch.bias === 'up' && ch.lines.length === 2 && ch.path === null, ch && ch.kind);
+    const fc = TA.analyse(flip(mk(zig(6, 12, 10.8, 6, 6)), 400), {}).patterns.find((p) => /channel/.test(p.kind));
+    check('  ...falling side by side: a falling channel', fc && fc.kind === 'falling-channel' && fc.bias === 'down', fc && fc.kind);
+    const tri = mk(path2(110, [[100, 20], [120, 10], [104, 8], [120, 8], [108, 6], [120, 6], [112, 4], [120, 4], [115, 4], [118, 3]]));
+    const at = TA.analyse(tri, {}).patterns.find((p) => /triangle|wedge|channel/.test(p.kind));
+    check('flat highs over rising lows: an ascending triangle, leaning up', at && at.kind === 'ascending-triangle' && at.bias === 'up' && at.state === 'forming', at && at.kind + ':' + at.state);
+    const dtri = TA.analyse(flip(tri, 220), {}).patterns.find((p) => /triangle|wedge|channel/.test(p.kind));
+    check('  ...flat lows under falling highs: a descending triangle', dtri && dtri.kind === 'descending-triangle' && dtri.bias === 'down', dtri && dtri.kind);
+    const flat = Array.from({ length: 60 }, (_, i) => 100 + (i % 2 ? 0.1 : -0.1));
+    const fl = TA.analyse(mk(flat.concat(line(100, 108, 8), line(108, 107.5, 10)), 0.05), {}).patterns.find((p) => /flag/.test(p.kind));
+    check('a fast move then a tight drift against it: a bull flag, with its pole', fl && fl.kind === 'bull-flag' && fl.bias === 'up' && fl.lines.length === 3 && /pole/.test(fl.what), fl && fl.kind);
+    const noise = TA.analyse(walk(300, 11), {});
+    check('every pattern says what it is, which way the textbook reads it and where its lines go', noise.patterns.every((p) => p.name && p.what.length > 30 && ['up', 'down', 'none'].includes(p.bias) && p.lines.every((l) => l.length === 2 && l[0].length === 2)));
+    check('support and resistance are prices where three or more swings turned, four at most', noise.levels.length <= 4 && noise.levels.every((l) => l.touches >= 3 && (l.kind === 'support') === (l.p <= noise.now.close)), JSON.stringify(noise.levels));
+
+    /* candlestick shapes */
+    const O = [], Hh = [], Ll = [], C = [], A = [];
+    const push = (o, h, l, c) => { O.push(o); Hh.push(h); Ll.push(l); C.push(c); A.push(1); };
+    for (const c of [110, 109, 108, 106, 104]) push(c + 1, c + 1.1, c - 0.1, c);
+    push(104, 104.3, 102, 104.2);
+    check('after a fall, a small body on a long lower wick is a hammer', (TA.candleAt(5, O, Hh, Ll, C, A) || {}).name === 'Hammer' && TA.candleAt(5, O, Hh, Ll, C, A).dir === 'up');
+    C[5] = 106.5; O[5] = 103.9; Hh[5] = 106.6; Ll[5] = 103.8;
+    check('  ...a green body that swallows the red one before it, a bullish engulfing', (TA.candleAt(5, O, Hh, Ll, C, A) || {}).name === 'Bullish engulfing');
+    C[1] = 111; C[2] = 112; C[3] = 113; C[4] = 114;
+    check('  ...and neither counts without the fall before it', TA.candleAt(5, O, Hh, Ll, C, A) === null || TA.candleAt(5, O, Hh, Ll, C, A).dir !== 'up');
+  }
+
+  /* ═══ 5. the route: verified members only ═══ */
+  {
+    const fan = mkUser('__ta_fan', true), fresh = mkUser('__ta_new', false), q = '/api/ta?kind=live&sym=ETH&venue=coinbase&tf=1s';
+    const out = await api(q);
+    check('a visitor who is not signed in is refused (401)', out.status === 401, out.status);
+    const no = await api(q, { cookie: fresh.cookie });
+    check('a member who has not verified is refused, and told it is the wallet check (403, needsProof)', no.status === 403 && no.j && no.j.needsProof === true && !no.j.signals, no.status);
+    const yes = await api(q, { cookie: fan.cookie });
+    check('a verified member is answered', yes.status === 200 && yes.j && Array.isArray(yes.j.signals) && Array.isArray(yes.j.patterns) && yes.j.kind === 'live' && yes.j.tf === '1s', yes.status + ' ' + yes.text.slice(0, 120));
+    check('  ...with no candles heard yet it says so instead of inventing anything', yes.j && yes.j.ok === false && typeof yes.j.why === 'string' && yes.j.why.length > 10 && yes.j.signals.length === 0 && yes.j.record === null, yes.j && yes.j.why);
+    check('  ...with the notice, and never kept by a cache', yes.j && /Not financial advice/.test(yes.j.note) && /no-store/.test(yes.headers.get('cache-control') || ''), yes.headers.get('cache-control'));
+    db.prepare('UPDATE users SET holder_verified_at = NULL WHERE id = ?').run(fan.id);
+    const lost = await api(q, { cookie: fan.cookie });
+    db.prepare('UPDATE users SET holder_verified_at = ? WHERE id = ?').run(Date.now(), fan.id);
+    check('a member who is no longer verified is refused again', lost.status === 403 && lost.j.needsProof === true, lost.status);
+    for (const [name, bad] of [['an unknown market', 'kind=live&sym=DOGE&venue=coinbase&tf=1m'], ['an unknown venue', 'kind=live&sym=ETH&venue=nowhere&tf=1m'], ['an unknown candle width', 'kind=live&sym=ETH&venue=coinbase&tf=7m'],
+      ['a pool address that is not one', 'kind=pair&pair=0x12&token=0x34&tf=1h'], ['an unknown chain', 'kind=pair&chain=dogechain&pair=0x' + 'a'.repeat(40) + '&token=0x' + 'b'.repeat(40) + '&tf=1h']]) {
+      const r = await api('/api/ta?' + bad, { cookie: fan.cookie });
+      check('  ...' + name + ' is a 400', r.status === 400, r.status + ' ' + r.text.slice(0, 80));
+    }
+    const post = await api(q, { cookie: fan.cookie, method: 'POST' });
+    check('it only reads: a POST is not found', post.status === 404, post.status);
+    const heavy = mkUser('__ta_heavy', true); let last = null, okN = 0;
+    for (let i = 0; i < 95; i++) { last = await api(q, { cookie: heavy.cookie }); if (last.status === 200) okN++; }
+    check('one member may ask 90 times a minute, then is told to slow down (429)', okN === 90 && last.status === 429, okN + ' ' + last.status);
+    for (const f of ['/ta.js', '/lib/ta.js', '/../lib/ta.js']) { const r = await api(f); check('the maths is not handed out as a file: ' + f + ' is not served', r.status === 404 || !/function analyse/.test(r.text), r.status); }
+    const client = await api('/chartta.js');
+    check('the drawing code is public and holds no indicator maths', client.status === 200 && !/function rsi|function macd|function ema\b/.test(client.text));
+  }
+
+  /* ═══ 6. the wiring and the words ═══ */
+  {
+    const CT = PUB('chartta.js'), FC = PUB('fastchart.js'), OC = PUB('chart.js'), CSS = PUB('styles.css');
+    const said = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    check('the route sits behind the sign-in check and the verified-member check, before anything is read', /if \(!me\) return bad\(res, 'sign in first', 401\);\s*\n\s*\/\/[^\n]*\n\s*if \(blockReadOnly\(res, me\)\) return;/.test(LIB) && LIB.indexOf('blockReadOnly(res, me)') < LIB.indexOf('await (kind ==='));
+    check('the server hands it the same gate as Paper Trading', /createTA\(\{\s*\n\s*send, bad, rateLimit, blockReadOnly, now,/.test(SRC) && /if \(p === '\/api\/ta'\) return TA\.api\(req, res, p, me, url\);/.test(SRC));
+    check('it reads no new source: the live chart’s candles, the pool chart’s, GeckoTerminal’s through the existing reader', /LIVE\.candles\(venue, sym, tf\)/.test(SRC) && /shape\(await buildCandles\(pair, token, tf, hours\)/.test(SRC) && /shape\(await mc\(\)\.candles\(/.test(SRC) && !/fetch\(|https?:\/\//.test(said(LIB)));
+    check('both switches are off until someone turns them on, and remembered on the device', /patterns: !!\(r && r\.patterns\), signals: !!\(r && r\.signals\)/.test(CT) && /'jsi:chart-ta'/.test(CT) && /return \{ patterns: false, signals: false \}/.test(CT));
+    check('each switch is a button with a tip that says who it is for', /data-ta="' \+ k \+ '" aria-pressed="false" data-tip="/.test(CT) && (CT.match(/Verified members: /g) || []).length === 2);
+    check('the notice is under the chart whenever a layer is on', /else if \(any\(\)\) \{\s*\n\s*h = '<p class="cta-note">⚠️ <b>Not financial advice\.<\/b> ' \+ NOTE_REST/.test(CT) && /best estimate from maths/.test(CT) && /can be wrong and often are/.test(CT));
+    check('a visitor who may not use it is told why, with the way in, and the switches go back off', /for verified Send members\. <a href="\/profile">Sign in<\/a>/.test(CT) && /<a href="\/profile">Verify on your dashboard<\/a>/.test(CT) && /on = \{ patterns: false, signals: false \}; save\(on\); data = null/.test(CT));
+    check('every dot’s card names its rules, what followed it, and that it is not advice', /' rules agree<br>'/.test(CT) && /candles later the close was/.test(CT) && /Too new to count/.test(CT) && (CT.match(/Not advice\./g) || []).length >= 3);
+    check('the words under the chart count the earlier dots beside every candle, and call it a sample', /earlier ones were followed by a/.test(CT) && /any candle: /.test(CT) && /a small sample, not a forecast/.test(CT));
+    const claims = /high[- ]probability|guarantee|sure thing|can.t lose|will (rise|fall|pump|dump|go up|go down)|perfect/i;
+    check('nothing in the code’s own voice promises a result or calls the analysis perfect or high probability', !claims.test(said(CT)) && !claims.test(said(LIB)));
+    check('the live chart draws the layer inside its own picture and asks for its own candles', /ta\.draw\(ctx, \{ x: \(t\) => x\(t \+ m \/ 2\), y,/.test(FC) && /'kind=live&sym=' \+ sym \+ '&venue=' \+ venue \+ '&tf=' \+ tf/.test(FC) && /if \(ta\) ta\.stop\(\);/.test(FC));
+    check('the pool chart does the same, on every chain it draws', /cv\._ta\.draw\(ctx, \{ x: \(t\) => px\(t \/ 1000\), y: py,/.test(OC) && /return 'kind=pair&'/.test(OC) && /'chain=' \+ encodeURIComponent\(host\.dataset\.chain\)/.test(OC) && /host\._ta\.stop\(\); host\._ta = null;/.test(OC));
+    check('  ...its marker switches leave the analysis switches alone', /if \(!mk \|\| mk\.dataset\.ta\) return;/.test(OC));
+    check('both fetch the drawing code themselves, once a page', (FC.match(/sc\.src = '\/chartta\.js'/g) || []).length === 1 && (OC.match(/sc\.src = '\/chartta\.js'/g) || []).length === 1 && /window\.__chartTA = window\.__chartTA \|\|/.test(FC) && /window\.__chartTA = window\.__chartTA \|\|/.test(OC));
+    check('the live chart itself still never says buy or sell', !/\bbuy\b|\bsell\b/i.test(said(FC)));
+    const rule = (CSS.match(/\.cta-box p, \.cta-list \{[^}]*\}/) || [''])[0];
+    check('the words under the chart keep to the text floor and wrap', /font-size: max\(var\(--text-floor\)/.test(rule) && /overflow-wrap: anywhere/.test(rule), rule);
+    const ABOUT = PUB('about.html'), WP = PUB('whitepaper.html'), LLMS = PUB('llms.txt'), SENDY = PUB('sendy.js'), README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+    check('About, the White Paper, the README, llms.txt and Sendy all describe it', [ABOUT, WP, README, LLMS, SENDY].every((d) => /chart patterns/i.test(d) && /verified/i.test(d)));
+    check('  ...each says it is not financial advice and a best estimate', [ABOUT, WP, README, LLMS].every((d) => /Patterns and (signals|dots)[^]{0,900}(not financial advice|Not financial advice)/.test(d) && /best estimate/.test(d)));
+    check('  ...and the White Paper and README give the rules, the four-rule bar and the honest count', [WP, README].every((d) => /RSI/.test(d) && /MACD/.test(d) && /Bollinger/.test(d) && /four or more/.test(d) && /base rate|every candle|any candle/.test(d) && /60 finished candles/.test(d)));
+  }
+} catch (e) {
+  console.error('ERROR', e.message, e.stack && e.stack.split('\n')[1]);
+  check('the suite ran to the end', false, e.message);
+} finally {
+  for (const id of made) {
+    for (const t of ['sessions', 'notifications', 'identities', 'points_events']) { try { db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(id); } catch {} }
+    try { db.prepare('DELETE FROM users WHERE id = ?').run(id); } catch {}
+  }
+  const left = db.prepare("SELECT COUNT(*) n FROM users WHERE username LIKE '\\_\\_ta\\_%' ESCAPE '\\'").get().n;
+  check('cleanup: no test member left', left === 0, left);
+  db.close();
+}
+let pass = 0;
+for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (extra ? '  [' + extra + ']' : '')); if (ok) pass++; }
+console.log(`\n${pass}/${results.length} passed`);
+process.exitCode = pass === results.length ? 0 : 1;

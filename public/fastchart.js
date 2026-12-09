@@ -23,6 +23,13 @@
   const clock = (t, secs) => new Date(t).toLocaleTimeString([], secs ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
   const dayOf = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
+  // the analysis layer's code (public/chartta.js): fetched once for every chart on the page, so no page needs a tag for it
+  function withTA(cb) {
+    if (window.ChartTA) return cb(window.ChartTA);
+    window.__chartTA = window.__chartTA || new Promise((res) => { const sc = document.createElement('script'); sc.src = '/chartta.js'; sc.onload = () => res(window.ChartTA || null); sc.onerror = () => { window.__chartTA = null; res(null); }; document.head.appendChild(sc); });
+    window.__chartTA.then((TA) => { if (TA) cb(TA); });
+  }
+
   function mount(box, opt) {
     opt = opt || {};
     let sym = opt.sym || 'ETH', venue = opt.venue || 'coinbase', tf = opt.tf || '1m', style = 'candles';
@@ -46,7 +53,10 @@
           '<button type="button" class="lm-range" data-style="candles" aria-pressed="true" data-tip="Draws each stretch of time as a candle">Candles</button>' +
           '<button type="button" class="lm-range" data-style="line" aria-pressed="false" data-tip="Draws the closing prices as one line">Line</button>' +
           '<button type="button" class="lm-range" data-act="reset" data-tip="Back to the newest trades, fitted to the screen">Reset</button>' +
-        '</div></div>' +
+        '</div>' +
+        // chart patterns and signal dots, for verified members: two switches, off until pressed (public/chartta.js fills these)
+        '<div class="lm-ranges fc-ta" role="group" aria-label="Analysis, for verified members"></div></div>' +
+      '<div class="cta-box" hidden></div>' +
       '<p class="sr-only fc-sr"></p>' +
       '<p class="lm-note fc-note"></p>';
     const $ = (q) => box.querySelector(q);
@@ -105,6 +115,7 @@
           ctx.fillRect(xx - bw / 2, Math.min(yo, yc), bw, Math.max(1, Math.abs(yc - yo)));
         }
       }
+      if (ta) ta.draw(ctx, { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4 });
       ctx.restore();
       // the last trade: a line across and its price on the scale
       const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
@@ -145,6 +156,10 @@
       const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, L = layout;
       if (mx < 0 || mx > L.plotW || my < 0 || my > L.plotH) { hover = null; tip.hidden = true; drawSoon(); return; }
       hover = { x: mx, y: my };
+      // a pattern's name, a candle mark or a dot under the pointer answers first
+      const th = ta && ta.tipAt(mx, my);
+      tip.classList.toggle('cta-tip', !!th);
+      if (th) { tip.innerHTML = th.html; tip.hidden = false; tip.style.left = '0px'; tip.style.top = '0px'; /* measured at the left edge: its width follows the room to its right */ tip.style.left = Math.max(4, Math.min(L.plotW + AXIS - tip.offsetWidth - 4, mx + 14)) + 'px'; tip.style.top = Math.max(4, Math.min(L.plotH - tip.offsetHeight - 4, my - 60)) + 'px'; drawSoon(); return; }
       const t = L.W.t0 + (mx / L.plotW) * (L.W.t1 - L.W.t0), m = ms(), c = L.seen.find((k) => t >= k[0] && t < k[0] + m);
       const price = my <= L.priceH ? L.lo + (1 - my / L.priceH) * (L.hi - L.lo) : null;
       tip.innerHTML = '<b>' + esc(m >= 1440 * MIN ? dayOf(t) : clock(c ? c[0] : t, m < MIN)) + '</b>' + (price == null ? '' : ' · ' + px(price)) + '<br>' +
@@ -220,6 +235,12 @@
       else if (b.dataset.act === 'reset') { span = SHOWN * ms(); tEnd = null; yMode = 'fit'; moved(); }
     };
     for (const bar of box.querySelectorAll('.lm-bar')) bar.addEventListener('click', onBar);
+    let ta = null;
+    withTA((TA) => {
+      if (dead) return;
+      ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), redraw: () => drawSoon(),
+        query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) });
+    });
 
     /* ----- a trade heard: into the candle being made, or a new one ----- */
     function fold(at, price, size) {
@@ -261,6 +282,7 @@
         $('.fc-note').textContent = (j.own ? 'Candles made from the trades this server has heard on ' + j.venueName + (j.since ? ' since ' + clock(j.since) : '') + '. ' : 'History: ' + j.venueName + '’s own public candles. ') + 'Live: each ' + j.venueName + ' trade as it prints. A feed can lag or drop. Not advice.';
       } else { state = 'down'; why = 'The chart could not be read. Trying again.'; setTimeout(() => { if (mine === gen && !dead) load(false); }, 8000); }
       draw(); facts();
+      if (ta && !quiet) ta.refresh();
       if (!quiet && state !== 'down') listen(mine);
     }
     const api = {
@@ -270,7 +292,7 @@
         if (sym + venue + tf !== was) load(false);
       },
       get: () => ({ sym, venue, tf }),
-      stop() { dead = true; gen++; if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
+      stop() { dead = true; gen++; if (ta) ta.stop(); if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     };
     const ro = 'ResizeObserver' in window ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(stage);
     // a hidden tab lets its stream go and reads the chart again when it is looked at

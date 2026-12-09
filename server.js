@@ -17778,6 +17778,37 @@ const FG = require('./lib/feargreed.js').createFearGreed({
   liquidity: (sym) => { const v = LIQ.view(sym, now(), 1), fresh = v.depth && now() - v.depth.at < 30 * 60e3; return { fundingPct8h: v.perps ? v.perps.fundingMedianPct8h : null, longShort: v.perps && v.perps.longShort ? v.perps.longShort.ratio : null, depth2: fresh ? v.depth['2'] : null }; },
 });
 FG.start();
+/* ----- Chart patterns and signal dots (owner, 2026-12-09; lib/ta.js): textbook technical analysis worked out from the candles a
+   chart already shows, for verified members only (the same gate as Paper Trading). It reads nothing new: the live chart's
+   candles (LIVE.candles) or the pool chart's (buildCandles at home, GeckoTerminal's through mc() elsewhere). ----- */
+const TA_TF_MS = { '1s': 1e3, '5s': 5e3, '1m': 60e3, '5m': 300e3, '15m': 900e3, '1h': 3600e3, '1d': 86400e3 };
+const TA = require('./lib/ta.js').createTA({
+  send, bad, rateLimit, blockReadOnly, now,
+  live: async (q) => {
+    const m = LIVE.markets(), sym = String(q.get('sym') || 'ETH').toUpperCase(), venue = String(q.get('venue') || 'coinbase').toLowerCase(), tf = String(q.get('tf') || '1m');
+    if (!m.markets.some((x) => x.sym === sym)) return { bad: 'unknown market' };
+    if (!m.venues.some((x) => x.id === venue)) return { bad: 'unknown venue' };
+    if (!Object.prototype.hasOwnProperty.call(TA_TF_MS, tf)) return { bad: 'unknown candle width' };
+    const j = await LIVE.candles(venue, sym, tf);
+    return { candles: j.candles, tfMs: TA_TF_MS[tf], tf, source: j.venueName + (j.own ? '’s trades, as this site heard them' : '’s own candles'), why: j.why || null };
+  },
+  pair: async (q) => {
+    const chain = String(q.get('chain') || 'robinhood').toLowerCase().trim(), tf = Object.prototype.hasOwnProperty.call(CHART_TF, q.get('tf')) ? q.get('tf') : '1h';
+    const hours = Math.min(720, Math.max(0.02, Number(q.get('hours')) || 168)), rawPair = String(q.get('pair') || '').trim();
+    const shape = (d, source) => (!d || d.error ? { why: (d && d.error) || 'the chart’s candles could not be read just now', tf } : { tf, tfMs: CHART_TF[tf] * 1000, source,
+      candles: (d.candles || []).map((c) => [c.t * 1000, c.o, c.h, c.l, c.c, Number.isFinite(c.v) ? c.v : null]) });
+    if (chain !== 'robinhood') {
+      if (!MC.SCAN_CHAINS.includes(chain)) return { bad: 'unknown chain' };
+      const pp = chain === 'ethereum' && /^0x[0-9a-f]{64}$/i.test(rawPair) ? { addr: rawPair.toLowerCase() } : MC.parseAddress(rawPair, chain);
+      if (!pp) return { bad: 'bad pool address' };
+      const tq = MC.parseAddress(q.get('token'), chain);
+      return shape(await mc().candles(chain, pp.addr, tf, hours, tq ? tq.addr : undefined), 'GeckoTerminal’s candles for this pool');
+    }
+    const pair = rawPair.toLowerCase(), token = String(q.get('token') || '').toLowerCase().trim();
+    if (!/^0x[0-9a-f]{40}$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return { bad: 'bad pair or token address' };
+    return shape(await buildCandles(pair, token, tf, hours), 'this pool’s own swaps, read from the chain');
+  },
+});
 setInterval(() => { try { PERPS.tick(); } catch (e) { console.error('paper perps', e && e.message); } }, 2000).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
 function oidcRevokeUser(userId) { try { OIDC.revokeUser(userId); } catch {} }
@@ -17881,6 +17912,8 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/msg/') || p.startsWith('/api/rockets/')) { if (await MSG.api(req, res, p, me)) return; }
       /* ---- Paper Bots (lib/paperbots.js) ---- */
       if (p === '/api/bots' || p.startsWith('/api/bots/')) return BOTS.api(req, res, p, me, url);
+      /* ---- Chart patterns and signal dots, verified members only (lib/ta.js) ---- */
+      if (p === '/api/ta') return TA.api(req, res, p, me, url);
       /* ---- the Liquidity Map (public) and Paper Perps (lib/liquidity.js, lib/perps.js) ---- */
       if (p.startsWith('/api/liquidity/')) return LIQ.api(req, res, p, url, send, bad);
       /* ---- Market Data's live chart and the Send Fear & Greed Index (public; lib/livechart.js, lib/feargreed.js) ---- */

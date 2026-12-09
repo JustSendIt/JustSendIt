@@ -103,6 +103,10 @@
       keywords: ['fear and greed', 'fear & greed', 'fear greed', 'greed index', 'fear index', 'market mood', 'sentiment'],
       answer: 'The Send Fear & Greed Index (the 🌡️ tab on /market) is one number from 0 (extreme fear) to 100 (extreme greed), worked out from six things this site already reads: momentum, volatility, how many of the 100 largest coins are up, funding, OKX\'s long/short ratio and the order books. It is this site\'s own index, not Alternative.me\'s or CNN\'s. A part that cannot be read is left out, and with too few parts there is no number. It forecasts nothing and is never a reason to buy or sell.'
     },
+    'chart patterns': {
+      keywords: ['chart pattern', 'chart patterns', 'patterns', 'signals', 'buy signal', 'sell signal', 'green dot', 'red dot', 'technical analysis', 'head and shoulders', 'double top', 'double bottom', 'triangle', 'wedge', 'support and resistance', 'rsi', 'macd', 'bollinger'],
+      answer: 'Patterns and Signals are two switches under every price chart, for verified Send members, off until you switch them on. Patterns draws the classic chart patterns, support and resistance, and candlestick marks. Signals puts a green dot (a buy signal) or a red dot (a sell signal) on a finished candle where four or more standard rules agree, and each dot lists its rules. It is not financial advice: a best estimate from maths on the chart\'s own candles, and it can be wrong and often is. Nothing says how likely a dot is to work. Under the chart you can see what followed the earlier dots.'
+    },
     'live chart': {
       keywords: ['live chart', 'eth chart', 'btc chart', 'sol chart', 'candles', 'candlestick', 'trading dashboard', 'trade desk', 'real time chart', 'realtime chart'],
       answer: 'Market Data (/market) opens on a live chart of ETH, with BTC and SOL beside it and everything else one side tab away. It draws one venue\'s own public trades as they print (Coinbase, Kraken or Hyperliquid perps), with candles from one second to one day. Nothing is blended, a feed that lags or drops says so, and it is never advice.'

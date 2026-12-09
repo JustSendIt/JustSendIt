@@ -132,6 +132,19 @@
   /* Which layers are on, remembered per browser. Defaults to everything on: the markers are the reason
      this chart exists rather than an embedded one, so hiding them by default would be hiding the point.
      "Clean chart" turns every layer off in one press for anyone who just wants the price. */
+  // the analysis layer's code (public/chartta.js): fetched once for every chart on the page, so no page needs a tag for it
+  function withTA(cb) {
+    if (window.ChartTA) return cb(window.ChartTA);
+    window.__chartTA = window.__chartTA || new Promise((res) => { const sc = document.createElement('script'); sc.src = '/chartta.js'; sc.onload = () => res(window.ChartTA || null); sc.onerror = () => { window.__chartTA = null; res(null); }; document.head.appendChild(sc); });
+    window.__chartTA.then((TA) => { if (TA) cb(TA); });
+  }
+  // the pool chart's question for the analysis: the same candles this chart has on screen (null while they are being read)
+  function taQuery(host) {
+    const d = host._data, tf = host.dataset.tf || '1h';
+    if (!d || (d.points || []).length < 2 || d.tf !== tf || !host.dataset.pair || !host.dataset.token) return null;
+    return 'kind=pair&' + (host.dataset.chain && host.dataset.chain !== 'robinhood' ? 'chain=' + encodeURIComponent(host.dataset.chain) + '&' : '') + 'pair=' + encodeURIComponent(host.dataset.pair) + '&token=' + encodeURIComponent(host.dataset.token) + '&tf=' + encodeURIComponent(tf) + '&hours=' + (HOURS[tf] || 168);
+  }
+  const TA_EVERY = { '1s': 15e3, '1m': 60e3 };
   function loadToggles() {
     try {
       const raw = JSON.parse(localStorage.getItem('jsi:chart-markers') || 'null');
@@ -302,6 +315,8 @@
     cv._geo = { W, H, PAD, RAIL, t0, t1, yMin, yMax, px, py, col, fullT0, fullT1, fullSpan, span };
 
     drawMarkers(ctx, cv, data);
+    // chart patterns and signal dots, when a verified member has switched them on (public/chartta.js). A line chart: dots sit by the close
+    if (cv._ta) cv._ta.draw(ctx, { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true });
     drawCrosshair(ctx, cv, data);
   }
 
@@ -535,6 +550,8 @@
       const d = host._data; if (!d || !cv._geo) return;
       if (cv._panning) return;              // a pan is a different gesture; it owns the pointer while it lasts
       const { x, y } = at(e);
+      const th = cv._ta && cv._ta.tipAt(x, y);
+      if (th) { cv._hover = null; paint(host, true); showTip(host, th.html, th.x, th.y, true); cv.style.cursor = 'help'; return; }
       const hit = (cv._hits || []).find(h => Math.hypot(h.x - x, h.y - y) <= h.r);
       if (hit) {
         cv._hover = null; paint(host, true);
@@ -1014,6 +1031,7 @@
     wireScales(host);
     renderLegend(host);
     if (!(again && d.markers)) loadMarkers(host);
+    if (host._ta) host._ta.refresh();
     /* No live tick on a stale chart: it would join today's price to a chart from minutes ago with a
        straight line across a stretch nobody read. The tick starts again with the next fresh chart. */
     if (d.stale) stopTicking(host); else startTicking(host);
@@ -1158,10 +1176,18 @@
       '</div>' +
       // the marker legend is the home chain's: no layer is read for a pool elsewhere, so no row of toggles is built for one (renderLegend guards the same)
       (farChain(host) ? '' : '<div class="oc-legend" role="group" aria-label="Which markers to show"></div>') +
+      // chart patterns and signal dots, for verified members: two switches, off until pressed (public/chartta.js fills these)
+      '<div class="oc-ta" role="group" aria-label="Analysis, for verified members"></div><div class="cta-box" hidden></div>' +
       '<p class="oc-status" role="status" aria-live="polite"></p>' +
       '<details class="oc-data"><summary>View the numbers</summary><div class="oc-table-wrap"></div></details>' +
       '<details class="oc-data oc-trades" hidden><summary>Recent transactions ⛓️</summary><div class="oc-tape-wrap"></div></details>';
     host._toggles = loadToggles();
+    withTA((TA) => {
+      if (host._dead || !host._wired || host._ta) return;
+      host._ta = TA.attach({ bar: host.querySelector('.oc-ta'), box: host.querySelector('.cta-box'), btnClass: 'oc-mk', query: () => taQuery(host), every: () => TA_EVERY[host.dataset.tf || '1h'] || 300e3,
+        fmt: (v) => fmtPrice(v, quoteUsd(host._data || {}), (host._data || {}).quote), redraw: () => { if (!host._dead && host._data) paint(host, true); } });
+      host.querySelector('canvas')._ta = host._ta;
+    });
     // kept on the host so destroy() can take it off again: a host wired twice must not answer every click twice
     host._onClick = (e) => {
       const b = e.target.closest('.oc-tf');
@@ -1172,7 +1198,7 @@
         return;
       }
       const mk = e.target.closest('.oc-mk');
-      if (!mk) return;
+      if (!mk || mk.dataset.ta) return;   // the analysis switches are ChartTA's own
       const k = mk.dataset.mk;
       if (k === '__clean') {
         // one press for "just the price", and the same press to bring it all back
@@ -1235,6 +1261,7 @@
     host._dead = true;
     host._seq = (host._seq || 0) + 1;
     stopTicking(host);
+    if (host._ta) { host._ta.stop(); host._ta = null; const c = host.querySelector('canvas'); if (c) c._ta = null; }
     clearTimeout(host._againTimer); host._againTimer = null;
     if (host._onResize) { window.removeEventListener('resize', host._onResize); host._onResize = null; }
     if (host._onVis) { document.removeEventListener('visibilitychange', host._onVis); host._onVis = null; }
