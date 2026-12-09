@@ -21,7 +21,12 @@
   const SPAN_LO = 10 * MIN, SPAN_HI = 48 * HOUR, SPAN_0 = 4 * HOUR;   // 48 hours is all the server keeps
   const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440];   // minutes between two time labels
   const INK = [12, 14, 9], BID = [198, 240, 0], ASK = [255, 93, 93];
-  const AXIS = 74, BARS = 54, FOOT = 26;   // the price labels, the "resting now" bars beside them, the time labels
+  const BARS = 54;   // the "resting now" bars beside the price labels
+  /* The numbers on the chart follow the page's text (owner, 2026-12-09: "make sure the numbers on a chart are readable at
+     all responsive sizes"): 12px on a phone, growing with the screen to 18px on a wide one. The price scale is as wide as
+     its widest label and the time scale as tall as its text, so a number is never cut. */
+  const textPx = (el) => clamp(Math.round((parseFloat(getComputedStyle(el).fontSize) || 16) * 0.72), 12, 20);
+  const FONT = (wt, n) => wt + ' ' + n + 'px Rubik, system-ui, sans-serif';
 
   function mount(box, opt) {
     let sym = (opt && opt.sym) || 'BTC', lines = (opt && opt.lines) || [], cols = [], view = null, last = null, timer = null, dead = false, hover = null, layout = null;
@@ -74,8 +79,12 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       layout = null; buttons();
       const PROFILE = w < 420 ? 26 : BARS;   // a phone keeps its width for the map
+      const fs = textPx(stage), FOOT = fs + 14, near = view && view.mark ? view.mark : cols.length ? cols[cols.length - 1].mid : 0;
+      // the price scale is as wide as the widest price it can show: the wide band reaches a third above the price (each digit measured as a 0)
+      ctx.font = FONT(800, fs);
+      const AXIS = Math.max(56, Math.ceil((ctx.measureText(px(Math.max(near * 1.35, yMode === 'own' ? yHi : 0)).replace(/\d/g, '0')).width + 12) / 6) * 6);
       const W = win(), plotW = w - AXIS - PROFILE, plotH = h - FOOT, cs = [];
-      axX.style.right = AXIS + PROFILE + 'px';
+      axX.style.right = AXIS + PROFILE + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
       // the columns on screen, each with the stretch of time it stands for (a gap in the collecting stays a gap)
       if (W) {
         const gapMax = Math.max(6.5 * MIN, loaded.every * 2.5 * MIN);
@@ -151,8 +160,8 @@
       ctx.lineWidth = 2; ctx.strokeStyle = '#f2f6ec'; ctx.lineJoin = 'round'; ctx.beginPath();
       cs.forEach(({ c, from }, i) => { if (i && from === cs[i - 1].c.at) ctx.lineTo(x(c.at), y(c.mid)); else { ctx.moveTo(x(from), y(c.mid)); ctx.lineTo(x(c.at), y(c.mid)); } }); ctx.stroke();
       // lines a caller asks for (a position's entry, its liquidation price, its triggers)
-      ctx.font = '600 12px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle';
-      for (const l of lines) { if (!(l.price > lo && l.price < hi)) continue; const yy = y(l.price); ctx.setLineDash([6, 5]); ctx.strokeStyle = l.color || '#ffb340'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]); ctx.textAlign = 'left'; ctx.fillStyle = l.color || '#ffb340'; ctx.fillText(l.label || '', 6, yy - 9); }
+      ctx.font = FONT(600, fs); ctx.textBaseline = 'middle';
+      for (const l of lines) { if (!(l.price > lo && l.price < hi)) continue; const yy = y(l.price); ctx.setLineDash([6, 5]); ctx.strokeStyle = l.color || '#ffb340'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]); ctx.textAlign = 'left'; ctx.fillStyle = l.color || '#ffb340'; ctx.fillText(l.label || '', 6, yy - Math.round(fs * 0.75)); }
       ctx.restore();
       // resting now: the newest column as bars, fine levels and wide rows on the one scale (dollars a fine level)
       ctx.fillStyle = 'rgba(2,3,1,0.72)'; ctx.fillRect(plotW, 0, PROFILE + AXIS, h); ctx.fillRect(0, plotH, plotW, FOOT);
@@ -169,17 +178,17 @@
       }
       ctx.restore();
       // the price scale
-      ctx.font = '600 12px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-      const want = (hi - lo) / 6, mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((t) => t >= want) || want;
-      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < 10 || yy > plotH - 10) continue; ctx.fillStyle = 'rgba(242,246,236,0.10)'; ctx.fillRect(0, yy, plotW, 1); ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
+      ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+      const want = (hi - lo) / clamp(Math.floor(plotH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((t) => t >= want) || want;
+      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > plotH - fs * 0.8) continue; ctx.fillStyle = 'rgba(242,246,236,0.10)'; ctx.fillRect(0, yy, plotW, 1); ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
       // the price now
       const mark = view && view.mark ? view.mark : cur.mid;
-      if (mark > lo && mark < hi) { const ym = clamp(y(mark), 9, plotH - 9); ctx.fillStyle = '#c6f000'; ctx.fillRect(plotW + PROFILE, ym - 10, AXIS, 20); ctx.fillStyle = '#020301'; ctx.font = '800 12px Rubik, system-ui, sans-serif'; ctx.fillText(px(mark), w - 6, ym); }
+      if (mark > lo && mark < hi) { const half = Math.round(fs * 0.85), ym = clamp(y(mark), half - 1, plotH - half + 1); ctx.fillStyle = '#c6f000'; ctx.fillRect(plotW + PROFILE, ym - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.fillText(px(mark), w - 6, ym); }
       // the time scale: labels on round local times, the date where a day begins
-      const spanMs = W.t1 - W.t0, tk = (TICKS.find((m) => (spanMs / (m * MIN)) * 84 <= plotW) || 1440) * MIN, tz = new Date(W.t1).getTimezoneOffset() * MIN;
-      ctx.font = '600 11px Rubik, system-ui, sans-serif'; ctx.textAlign = 'center';
-      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < 30 || xx > plotW - 30) continue; const dt = new Date(t), mid0 = dt.getHours() === 0 && dt.getMinutes() === 0; ctx.fillStyle = 'rgba(242,246,236,0.07)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 ? dayOf(t) : clock(t), xx, plotH + FOOT / 2); }
-      if (tEnd != null) { ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText('earlier · Reset for now', plotW - 6, 12); }
+      const spanMs = W.t1 - W.t0, tk = (TICKS.find((m) => (spanMs / (m * MIN)) * 7 * fs <= plotW) || 1440) * MIN, tz = new Date(W.t1).getTimezoneOffset() * MIN;
+      ctx.font = FONT(600, fs); ctx.textAlign = 'center';
+      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.5 || xx > plotW - fs * 2.5) continue; const dt = new Date(t), mid0 = dt.getHours() === 0 && dt.getMinutes() === 0; ctx.fillStyle = 'rgba(242,246,236,0.07)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 ? dayOf(t) : clock(t), xx, plotH + FOOT / 2); }
+      if (tEnd != null) { ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText('earlier · Reset for now', plotW - 6, fs); }
       if (hover && hover.x < plotW && hover.y < plotH) { ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1); }
       layout = { cs, lo, hi, plotW, plotH, W, cur };
     }

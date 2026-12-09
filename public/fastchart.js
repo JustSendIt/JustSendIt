@@ -15,7 +15,12 @@
   const VENUES = [['coinbase', 'Coinbase', 'spot'], ['kraken', 'Kraken', 'spot'], ['hyperliquid', 'Hyperliquid', 'perps']];
   const SHOWN = 120;                   // candles on screen at first
   const UP = '#c6f000', DOWN = '#ff5d5d', INK = '#f2f6ec';
-  const AXIS = 74, FOOT = 26, VOL = 0.16;   // the price labels, the time labels, the share of the height the volume bars take
+  const VOL = 0.16;   // the share of the height the volume bars take
+  /* The numbers on the chart follow the page's text (owner, 2026-12-09: "make sure the numbers on a chart are readable at
+     all responsive sizes"): 12px on a phone, growing with the screen to 18px on a wide one. The price scale is as wide as
+     its widest label and the time scale as tall as its text, so a number is never cut. */
+  const textPx = (el) => clamp(Math.round((parseFloat(getComputedStyle(el).fontSize) || 16) * 0.72), 12, 20);
+  const FONT = (wt, n) => wt + ' ' + n + 'px Rubik, system-ui, sans-serif';
   const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 604800, 2592000];   // seconds between two time labels
   const dp = (p) => (p >= 1000 ? 2 : p >= 1 ? 2 : 4);
   const px = (n) => (n == null || !Number.isFinite(n) ? '—' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: dp(n), maximumFractionDigits: dp(n) }));
@@ -79,9 +84,13 @@
       if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       layout = null;
-      const plotW = w - AXIS, plotH = h - FOOT, W = win(), m = ms();
-      axX.style.right = AXIS + 'px';
+      const fs = textPx(stage), FOOT = fs + 14, W = win(), m = ms();
       const seen = []; for (const c of cs) if (c[0] + m > W.t0 && c[0] < W.t1) seen.push(c);
+      // the price scale is as wide as the widest price on it (each digit measured as a 0, so the scale holds still as prices tick)
+      let top = yMode === 'own' ? yHi : 0; for (const c of seen) if (c[2] > top) top = c[2];
+      ctx.font = FONT(800, fs);
+      const AXIS = Math.max(56, Math.ceil((ctx.measureText(px(top * 1.01).replace(/\d/g, '0')).width + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
+      axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
       empty.hidden = seen.length > 0;
       if (!seen.length) { empty.textContent = state === 'loading' ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); return; }
       let lo = Infinity, hi = -Infinity, vmax = 0;
@@ -90,14 +99,14 @@
       const priceH = plotH * (1 - VOL), y = (p) => priceH - ((p - lo) / (hi - lo)) * priceH, x = (t) => ((t - W.t0) / (W.t1 - W.t0)) * plotW;
       const cw = (m / (W.t1 - W.t0)) * plotW;
       // the grid and the price scale
-      ctx.font = '600 12px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-      const want = (hi - lo) / 6, mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
+      ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+      const want = (hi - lo) / clamp(Math.floor(priceH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
       ctx.fillStyle = 'rgba(2,3,1,0.72)'; ctx.fillRect(plotW, 0, AXIS, h); ctx.fillRect(0, plotH, plotW, FOOT);
-      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < 10 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
+      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
       // the time scale: labels on round local times
-      const spanMs = W.t1 - W.t0, tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 92 <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
-      ctx.font = '600 11px Rubik, system-ui, sans-serif'; ctx.textAlign = 'center';
-      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < 34 || xx > plotW - 34) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
+      const spanMs = W.t1 - W.t0, tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 7.7 * fs <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
+      ctx.font = FONT(600, fs); ctx.textAlign = 'center';
+      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.9 || xx > plotW - fs * 2.9) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
       // volume, under the prices
       if (vmax > 0) for (const c of seen) { const bh = (c[5] / vmax) * (plotH * VOL - 4); if (bh <= 0) continue; ctx.fillStyle = c[4] >= c[1] ? 'rgba(198,240,0,0.38)' : 'rgba(255,93,93,0.38)'; ctx.fillRect(x(c[0]) + Math.max(0, cw * 0.15), plotH - bh, Math.max(1, cw * 0.7), bh); }
@@ -115,19 +124,21 @@
           ctx.fillRect(xx - bw / 2, Math.min(yo, yc), bw, Math.max(1, Math.abs(yc - yo)));
         }
       }
-      if (ta) ta.draw(ctx, { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4,
+      if (ta) ta.draw(ctx, { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4, fs,
+        // where the price runs between two pixels (highs to lows, or the closes on a line chart): a label keeps off it
+        span: (x0, x1) => { const ln = style === 'line' || cw < 2.4; let a = Infinity, b = -Infinity; for (const c of seen) { const xa = x(c[0]); if (xa + cw < x0 || xa > x1) continue; const t = y(ln ? c[4] : c[2]), u = y(ln ? c[4] : c[3]); if (t < a) a = t; if (u > b) b = u; } return b >= a ? [a, b] : null; },
         lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) });
       ctx.restore();
       // the last trade: a line across and its price on the scale
       const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
       if (lp > lo && lp < hi) {
-        const yl = clamp(y(lp), 9, priceH - 2), up = prevPrice == null || lp >= prevPrice;
+        const half = Math.round(fs * 0.85), yl = clamp(y(lp), half - 1, priceH - 2), up = prevPrice == null || lp >= prevPrice;
         ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(242,246,236,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(plotW, yl); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - 10, AXIS, 20); ctx.fillStyle = '#020301'; ctx.font = '800 12px Rubik, system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.fillText(px(lp), w - 6, yl);
+        ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.textAlign = 'right'; ctx.fillText(px(lp), w - 6, yl);
       }
-      if (tEnd != null) { ctx.font = '600 11px Rubik, system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText('earlier · Reset for now', plotW - 6, 12); }
+      if (tEnd != null) { ctx.font = FONT(600, fs); ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText('earlier · Reset for now', plotW - 6, fs); }
       if (hover && hover.x < plotW && hover.y < plotH) { ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1); }
-      layout = { lo, hi, plotW, plotH, priceH, W, seen };
+      layout = { lo, hi, plotW, plotH, priceH, W, seen, axis: AXIS };
     }
     // a draw now, or soon if one has just happened. A timer, not an animation frame: a page in a hidden pane gets no frames
     function drawSoon() { if (drawT) return; const wait = 16 - (Date.now() - drawnAt); if (wait <= 0) draw(); else drawT = setTimeout(draw, wait); }
@@ -160,7 +171,7 @@
       // a pattern's name, a candle mark or a dot under the pointer answers first
       const th = ta && ta.tipAt(mx, my);
       tip.classList.toggle('cta-tip', !!th);
-      if (th) { tip.innerHTML = th.html; tip.hidden = false; tip.style.left = '0px'; tip.style.top = '0px'; /* measured at the left edge: its width follows the room to its right */ tip.style.left = Math.max(4, Math.min(L.plotW + AXIS - tip.offsetWidth - 4, mx + 14)) + 'px'; tip.style.top = Math.max(4, Math.min(L.plotH - tip.offsetHeight - 4, my - 60)) + 'px'; drawSoon(); return; }
+      if (th) { tip.innerHTML = th.html; tip.hidden = false; tip.style.left = '0px'; tip.style.top = '0px'; /* measured at the left edge: its width follows the room to its right */ tip.style.left = Math.max(4, Math.min(L.plotW + L.axis - tip.offsetWidth - 4, mx + 14)) + 'px'; tip.style.top = Math.max(4, Math.min(L.plotH - tip.offsetHeight - 4, my - 60)) + 'px'; drawSoon(); return; }
       const t = L.W.t0 + (mx / L.plotW) * (L.W.t1 - L.W.t0), m = ms(), c = L.seen.find((k) => t >= k[0] && t < k[0] + m);
       const price = my <= L.priceH ? L.lo + (1 - my / L.priceH) * (L.hi - L.lo) : null;
       tip.innerHTML = '<b>' + esc(m >= 1440 * MIN ? dayOf(t) : clock(c ? c[0] : t, m < MIN)) + '</b>' + (price == null ? '' : ' · ' + px(price)) + '<br>' +

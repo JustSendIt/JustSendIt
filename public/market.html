@@ -140,6 +140,10 @@
           </div>
         </div>
         <p class="mkt-note">Buy and sell orders resting on public order books, spot and perps, added up by price. Brighter means more is waiting. Drag to move, drag a scale to stretch. Orders can be pulled at any moment. Not advice. Members can trade it on paper in <a href="/paper#perps">⚡ Paper Perps</a>.</p>
+        <!-- long or short, by coin (owner, 2026-12-09): one ball a coin, green when more OKX accounts are long than short and red when
+             more are short, its area following open interest. liqpage.js fills it from /api/liquidity/markets -->
+        <div class="lb" id="mkt-liq-balls" role="group" aria-label="Long or short, by coin"><p class="lb-wait">Reading who is long and who is short…</p></div>
+        <p class="mkt-note lb-note">🟢 More accounts long than short. 🔴 More short. Bigger ball: more dollars in leverage. Long/short is OKX accounts only. Not advice.</p>
         <div id="mkt-liq-map"></div>
       </section>
       </div>

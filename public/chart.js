@@ -22,6 +22,17 @@
   const PAD = { l: 8, r: 70, t: 12, b: 46 };
   const ZOOM_MIN = 1, ZOOM_MAX = 60;   // 1 = the whole loaded window; 60 = about a hundredth of it
   const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+  /* The numbers on the chart follow the page's text (owner, 2026-12-09: "make sure the numbers on a chart are readable at
+     all responsive sizes"): 12px on a phone, growing with the screen to 18px on a wide one. PAD above is the least each
+     margin can be: a draw widens the price gutter to its widest label and deepens the foot to two lines of that text. */
+  const textPx = (el) => clamp(Math.round((parseFloat(getComputedStyle(el).fontSize) || 16) * 0.72), 12, 20);
+  const MONO = (n) => n + 'px ui-monospace, Menlo, monospace';
+  const PAD0 = PAD;
+  // the two drag strips sit over the margins a draw reserved (styles.css reads the two lengths from the chart's box)
+  function setPad(cv, P) {
+    const box = cv.parentNode; if (!box || !box.style || (cv._padR === P.r && cv._padB === P.b)) return;
+    cv._padR = P.r; cv._padB = P.b; box.style.setProperty('--oc-pad-r', P.r + 'px'); box.style.setProperty('--oc-pad-b', P.b + 'px');
+  }
   const defaultView = () => ({ x: 1, y: 1, tEnd: null });   // tEnd null = pinned to the live edge
   const isZoomed = (v) => !!v && (v.x !== 1 || v.y !== 1 || v.tEnd != null);
   /* How much history each width loads. The short widths are deliberately SHORT windows: a second a
@@ -76,6 +87,16 @@
     // small numbers: show enough significant figures to be meaningful rather than $0.00
     const d = Math.max(2, Math.min(12, Math.ceil(-Math.log10(p)) + 3));
     return '$' + p.toFixed(d);
+  }
+  /* A label on the price scale. Where the scale allows it is shorter than fmtPrice: at a dollar or more, with gridlines
+     `step` apart, it shows only the decimals that tell two gridlines apart (none when they are ten dollars or more apart),
+     so the gutter stays narrow and the numbers in it can be large enough to read. Under a dollar, and in a pool's own
+     units, it is fmtPrice unchanged. The hover card still gives the full price. */
+  function fmtAxis(v, usd, sym, step) {
+    const p = usd ? v * usd : v, s = usd ? step * usd : step;
+    if (!usd || !(p >= 1) || !(s > 0)) return fmtPrice(v, usd, sym);
+    const d = Math.max(0, Math.min(4, Math.ceil(-Math.log10(s)) + 1));
+    return '$' + p.toLocaleString('en-US', { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
   }
 
   /* MARKET CAP = price x supply, and the supply is TODAY'S. This chain's RPC keeps no archival state
@@ -172,7 +193,8 @@
       const y = PAD.t + (i / 4) * (H - PAD.t - PAD.b);
       ctx.beginPath(); ctx.moveTo(PAD.l, y + 0.5); ctx.lineTo(W - PAD.r, y + 0.5); ctx.stroke();
     }
-    ctx.fillStyle = axis; ctx.font = '11px Rubik, system-ui, sans-serif';
+    const efs = textPx(cv), lh = Math.round(efs * 1.4);
+    ctx.fillStyle = axis; ctx.font = efs + 'px Rubik, system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     // _reading is the host's own first-load sentence (paint() writes it): GeckoTerminal's on another chain, the chain's at home
     const msg = (data && (data._msg || data.note)) || (data && data._reading) || 'Reading the chain…';
@@ -183,8 +205,8 @@
       if (ctx.measureText(t).width > max && cur) { lines.push(cur); cur = w; } else cur = t;
     }
     if (cur) lines.push(cur);
-    const cy = PAD.t + (H - PAD.t - PAD.b) / 2 - (lines.length - 1) * 8;
-    lines.slice(0, 4).forEach((ln, i) => ctx.fillText(ln, (PAD.l + W - PAD.r) / 2, cy + i * 16));
+    const cy = PAD.t + (H - PAD.t - PAD.b) / 2 - (lines.length - 1) * lh / 2;
+    lines.slice(0, 4).forEach((ln, i) => ctx.fillText(ln, (PAD.l + W - PAD.r) / 2, cy + i * lh));
     ctx.textAlign = 'start'; ctx.textBaseline = 'middle';
   }
 
@@ -202,6 +224,8 @@
     // is actually going on — reading, nothing traded, or a chain we could not reach — because a blank
     // box reads as broken, and "broken" is a different claim from "this pool has had no swaps".
     if (pts.length < 2) { drawEmpty(ctx, cv, data, W, H); return; }
+    // this draw's own margins: the foot holds two lines of the chart's text, and the price gutter is widened below to its widest label
+    const fs = textPx(cv), PAD = { l: PAD0.l, r: PAD0.r, t: PAD0.t, b: Math.max(PAD0.b, fs * 2 + 22) };
 
     const css = getComputedStyle(document.documentElement);
     const tok = (n, f) => (css.getPropertyValue(n) || '').trim() || f;
@@ -240,13 +264,16 @@
     const px = (t) => PAD.l + ((t - t0) / (t1 - t0 || 1)) * (W - PAD.l - PAD.r);
     const py = (val) => PAD.t + (1 - (val - yMin) / (yMax - yMin || 1)) * (H - PAD.t - PAD.b);
 
-    ctx.font = '10px ui-monospace, Menlo, monospace';
+    ctx.font = MONO(fs);
     ctx.textBaseline = 'middle';
+    const yLabels = [0, 1, 2, 3, 4].map((i) => fmtAxis(yMin + (yMax - yMin) * (i / 4), quoteUsd(data), data.quote, (yMax - yMin) / 4));
+    PAD.r = Math.max(PAD0.r, Math.ceil(Math.max(...yLabels.map((s) => ctx.measureText(s).width))) + 12);
+    setPad(cv, PAD);
     for (let i = 0; i <= 4; i++) {
       const v = yMin + (yMax - yMin) * (i / 4), y = py(v);
       ctx.strokeStyle = grid; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(PAD.l, y + 0.5); ctx.lineTo(W - PAD.r, y + 0.5); ctx.stroke();
-      ctx.fillStyle = axis; ctx.fillText(fmtPrice(v, quoteUsd(data), data.quote), W - PAD.r + 5, y);
+      ctx.fillStyle = axis; ctx.fillText(yLabels[i], W - PAD.r + 5, y);
     }
 
     /* Everything from here to the restore() below is clipped to the plot. Zoomed in, most of the series
@@ -292,14 +319,14 @@
        reader recognises, "14:07" is an artefact of where the data happened to start. */
     const spanMs = (t1 - t0) * 1000;
     const STEPS = [60, 300, 900, 1800, 3600, 7200, 14400, 43200, 86400, 172800, 604800];
-    const wantTicks = Math.max(2, Math.min(7, Math.floor((W - PAD.l - PAD.r) / 92)));
+    const wantTicks = Math.max(2, Math.min(7, Math.floor((W - PAD.l - PAD.r) / (6.2 * fs))));
     const rawStep = (t1 - t0) / wantTicks;
     const step = STEPS.find(x => x >= rawStep) || STEPS[STEPS.length - 1];
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    ctx.fillStyle = axis; ctx.font = '10px ui-monospace, Menlo, monospace';
+    ctx.fillStyle = axis; ctx.font = MONO(fs);
     for (let tt = Math.ceil(t0 / step) * step; tt <= t1; tt += step) {
       const x = px(tt);
-      if (x < PAD.l + 30 || x > W - PAD.r - 30) continue;   // centred labels need half their own width of clearance
+      if (x < PAD.l + fs * 2.6 || x > W - PAD.r - fs * 2.6) continue;   // centred labels need half their own width of clearance
       ctx.strokeStyle = grid; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x + 0.5, PAD.t); ctx.lineTo(x + 0.5, H - PAD.b); ctx.stroke();
       ctx.fillText(tickLabel(tt * 1000, spanMs), x, H - PAD.b + 4);
@@ -307,16 +334,26 @@
     // the span, said once in words, because a row of clock times does not tell you it is a week
     ctx.textAlign = 'left';
     ctx.fillStyle = axis; ctx.globalAlpha = 0.8;
-    ctx.fillText(tickLabel(t0 * 1000, spanMs) + ' → ' + tickLabel(t1 * 1000, spanMs) + ' UTC', PAD.l, H - 12);
+    ctx.fillText(tickLabel(t0 * 1000, spanMs) + ' → ' + tickLabel(t1 * 1000, spanMs) + ' UTC', PAD.l, H - fs - 3);
     ctx.globalAlpha = 1; ctx.textAlign = 'start'; ctx.textBaseline = 'middle';
 
     // geometry the hover, the marker layer and the two drag strips all reuse, so there is exactly one
     // source of truth for it — including the full extent, which panning has to clamp against
-    cv._geo = { W, H, PAD, RAIL, t0, t1, yMin, yMax, px, py, col, fullT0, fullT1, fullSpan, span };
+    cv._geo = { W, H, PAD, RAIL, t0, t1, yMin, yMax, px, py, col, fullT0, fullT1, fullSpan, span, fs };
 
     drawMarkers(ctx, cv, data);
     // chart patterns and signal dots, when a verified member has switched them on (public/chartta.js). A line chart: dots sit by the close
-    if (cv._ta) cv._ta.draw(ctx, { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true,
+    if (cv._ta) cv._ta.draw(ctx, { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true, fs,
+      // where the price line runs between two pixels, the stretch between two points included: a label keeps off it
+      span: (x0, x1) => {
+        let a = Infinity, b = -Infinity; const see = (yy) => { if (yy < a) a = yy; if (yy > b) b = yy; };
+        for (let i = 0; i < pts.length; i++) {
+          const xa = px(pts[i].t), ya = py(pts[i].p);
+          if (xa >= x0 && xa <= x1) see(ya);
+          if (i) { const xp = px(pts[i - 1].t), yp = py(pts[i - 1].p); for (const xc of [x0, x1]) if (xc > xp && xc < xa) see(yp + (ya - yp) * ((xc - xp) / (xa - xp))); }
+        }
+        return b >= a ? [a, b] : null;
+      },
       tAt: (xx) => (t0 + ((xx - PAD.l) / Math.max(1, W - PAD.l - PAD.r)) * (t1 - t0)) * 1000, pAt: (yy) => yMin + (1 - (yy - PAD.t) / Math.max(1, H - PAD.t - PAD.b)) * (yMax - yMin) });
     drawCrosshair(ctx, cv, data);
   }
@@ -361,7 +398,7 @@
         ctx.beginPath(); ctx.arc(x, y, m.n ? 9 : 7, 0, Math.PI * 2);
         ctx.fillStyle = spec.colour; ctx.globalAlpha = 0.18; ctx.fill();
         ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.strokeStyle = spec.colour; ctx.stroke();
-        ctx.font = (m.n ? '9px' : '10px') + ' ui-monospace, Menlo, monospace';
+        ctx.font = MONO(Math.round((m.n ? 10 : 11) * Math.max(1, (g.fs || 12) / 14)));
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         // a cluster shows its count rather than stacking identical glyphs nobody can separate
         ctx.fillStyle = spec.colour;
@@ -668,7 +705,7 @@
       cv._panning = true;                               // the hover handler stands down while this is true
       cv.style.cursor = 'grabbing';
       hideTip(host); cv._hover = null;
-      const perPx = g.span / Math.max(1, g.W - PAD.l - PAD.r);
+      const perPx = g.span / Math.max(1, g.W - g.PAD.l - g.PAD.r);
       const t1 = clamp(pan.t1 - dx * perPx, g.fullT0 + g.span, g.fullT1);
       view().tEnd = (t1 >= g.fullT1 - 1) ? null : t1;   // back at the live edge: follow it again
       redraw();

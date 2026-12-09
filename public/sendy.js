@@ -103,6 +103,10 @@
       keywords: ['fear and greed', 'fear & greed', 'fear greed', 'greed index', 'fear index', 'market mood', 'sentiment'],
       answer: 'The Send Fear & Greed Index (the 🌡️ tab on /market) is one number from 0 (extreme fear) to 100 (extreme greed), worked out from six things this site already reads: momentum, volatility, how many of the 100 largest coins are up, funding, OKX\'s long/short ratio and the order books. It is this site\'s own index, not Alternative.me\'s or CNN\'s. A part that cannot be read is left out, and with too few parts there is no number. It forecasts nothing and is never a reason to buy or sell.'
     },
+    'long or short': {
+      keywords: ['long or short', 'longs and shorts', 'long short', 'more long', 'more short', 'green ball', 'red ball', 'balls', 'open interest', 'leverage ball'],
+      answer: 'Above the Liquidity Map on /market there is one ball for each of BTC, ETH and SOL. Green means more accounts are long than short, red means more are short, and a bigger ball means more dollars in leveraged positions (open interest). The long and short count is OKX accounts only. Tap a ball to see that coin on the map. Not advice.'
+    },
     'draw lines': {
       keywords: ['draw', 'draw line', 'draw lines', 'drawing', 'trend line', 'trendline', 'trend lines', 'delete line', 'line colour', 'line color'],
       answer: 'You can draw your own lines on any price chart. Press ✏️ Draw under the chart and tap two points, or press and drag. Pick one of six colours while you draw. Tap a line later to recolour it, drag its ends or delete it, and Delete all clears the chart. It is open to everyone, and your lines stay on your device.'

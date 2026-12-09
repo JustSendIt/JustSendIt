@@ -102,3 +102,20 @@ header.np-hero.mkt-hero > .np-hero-warn { font-size: max(var(--text-floor), 0.85
 .fg-hist-cap { margin: 0.3rem 0 0; color: var(--text-mute); font-size: max(var(--text-floor), 0.8rem); }
 @media (forced-colors: active) { .md-tab.is-on { outline: 2px solid CanvasText; } .fg-bar i { background: CanvasText !important; } }
 @media (prefers-reduced-motion: reduce) { .md-tab { transition: none; } }
+
+/* Long or short, by coin (owner, 2026-12-09): one ball a coin over the Liquidity Map. liqpage.js sets --f (how wide the ball
+   is, as a share of the widest: its area follows open interest) and --c (green for more accounts long, red for more short). */
+.lb { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin: 0.7rem 0 0.3rem; }
+.lb-wait { grid-column: 1 / -1; margin: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); line-height: 1.4; }
+.lb-item { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; min-width: 0; min-height: 44px; padding: 0.5rem 0.2rem 0.6rem; border: 1.5px solid var(--edge-ctl); border-radius: 16px; background: var(--ink-2); color: var(--text); font: inherit; font-size: max(var(--text-floor), 0.85rem); line-height: 1.25; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.lb-item:hover { border-color: var(--green); }
+.lb-item:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+.lb-item[aria-pressed="true"] { border-color: var(--green-bright); box-shadow: inset 0 0 0 1px var(--green-bright); }
+.lb-stage { --lb-max: clamp(60px, 19vw, 150px); display: grid; place-items: center; width: var(--lb-max); height: var(--lb-max); max-width: 100%; }
+.lb-ball { width: calc(var(--lb-max) * var(--f, 0.3)); height: calc(var(--lb-max) * var(--f, 0.3)); border-radius: 50%; background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 46%), var(--c, rgb(70, 78, 62)); box-shadow: 0 0 calc(var(--lb-max) * 0.16) color-mix(in srgb, var(--c, rgb(70, 78, 62)) 60%, transparent); }
+.lb-ball.lb-unread { box-shadow: none; }
+.lb-ball.lb-nosize { background: transparent; border: 2px dashed var(--c, var(--text-mute)); box-shadow: none; }
+.lb-lean { font-weight: 700; }
+.lb-lean.lb-long { color: var(--green-bright); }
+.lb-lean.lb-short { color: var(--red); }
+.lb-oi { color: var(--text-dim); }

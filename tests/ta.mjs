@@ -262,6 +262,35 @@ try {
     check('About, the White Paper, the README, llms.txt and Sendy say how to draw, recolour and delete a line, and that lines stay on the device',
       [ABOUT, WP, README, LLMS, SENDY].every((d) => /[Dd]raw/.test(d) && /six colours/.test(d) && /delete/i.test(d) && /(on|to) (your|the|the visitor(&rsquo;|')s own) device|kept on the device/.test(d)));
   }
+  /* ═══ 8. words keep off the candles (owner, 2026-12-09: "make sure no words from pattern are right over the current candles
+     on a chart") ═══ */
+  {
+    const CT = PUB('chartta.js'), FC = PUB('fastchart.js'), OC = PUB('chart.js');
+    const win = {}; vm.runInNewContext(CT, { window: win, localStorage: { getItem: () => null, setItem() {} }, document: {} });
+    const place = win.ChartTA.place, G = (span) => ({ left: 0, right: 600, top: 0, bottom: 300, span });
+    const over = (p, w, hh, band) => band && p.y + hh > band[0] && p.y - hh < band[1];
+    let p = place(400, 100, 80, 8, G(() => null));
+    check('a label with no price under it stays where it was wanted', p.x === 400 && p.y === 100);
+    p = place(400, 100, 80, 8, G(() => [90, 140]));
+    check('a pattern’s name with candles under it moves above them', p.x === 400 && p.y === 90 - 8 - 4 && !over(p, 80, 8, [90, 140]), JSON.stringify(p));
+    p = place(400, 20, 80, 8, G(() => [6, 140]));
+    check('  ...or below them when there is no room above', p.x === 400 && p.y === 140 + 8 + 4 && !over(p, 80, 8, [6, 140]), JSON.stringify(p));
+    // candles fill the height on the right (the newest), and leave room at the left
+    const tall = (x0, x1) => (x1 > 300 ? [2, 298] : [120, 180]);
+    p = place(500, 150, 80, 8, G(tall));
+    check('  ...and with no room either way it steps left, away from the newest candles, until it is clear of them', p.x + 80 + 3 <= 300 && !over(p, 80, 8, tall(p.x - 3, p.x + 83)), JSON.stringify(p));
+    p = place(500, 150, 80, 8, G(() => [2, 298]));
+    check('  ...a chart full of candles from top to bottom still gets its name, at the top and as far left as the steps go', p.y === 9 && p.x < 200, JSON.stringify(p));
+    const lvl = (x0, x1) => (x0 < 100 ? [140, 170] : null);
+    p = place(4, 150, 90, 8, G(lvl), true);
+    check('a level’s label stays on its line and steps along it, off the candles', p.y === 150 && p.x >= 100 && p.x + 90 <= 330, JSON.stringify(p));
+    p = place(4, 150, 90, 8, G(() => [140, 170]), true);
+    check('  ...never past the older half of the chart: with candles all along, it keeps its place at the left', p.x === 4 && p.y === 150, JSON.stringify(p));
+    p = place(590, 500, 80, 8, G(() => null));
+    check('a label is always inside the plot', p.x === 600 - 80 - 2 && p.y === 300 - 8 - 1);
+    check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ 10, at = placeLabel\(x, y, w, hh, g, along\); x = at\.x; y = at\.y;/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
+    check('both charts say where the price runs, so the placer can ask', /span: \(x0, x1\) => \{ const ln = style === 'line' \|\| cw < 2\.4;/.test(FC) && /const t = y\(ln \? c\[4\] : c\[2\]\), u = y\(ln \? c\[4\] : c\[3\]\);/.test(FC) && /span: \(x0, x1\) => \{\s*let a = Infinity, b = -Infinity; const see = /.test(OC));
+  }
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n')[1]);
   check('the suite ran to the end', false, e.message);

@@ -16,7 +16,8 @@
    where they were put when the candle width changes. Nothing about them is sent anywhere.
    ChartTA.attach({ bar, box, btnClass, canvas, query, linesKey, every, redraw, quiet, fmt }) → { draw(ctx, geo), tipAt(x, y), refresh(), stop() }.
    The chart calls draw() inside its own drawing with geo = { x(tMs), y(price), left, right, top, bottom, useClose } and,
-   for the lines, lx(tMs) (time to pixels with no candle offset), tAt(x) and pAt(y) (pixels back to time and price). */
+   for the lines, lx(tMs) (time to pixels with no candle offset), tAt(x) and pAt(y) (pixels back to time and price); fs is the
+   chart's text size, and span(x0, x1) says where the price runs between two pixels, so a label can keep off the candles. */
 (function () {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'jsi:chart-ta';
@@ -60,6 +61,32 @@
   // how far a point is from the line between two others
   function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy, t = d2 ? clamp(((px - ax) * dx + (py - ay) * dy) / d2, 0, 1) : 0; return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); }
   let STORE = null;   // one copy for every chart on the page
+
+  /* Words keep off the candles (owner, 2026-12-09: "make sure no words from pattern are right over the current candles on a
+     chart"). A label w wide and 2·hh tall is wanted with its left edge at x and its middle at y. g.span(x0, x1) is the chart's
+     own answer to "where does the price run between these two pixels": [top, bottom] in pixels, or null for nowhere. A
+     pattern's name moves above the price under it, or below when there is no room above, and steps to the left (away from
+     the newest candles) until one of the two fits. A level's label stays on its line and steps along it instead, inside the
+     older half of the chart. With no room anywhere it goes to the top of the furthest step, clear of the newest candles. */
+  function placeLabel(x, y, w, hh, g, along) {
+    const lo = g.left + 2, hi = g.right - w - 2, top = g.top + hh + 1, bot = g.bottom - hh - 1;
+    x = clamp(x, lo, Math.max(lo, hi)); y = clamp(y, top, Math.max(top, bot));
+    if (!g.span) return { x, y };
+    const under = (xx, yy) => { const b = g.span(xx - 3, xx + w + 3); return b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1] ? b : null; };
+    let xx = x;
+    for (let k = 0; k < 10; k++) {
+      xx = clamp(along ? x + k * (w + 8) : x - k * w * 0.6, lo, Math.max(lo, hi));
+      if (along && k && xx + w > g.left + (g.right - g.left) * 0.55) break;
+      const b = under(xx, y);
+      if (!b) return { x: xx, y };
+      if (along) continue;
+      const up = b[0] - hh - 4, dn = b[1] + hh + 4;
+      if (up >= top) return { x: xx, y: up };
+      if (dn <= bot) return { x: xx, y: dn };
+      if (xx <= lo) break;
+    }
+    return along ? { x, y } : { x: xx, y: top };
+  }
 
   function attach(opt) {
     const bar = opt.bar, box = opt.box, fmt = opt.fmt || ((p) => String(p));
@@ -268,10 +295,12 @@
     });
 
     /* ----- drawing: called by the chart inside its own draw, in the chart's own pixels ----- */
-    function label(ctx, text, x, y, col, g) {
-      ctx.font = '700 11px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-      const w = ctx.measureText(text).width + 10; x = clamp(x, g.left + 2, g.right - w - 2); y = clamp(y, g.top + 9, g.bottom - 9);
-      ctx.fillStyle = 'rgba(2,3,1,0.82)'; ctx.fillRect(x, y - 8, w, 16); ctx.fillStyle = col; ctx.fillText(text, x + 5, y + 0.5);
+    function label(ctx, text, x, y, col, g, along) {
+      // the chart's own text size (12px on a phone, more on a wide screen), so a label reads like the scales beside it
+      const n = g.fs || 12, hh = Math.round(n * 0.7);
+      ctx.font = '700 ' + n + 'px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      const w = ctx.measureText(text).width + 10, at = placeLabel(x, y, w, hh, g, along); x = at.x; y = at.y;   // never over the candles
+      ctx.fillStyle = 'rgba(2,3,1,0.82)'; ctx.fillRect(x, y - hh, w, hh * 2); ctx.fillStyle = col; ctx.fillText(text, x + 5, y + 0.5);
       return { x: x + w / 2, y, w };
     }
     function draw(ctx, g) {
@@ -284,7 +313,7 @@
         for (const l of data.levels) {
           const y = g.y(l.p); if (!(y > g.top + 2 && y < g.bottom - 2)) continue;
           ctx.setLineDash([6, 5]); ctx.strokeStyle = LEVEL; ctx.globalAlpha = 0.55; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(g.left, y + 0.5); ctx.lineTo(g.right, y + 0.5); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
-          label(ctx, (l.kind === 'support' ? 'support' : 'resistance') + ' · ' + l.touches, g.left + 4, y - 10, LEVEL, g);
+          label(ctx, (l.kind === 'support' ? 'support' : 'resistance') + ' · ' + l.touches, g.left + 4, y - 10, LEVEL, g, true);
         }
         for (const p of data.patterns) {
           const col = colour(p.bias);
@@ -329,5 +358,5 @@
     return { draw, tipAt, refresh, stop, on: () => ({ patterns: on.patterns, signals: on.signals }) };
   }
 
-  window.ChartTA = { attach, NOTE, lines: { clean: cleanLines, dist: segDist, COLOURS, MAX_LINES, MAX_CHARTS, KEY: LKEY } };
+  window.ChartTA = { attach, NOTE, place: placeLabel, lines: { clean: cleanLines, dist: segDist, COLOURS, MAX_LINES, MAX_CHARTS, KEY: LKEY } };
 })();

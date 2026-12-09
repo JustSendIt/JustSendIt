@@ -4707,6 +4707,10 @@ code.bd-addr { color: var(--text); }
 }
 .oc-grab-x { left: 8px; right: 70px; bottom: 0; height: 46px; cursor: ew-resize; place-items: end; padding: 0 4px 3px 0; touch-action: pan-y; }   /* a vertical swipe over the time axis scrolls the page, never zooms */
 .oc-grab-y { top: 12px; bottom: 46px; right: 0; width: 58px; cursor: ns-resize; place-items: start end; padding: 2px 3px 0 0; }
+/* a draw may reserve more than the least (chart.js widens the price gutter to its widest label and deepens the foot to its text,
+   which grows with the screen): the strips follow the two lengths it leaves on the chart's box */
+.oc-grab-x { right: var(--oc-pad-r, 70px); height: var(--oc-pad-b, 46px); }
+.oc-grab-y { bottom: var(--oc-pad-b, 46px); width: calc(var(--oc-pad-r, 70px) - 12px); }
 /* The glyph sits in the same margin as the axis labels, so it carries its own ground rather than
    printing itself through whatever number happens to be behind it. */
 .oc-grab > span {
