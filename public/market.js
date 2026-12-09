@@ -156,6 +156,10 @@
   /* Send Dex (owner, 2026-11-29: the Scanner and Market Data become one page, /dex): there the page's own view tabs (dex.js) pick
      this tablist's tab, hold the bubble map in a view of its own and own ?view=. Market Data's address keeps its keys otherwise. */
   const DEX = !!document.getElementById('dex-tabs');
+  /* Market Data's own dashboard (owner, 2026-12-09: side tabs, the live chart as the main view; mktdash.js): its rail picks this
+     tablist's tab the way Send Dex's row does, holds the bubble map in a view of its own and owns ?view=. HOSTED is either page. */
+  const DASH = !!document.getElementById('md-rail'), HOSTED = DEX || DASH;
+  let mktTitle = null;   // the main view's title for the tab, kept for the dashboard to put back
   // the view Send Dex shows now (dex.js), else the one the address names (before dex.js has run)
   const dexView = () => { if (window.SendDexView) return SendDexView() || ''; try { return new URLSearchParams(location.search).get('view') || ''; } catch { return ''; } };
   const CALL_WINS = ['24h', '7d'];
@@ -215,7 +219,7 @@
     if (URL_TABS.includes(S.tab)) p.set('tab', S.tab);
     if (S.tab === 'rwa') for (const [k, n] of [['view', 'rview'], ['sort', 'rsort'], ['dir', 'rdir'], ['kind', 'rkind'], ['issuer', 'rissuer']]) if (S.rwa[k] !== RWA_DEF[k]) p.set(n, S.rwa[k]);
     if (S.tab === 'calls' && S.calls.win !== '24h') p.set('cwin', S.calls.win);
-    if (DEX && dexView()) p.set('view', dexView());   // the Send Dex view this list sits in
+    if (HOSTED && dexView()) p.set('view', dexView());   // the Send Dex or dashboard view this list sits in
     return (DEX ? location.pathname : '/market') + '?' + p.toString();
   }
   function writeURL(push) {
@@ -1158,6 +1162,7 @@
     if (!v || !CHAIN_KEY.test(String(v.chain || ''))) return;
     const tok = v.token && TOKEN_ADDR.test(v.token) ? (/^0x/i.test(v.token) ? v.token.toLowerCase() : v.token) : null;
     S.view = { chain: v.chain, token: tok };
+    document.dispatchEvent(new CustomEvent('market:open'));   // the dashboard shows the lists and the main view (mktdash.js) before the address is written
     writeURL(push);
     loadView(true);
     markCurrent();   // the side list stays as it is: Top tokens' chain is its own filter, not the main view's
@@ -1228,7 +1233,9 @@
       if (j && j.key && j.name) names.set(j.key, j.name);
       view.innerHTML = v.token ? tokenHTML(j) : chainHTML(j);
       mountView(j);
-      document.title = (v.token ? ((j && (j.symbol ? '$' + j.symbol : j.name)) || 'Token') : ((j && j.name) || chainName(v.chain))) + ' · Market Data — Just Send It';
+      // on the dashboard the tab's title is the main view's only while the lists show: the chart, the index and the maps name themselves (mktdash.js)
+      mktTitle = (v.token ? ((j && (j.symbol ? '$' + j.symbol : j.name)) || 'Token') : ((j && j.name) || chainName(v.chain))) + ' · Market Data — Just Send It';
+      if (!DASH || !window.MarketDash || MarketDash.markets()) document.title = mktTitle;
       if (moveFocus) focusHead();
       say((v.token ? 'Showing ' + ((j && j.name) || 'the token') : 'Showing ' + ((j && j.name) || chainName(v.chain))) + ' in the main view.');
     } catch (e) {
@@ -2690,7 +2697,7 @@
   function openCoin(r, id) {
     if (r && scannable(r.onchain) && openCoinScan(r)) return;
     const cid = (r && r.id) || id; if (!cid) return;
-    if (DEX) document.dispatchEvent(new CustomEvent('market:want-map'));   // on Send Dex the card is in the Map view: it comes along
+    if (HOSTED) document.dispatchEvent(new CustomEvent('market:want-map'));   // on Send Dex the card is in the Map view: it comes along
     const wasShown = MAP.shown;
     if (!MAP.shown) setMapOpen(true, false);
     if (MAP.ans && MAP.ans.rows.some((x) => x.id === cid)) { openMapCard(cid, true); return; }
@@ -2856,7 +2863,7 @@
     if (k === 'chain') { open({ chain: arg, token: null }, true); return; }
     if (k === 'tab') { if (S.tab !== arg) pickTab(arg, true); else { const t = $('mkt-tab-' + arg); if (t) t.focus(); } const side = $('mkt-side'); if (side) { try { side.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch { side.scrollIntoView(); } } return; }
     // the map: opened if it was folded (not remembered), and brought into view — on Send Dex, in its own view
-    if (DEX) document.dispatchEvent(new CustomEvent('market:want-map'));
+    if (HOSTED) document.dispatchEvent(new CustomEvent('market:want-map'));
     if (mapEl.sec) { if (!MAP.shown) setMapOpen(true, false); try { mapEl.sec.scrollIntoView({ block: 'start', behavior: reduced() ? 'auto' : 'smooth' }); } catch { mapEl.sec.scrollIntoView(); } if (mapEl.tog) mapEl.tog.focus({ preventScroll: true }); }
   });
 
@@ -2887,10 +2894,12 @@
   loadView(false);
   // the bubble map: open unless this browser folded it away (then it is read only when it is opened). On Send Dex it has a view of
   // its own and is read the first time that view opens (dex.js, through window.MarketDex)
-  if (mapEl.sec && !DEX) setMapOpen(mapPref.get() !== 'hidden', false);
-  if (DEX) window.MarketDex = {
+  if (mapEl.sec && !HOSTED) setMapOpen(mapPref.get() !== 'hidden', false);
+  if (HOSTED) window.MarketDex = {
     tab: () => S.tab,
     pickTab: (t) => { if (S.tab !== t) pickTab(t, false); },
+    sync: () => writeURL(false),   // the dashboard, back on the lists: the address names the chain, the token and the tab again
+    title: () => mktTitle,
     openMap: () => { if (mapEl.sec && !MAP.shown) setMapOpen(true, false); else if (MAP.ans) drawMap(); },   // drawn again at the box's size when its view comes back
   };
   // the movers banner and the tiles: always (the movers answer is small and is the server's own work, no vendor asked for it)

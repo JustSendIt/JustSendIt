@@ -99,6 +99,14 @@
       keywords: ['perps', 'paper perps', 'perpetual', 'leverage', '100x', 'go long', 'go short', 'longs and shorts', 'liquidation', 'liquidated', 'take profit', 'stop loss'],
       answer: 'Paper Perps (the ⚡ Perps tab on /paper) lets verified members go long or short on BTC, ETH or SOL at up to 100x, with Send Power as the collateral. Nothing is traded: a position is marked to public price tickers, fills at the next tick, and is liquidated when it is worth 0.5% of its size. Send Power is points, not money, and nothing there is advice.'
     },
+    'fear and greed': {
+      keywords: ['fear and greed', 'fear & greed', 'fear greed', 'greed index', 'fear index', 'market mood', 'sentiment'],
+      answer: 'The Send Fear & Greed Index (the 🌡️ tab on /market) is one number from 0 (extreme fear) to 100 (extreme greed), worked out from six things this site already reads: momentum, volatility, how many of the 100 largest coins are up, funding, OKX\'s long/short ratio and the order books. It is this site\'s own index, not Alternative.me\'s or CNN\'s. A part that cannot be read is left out, and with too few parts there is no number. It forecasts nothing and is never a reason to buy or sell.'
+    },
+    'live chart': {
+      keywords: ['live chart', 'eth chart', 'btc chart', 'sol chart', 'candles', 'candlestick', 'trading dashboard', 'trade desk', 'real time chart', 'realtime chart'],
+      answer: 'Market Data (/market) opens on a live chart of ETH, with BTC and SOL beside it and everything else one side tab away. It draws one venue\'s own public trades as they print (Coinbase, Kraken or Hyperliquid perps), with candles from one second to one day. Nothing is blended, a feed that lags or drops says so, and it is never advice.'
+    },
     'liquidity map': {
       keywords: ['liquidity map', 'heat map', 'heatmap', 'order book', 'order books', 'resting orders', 'open interest', 'funding rate'],
       answer: 'The Liquidity Map (on /market) is a heat map of resting buy and sell orders for BTC, ETH and SOL, added up across eighteen public order books: green is waiting to buy, red is waiting to sell, brighter means more. Drag the chart to move through time, drag the price or time scale to stretch it, and tap Wide for orders far from the price. Orders can be pulled at any moment, and it is never advice.'

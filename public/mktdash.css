@@ -1,0 +1,104 @@
+/* ===== Market Data as a trading dashboard (mktdash.js): the rail of side tabs, the live chart, the Fear & Greed Index =====
+   Owner, 2026-12-09. A phone gets the tabs as one row that scrolls inside its own box, under the nav; from 1024px they are a
+   rail down the side, and the view beside it takes the rest. */
+.md { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; align-items: start; }
+.md-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.md-main > section { min-width: 0; }
+.md-main > section[hidden] { display: none; }
+.md-rail { display: flex; gap: 0.35rem; padding: 0.45rem 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; background: var(--ink, #050604); z-index: 40; }
+@media (min-height: 600px) { .md-rail { position: sticky; top: var(--nav-h, 58px); } }
+.md-tab {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0 0.85rem; border-radius: 999px; cursor: pointer;
+  border: 1.5px solid var(--hair, rgba(255,255,255,0.14)); background: transparent; color: var(--text-dim);
+  font: inherit; font-weight: 700; font-size: max(var(--text-floor), 0.95rem); white-space: nowrap;
+}
+.md-tab:hover { color: var(--text); border-color: color-mix(in srgb, var(--green, #c6f000) 55%, transparent); }
+.md-tab.is-on { background: var(--green, #c6f000); border-color: var(--green, #c6f000); color: var(--on-green, #0b0d0a); }
+.md-tab:focus-visible { outline: 3px solid var(--green-bright, #d8ff3a); outline-offset: 2px; }
+.md-rail-l { display: none; }
+/* anything scrolled to lands under the nav and the row of tabs */
+.md [id], .md .mkt-view, .md .mkt-map-card { scroll-margin-top: calc(var(--nav-h, 58px) + var(--md-rail-h, 0px) + 0.75rem); }
+@media (min-width: 1024px) {
+  .md { grid-template-columns: 12.5rem minmax(0, 1fr); gap: 1.2rem; }
+  .md-rail { flex-direction: column; gap: 0.25rem; padding: 0.6rem; overflow: visible; border: 1px solid var(--ink-4); border-radius: 18px; background: var(--ink-2); }
+  .md-tab { width: 100%; justify-content: flex-start; border-radius: 12px; border-color: transparent; }
+  .md-rail-l { display: block; margin: 0.55rem 0 0.1rem 0.5rem; font-size: max(var(--text-floor), 0.75rem); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-mute); }
+  .md-rail-l:first-child { margin-top: 0.1rem; }
+}
+@media (min-width: 1024px) and (min-height: 600px) { .md-rail { top: calc(var(--nav-h, 60px) + 0.75rem); } }
+/* the lists beside the main view need the room the rail took: they sit side by side only on a wider screen */
+@media (min-width: 1280px) and (min-height: 700px) { .md .mkt-side { top: calc(var(--nav-h, 60px) + 0.75rem); } }
+
+/* the desk comes first: Market Data's introduction is a slim band on this page, so the chart is on the first screen */
+header.np-hero.mkt-hero { padding-top: 0.9rem; padding-bottom: 0.2rem; }
+header.np-hero.mkt-hero > h1 { font-size: max(var(--text-floor), clamp(1.5rem, 3.2vw, 2.1rem)); }
+header.np-hero.mkt-hero > .section-sub { font-size: max(var(--text-floor), 0.95rem); line-height: 1.4; }
+header.np-hero.mkt-hero > .np-hero-warn { font-size: max(var(--text-floor), 0.85rem); line-height: 1.4; padding: 0.4rem 0.8rem; }
+@media (max-width: 1279.98px) {
+  header.np-hero.mkt-hero { max-width: 62rem; }
+  header.np-hero.mkt-hero > .np-hero-warn { max-width: min(100%, 56rem); }
+}
+
+/* the rail is the way to the lists and the map now: Market Data's own tab row stays in the page for its script, out of sight,
+   and the map's fold button goes (the map has a view of its own), as on Send Dex */
+.md .mkt-tabs, .md #mkt-map-tog { display: none; }
+.md-markets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
+.md-markets > * { min-width: 0; }
+
+/* ---------- the chart view ---------- */
+.md-card { background: var(--ink-2); border: 1px solid var(--ink-4); border-radius: 18px; padding: 0.9rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; min-width: 0; }
+.md-card > * { min-width: 0; }
+.md-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.md-h { margin: 0; font-size: max(var(--text-floor), 1.3rem); }
+.md-lede { margin: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); }
+.md-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0.6rem; }
+.md-fg-chip { text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }
+.md-fg-chip:hover { border-color: color-mix(in srgb, var(--green, #c6f000) 55%, transparent); }
+.md-fg-chip:focus-visible { outline: 3px solid var(--green-bright, #d8ff3a); outline-offset: 2px; }
+.md-fg-now span { font-size: max(var(--text-floor), 0.9rem); font-weight: 700; color: var(--text-dim); text-transform: none; letter-spacing: 0; display: inline; }
+.md-fg-now b { display: inline; }
+
+/* ---------- the live chart (fastchart.js); its bar, stage, scale strips, tip and chips are the Liquidity Map's (perps.css) ---------- */
+.fc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; min-width: 0; }
+.fc > * { min-width: 0; }
+.fc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
+.fc-price { margin: 0; }
+.fc-px { font-size: max(var(--text-floor), clamp(1.7rem, 4.5vw, 2.6rem)); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.fc-chg { font-weight: 800; font-size: max(var(--text-floor), 0.95rem); font-variant-numeric: tabular-nums; }
+.fc-live { margin: 0; display: flex; align-items: center; gap: 0.45rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.85rem); font-variant-numeric: tabular-nums; }
+.fc-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-mute); }
+.fc-dot.is-on { background: var(--green-bright); box-shadow: 0 0 0 4px rgba(198, 240, 0, 0.18); }
+.fc-dot.is-off { background: var(--red); }
+.fc .lm-range i { font-style: normal; font-weight: 600; opacity: 0.75; }
+.fc-stage { height: clamp(340px, 58vh, 640px); }
+.fc-stage .lm-ax-x { right: 74px; }
+.fc-venue b { font-variant-numeric: tabular-nums; margin-left: 0.2rem; }
+.fc-venue.is-off { color: var(--text-mute); }
+.fc-venue .fc-v-s { color: var(--green-bright); }
+.fc-venue.is-off .fc-v-s { color: var(--red); }
+
+/* ---------- the Fear & Greed Index (fgpage.js) ---------- */
+.fg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; min-width: 0; }
+.fg > * { min-width: 0; }
+.fg-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0.6rem 1.4rem; align-items: center; }
+.fg-dial { display: block; width: 100%; max-width: 340px; height: auto; margin: 0 auto; }
+.fg-score { margin: 0; font-size: max(var(--text-floor), clamp(3rem, 9vw, 5rem)); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.fg-label { margin: 0.2rem 0 0; font-size: max(var(--text-floor), 1.4rem); font-weight: 800; }
+.fg-sub { margin: 0.35rem 0 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.85rem); }
+.fg-bands { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.8rem); }
+.fg-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 0.35rem; vertical-align: -1px; }
+.fg-h { margin: 0.4rem 0 0; font-size: max(var(--text-floor), 1rem); }
+.fg-parts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 0.6rem; }
+.fg-part { padding: 0.7rem 0.85rem; border-radius: 14px; border: 1.5px solid var(--ink-4); background: var(--ink); min-width: 0; }
+.fg-part.is-off { border-style: dashed; }
+.fg-part-h { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.2rem 0.6rem; }
+.fg-part-h span { color: var(--text-dim); font-size: max(var(--text-floor), 0.8rem); font-variant-numeric: tabular-nums; }
+.fg-bar { position: relative; height: 10px; margin: 0.6rem 0; }
+.fg-bar::before { content: ''; position: absolute; inset: 0; border-radius: 999px; opacity: 0.4; background: linear-gradient(90deg, #ff5d5d 0 25%, #ff9a4d 25% 45%, #b6beac 45% 56%, #a6d400 56% 76%, #c6f000 76% 100%); }
+.fg-bar i { position: absolute; top: -4px; width: 6px; height: 18px; border-radius: 3px; transform: translateX(-50%); box-shadow: 0 0 0 2px var(--ink); }
+.fg-part-r { margin: 0; font-weight: 700; font-size: max(var(--text-floor), 0.9rem); }
+.fg-part-w { margin: 0.25rem 0 0; color: var(--text-mute); font-size: max(var(--text-floor), 0.78rem); }
+.fg-hist-svg { display: block; width: 100%; height: 120px; border-radius: 12px; border: 1.5px solid var(--ink-4); background: var(--ink); }
+.fg-hist-cap { margin: 0.3rem 0 0; color: var(--text-mute); font-size: max(var(--text-floor), 0.8rem); }
+@media (forced-colors: active) { .md-tab.is-on { outline: 2px solid CanvasText; } .fg-bar i { background: CanvasText !important; } }
+@media (prefers-reduced-motion: reduce) { .md-tab { transition: none; } }

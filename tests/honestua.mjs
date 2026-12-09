@@ -48,7 +48,8 @@ const brief = (o) => JSON.stringify(o === undefined ? null : o).slice(0, 500);
     /api\.anthropic\.com\/v1\/messages[\s\S]{0,200}'User-Agent': HONEST_UA/.test(SRC) && /api\.telegram\.org\/bot[\s\S]{0,160}'User-Agent': HONEST_UA/.test(SRC) && /purge_cache[\s\S]{0,200}'User-Agent': HONEST_UA/.test(SRC)
     && /const headers = \{ 'Content-Type': 'application\/x-www-form-urlencoded', 'User-Agent': HONEST_UA \};/.test(SRC) && /fetch: \(u, o\) => fetch\(u, \{ \.\.\.o, headers: \{ \.\.\.\(\(o && o\.headers\) \|\| \{\}\), 'User-Agent': HONEST_UA \}/.test(SRC));
   const libUas = LIBS.flatMap(([f, s]) => [...code(s).matchAll(/'User-Agent':\s*([^,}]+)/g)].map((m) => f + ':' + m[1].trim()));
-  check('  ...and the libraries that make requests send the identity they are given (multichain, swapkit) or Market Data\'s own — no other', libUas.every((x) => /^(multichain|swapkit)\.js:String\(deps\.userAgent\)$/.test(x) || /^marketdata\.js:ua$/.test(x))
+  check('  ...and the libraries that make requests send the identity they are given (multichain, swapkit, and the live chart\'s sockets) or Market Data\'s own — no other', libUas.every((x) => /^(multichain|swapkit|livechart)\.js:String\(deps\.userAgent\)$/.test(x) || /^marketdata\.js:ua$/.test(x))
+    && /createLiveChart\(\{[\s\S]{0,200}userAgent: HONEST_UA/.test(SRC)
     && /userAgent: HONEST_UA \}\)\);/.test(SRC) && /mc: mc\(\), ethUsd, take: outboundTake, now, userAgent: HONEST_UA,/.test(SRC), libUas.join(' | '));
   check('the keyless explorer is refused at the one reader every vendor read goes through, whoever builds the URL — before our own meter, so it is never even counted',
     (SRC.match(/if \(host && host === EXPLORER_HOST && !EXPLORER_KEYED\) return \{ ok: false, data: null, reason: EXPLORER_UNKEYED \};/g) || []).length === 2

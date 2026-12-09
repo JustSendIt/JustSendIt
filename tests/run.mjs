@@ -126,6 +126,9 @@ const env = { ...process.env, PORT: String(PORT), JSI_DATA_DIR: dataDir, DATA_DI
               /* Market Data (lib/marketdata.js): every source it reads is a dead address here, always (even with CHAIN_LIVE=1 — no
                  suite needs a live one), and its collectors are off whatever a .env says: tests/marketdata.mjs runs its own server
                  against fakes of every one of them. */
+              /* Market Data's live chart (lib/livechart.js) is on, so tests/livechart.mjs holds its real routes: its sockets to the
+                 venues and its candle reads are refused by the guard below, each written down with the identity it carried. */
+              LIVE_CHART: '1',
               MARKET_COLLECT: '0', MARKET_LLAMA_URL: DEAD, MARKET_LLAMA_COINS_URL: DEAD, MARKET_LLAMA_STABLES_URL: DEAD, MARKET_L2BEAT_URL: DEAD,
               MARKET_GROWTHEPIE_URL: DEAD, MARKET_GROWTHEPIE_METRICS_URL: DEAD, MARKET_GT_URL: DEAD, MARKET_DS_URL: DEAD, MARKET_CG_URL: DEAD, MARKET_ETH_RPC_URL: DEAD, MARKET_LOGO_ORIGIN: DEAD, MARKET_COINLORE_URL: DEAD,
               MARKET_RHJ_URL: DEAD, MARKET_CHAINLINK_URL: DEAD,   // the RWA tab's: Robinhood's Stock Token API, Chainlink's feed directory
@@ -151,6 +154,20 @@ globalThis.fetch = async function (input, init) {
   const ua = typeof h.get === 'function' ? h.get('user-agent') : (h['User-Agent'] || h['user-agent'] || null);
   try { appendFileSync(${JSON.stringify(NETLOG)}, JSON.stringify({ to: u ? u.host + u.pathname : String(url).slice(0, 80), ua }) + '\\n'); } catch {}
   throw new TypeError('fetch failed');
+};
+// the live chart's sockets to the venues (lib/livechart.js) are refused the same way, and written down the same way
+const RealWS = globalThis.WebSocket;
+if (RealWS) globalThis.WebSocket = class extends EventTarget {
+  constructor(url, opts) {
+    super();
+    let u = null; try { u = new URL(url); } catch {}
+    if (u && (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]')) return new RealWS(url, opts);
+    const h = (opts && opts.headers) || {};
+    try { appendFileSync(${JSON.stringify(NETLOG)}, JSON.stringify({ to: u ? u.host + u.pathname : String(url).slice(0, 80), ua: h['User-Agent'] || h['user-agent'] || null }) + '\\n'); } catch {}
+    this.readyState = 3;
+    setTimeout(() => this.dispatchEvent(new Event('error')), 0);
+  }
+  send() {} close() {}
 };
 `);
 

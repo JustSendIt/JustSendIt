@@ -17756,6 +17756,28 @@ LIQ.setHold(() => PERPS.hasLive());   // the tickers stay quick while a position
 // on where Market Data's collectors are on; LIQ_COLLECT=0 switches this one off alone, LIQ_COLLECT=1 on alone
 const LIQ_ON = process.env.LIQ_COLLECT === '1' || (MKT_COLLECT_ON && process.env.LIQ_COLLECT !== '0');
 if (LIQ_ON) LIQ.start();
+/* ----- Market Data's live chart and the Send Fear & Greed Index (owner, 2026-12-09; lib/livechart.js, lib/feargreed.js).
+   The chart: one socket a venue (Coinbase, Kraken, Hyperliquid) to its public trade channel, under the site's own name, open only
+   while someone is watching, and each trade sent on to the page as it prints; its candles are the venue's own, read through the
+   same paced, honest fetch. Nothing of it is stored. The index: six things the collectors already read, one number, one reading
+   an hour kept. Both run only where the collectors run (LIVE_CHART=0 switches the chart off alone, LIVE_CHART=1 on alone). ----- */
+const LIVE_ON = process.env.LIVE_CHART === '1' || (LIQ_ON && process.env.LIVE_CHART !== '0');
+const LIVE = require('./lib/livechart.js').createLiveChart({
+  now, send, bad, rateLimit, clientIp, secHeaders: SEC_HEADERS, userAgent: HONEST_UA, log: (m) => console.warn(m), enabled: () => LIVE_ON,
+  fetchJson: async (url, o) => { try { await outboundTake('live:' + new URL(url).hostname); } catch { return { ok: false, status: 0, data: null, reason: 'paced: too many requests to this venue' }; } return MKT_HTTP.fetchJson(url, o); },
+});
+const FG = require('./lib/feargreed.js').createFearGreed({
+  db, now, log: (m) => console.warn(m), enabled: () => LIQ_ON,
+  // a coin's daily closes: Coinbase's candles, else Kraken's (the index needs 92 of them)
+  dailyCloses: async (sym) => {
+    let why = 'the daily candles could not be read';
+    for (const v of ['coinbase', 'kraken']) { const j = await LIVE.candles(v, sym, '1d'); if (j.candles.length >= 92) return { closes: j.candles.map((c) => c[4]), source: j.venueName + '’s daily candles' }; if (j.why) why = j.why; }
+    return { why };
+  },
+  breadth: () => { const b = MKT.movers().body; return b && b.counts && b.counts.of ? { counts: b.counts, at: b.at } : { why: (b && b.why) || 'the 100 largest coins have not been read' }; },
+  liquidity: (sym) => { const v = LIQ.view(sym, now(), 1), fresh = v.depth && now() - v.depth.at < 30 * 60e3; return { fundingPct8h: v.perps ? v.perps.fundingMedianPct8h : null, longShort: v.perps && v.perps.longShort ? v.perps.longShort.ratio : null, depth2: fresh ? v.depth['2'] : null }; },
+});
+FG.start();
 setInterval(() => { try { PERPS.tick(); } catch (e) { console.error('paper perps', e && e.message); } }, 2000).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
 function oidcRevokeUser(userId) { try { OIDC.revokeUser(userId); } catch {} }
@@ -17861,6 +17883,9 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/bots' || p.startsWith('/api/bots/')) return BOTS.api(req, res, p, me, url);
       /* ---- the Liquidity Map (public) and Paper Perps (lib/liquidity.js, lib/perps.js) ---- */
       if (p.startsWith('/api/liquidity/')) return LIQ.api(req, res, p, url, send, bad);
+      /* ---- Market Data's live chart and the Send Fear & Greed Index (public; lib/livechart.js, lib/feargreed.js) ---- */
+      if (p.startsWith('/api/live/')) return LIVE.api(req, res, p, url);
+      if (p === '/api/feargreed') return FG.api(req, res, p, url, send, bad);
       if (p.startsWith('/api/perps/')) return PERPS.api(req, res, p, me, url);
       /* ---- the participation gate: ask for the check, and watch it ---- */
       if (p === '/api/holder/state' && req.method === 'GET') {
@@ -23819,6 +23844,7 @@ function shutdown(signal) {
   const force = setTimeout(() => { console.error('drain timeout — closing forcibly'); try { server.closeAllConnections(); } catch {} closeDb(); process.exit(0); }, 10000);
   force.unref();
   server.close(() => { closeDb(); clearTimeout(force); process.exit(0); });
+  try { LIVE.stop(); } catch {}   // the live chart's streams are ended here (the pages open them again) and its venue sockets closed
   // Free idle keep-alive sockets immediately, and forcibly close any that linger after in-flight requests finish,
   // so server.close()'s callback actually fires promptly instead of waiting out keepAliveTimeout (65s).
   try { server.closeIdleConnections(); } catch {}
