@@ -3,7 +3,8 @@
    risks of a Cloudflare compromise: "Yes build what you suggested for both SendRH and Sendy.GG") =====
    Both sites reach people through Cloudflare (the tunnel), and both ask people to sign with their wallets. Anyone who took
    over the Cloudflare account, or one of its API tokens, could change a page or a script on the way out (a Worker, a Snippet,
-   a rewrite) without touching either server. This compares, every 15 minutes (launchd com.justsendit.edgecheck; `node
+   a rewrite) without touching either server. This compares, once an hour at a random moment of it (owner, 2026-12-08: "do the check every hour randomly not every 15
+   minutes"; launchd com.justsendit.edgecheck wakes it every 5 minutes with `scheduled`, and it runs only when its hour's moment has come; `node
    scripts/edgecheck.mjs install`, `uninstall`), each site's pages and every script and stylesheet they load, following ES
    module imports, as Cloudflare serves them (https://<site>) against the same file from the site's own server on this Mac
    (127.0.0.1): status, bytes (SHA-256), and on pages the security headers (CSP and the rest the server sets).
@@ -42,11 +43,12 @@ if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
 	<array>
 		<string>${process.execPath}</string>
 		<string>${path.join(ROOT, 'scripts/edgecheck.mjs')}</string>
+		<string>scheduled</string>
 	</array>
 	<key>WorkingDirectory</key>
 	<string>${ROOT}</string>
 	<key>StartInterval</key>
-	<integer>900</integer>
+	<integer>300</integer>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>Nice</key>
@@ -59,7 +61,7 @@ if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
 </plist>
 `);
   execFileSync('launchctl', ['bootstrap', 'gui/' + uid, pl]);
-  console.log('edgecheck on: ' + pl + ' (every 15 minutes)');
+  console.log('edgecheck on: ' + pl + ' (once an hour, at a random time)');
   process.exit(0);
 }
 
@@ -71,6 +73,17 @@ const SITES = process.env.EDGECHECK_SITES ? JSON.parse(process.env.EDGECHECK_SIT
     pages: ['/', '/world', '/golf', '/racing', '/market', '/about', '/launch'] },
 ];
 const DIR = process.env.EDGECHECK_DIR || path.join(ROOT, 'data');
+/* The schedule: one check in each clock hour, at a moment of it picked at random when the check before it ended (so nobody
+   watching the clock knows when the next one reads the edge). launchd wakes this every 5 minutes with `scheduled`; a wake
+   before the moment exits at once, having fetched nothing. A run by hand (no argument) checks now and leaves the schedule alone. */
+const HOUR = 3600e3, NEXT = path.join(DIR, '.edgecheck-next');
+const nextMoment = (t, rnd = Math.random()) => (Math.floor(t / HOUR) + 1) * HOUR + Math.floor(rnd * HOUR);
+if (process.argv[2] === 'scheduled') {
+  let due = 0; try { due = Number(readFileSync(NEXT, 'utf8')) || 0; } catch {}
+  if (Date.now() < due) process.exit(0);
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(NEXT, String(nextMoment(Date.now())));   // written before the check, so a run that dies is not retried every 5 minutes
+}
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

@@ -464,7 +464,7 @@ curl -fsS http://127.0.0.1:8642/healthz && node scripts/live-check.mjs https://s
 
 The tunnel's ingress stays `service: http://127.0.0.1:8642`.
 
-**The edge check.** Run `node scripts/edgecheck.mjs install` once in `~/justsendit-live`. Every 15 minutes it fetches
+**The edge check.** Run `node scripts/edgecheck.mjs install` once in `~/justsendit-live` (and again after a change to its schedule). Once an hour, at a random moment of that hour, it fetches
 sendrh.com's and sendy.gg's pages, and every script and stylesheet they load (module imports included), through
 Cloudflare and straight from each site's own server on this Mac (127.0.0.1:8642 and the sendy.gg relay on :4800), and
 compares the bytes and the security headers. Anything Cloudflare serves that our servers did not send (an injected

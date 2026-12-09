@@ -67,7 +67,7 @@
     }).join('');
     const ev = (d.edgeEvents || []).slice(0, 20).map((x) => '<li>' + esc(when(x.t)) + ' · <b>' + esc(x.site) + '</b> · ' + esc(x.kind) + (x.problems && x.problems.length ? ': ' + esc(x.problems.slice(0, 3).map((p) => p.url.replace(/^https?:\/\/[^/]+/, '') + ' (' + p.kind + ')').join(', ')) : '') + '</li>').join('');
     return '<h3 class="adm-h3">Edge check: what Cloudflare serves 🛡️</h3>' +
-      '<p class="modal-note">Every 15 minutes each site\u2019s pages, scripts and stylesheets are fetched through Cloudflare and compared byte for byte with what our own server sends, security headers included. A difference means something between our server and visitors changed the site. Last checked ' + span(age) + ' ago' + (age > 2400 ? ' \u2014 the check may have stopped' : '') + '.</p>' +
+      '<p class="modal-note">Once an hour, at a random time, each site\u2019s pages, scripts and stylesheets are fetched through Cloudflare and compared byte for byte with what our own server sends, security headers included. A difference means something between our server and visitors changed the site. Last checked ' + span(age) + ' ago' + (age > 2400 ? ' \u2014 the check may have stopped' : '') + '.</p>' +
       '<ul class="adm-edge">' + rows + '</ul>' + (ev ? '<details><summary>Earlier findings</summary><ul class="adm-wd-top">' + ev + '</ul></details>' : '');
   }
   function paint() {

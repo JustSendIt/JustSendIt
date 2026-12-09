@@ -73,9 +73,24 @@ try {
   originUp = true; await run(); s = state();
   check('...and when it matches again, the recovery is logged', s.ok && log().at(-1).kind === 'recovered', JSON.stringify(log().at(-1)));
   const SRC = readFileSync(path.join(ROOT, 'scripts', 'edgecheck.mjs'), 'utf8');
-  check('the real run checks both sites against their servers on this Mac, every 15 minutes, read-only (no account, only the 18+ answer)',
+  // the schedule (owner, 2026-12-08: "do the check every hour randomly not every 15 minutes")
+  const sched = (extra) => new Promise((ok) => execFile(process.execPath, [path.join(ROOT, 'scripts', 'edgecheck.mjs'), 'scheduled'], { env: { ...process.env, EDGECHECK_SITES: SITES, EDGECHECK_DIR: TMP, ...(extra || {}) }, timeout: 60000 }, (e, out) => ok({ code: e ? e.code : 0, out })));
+  const whole = () => JSON.parse(readFileSync(path.join(TMP, 'edgecheck.json'), 'utf8'));
+  const NEXTF = path.join(TMP, '.edgecheck-next'), HOURMS = 3600e3;
+  try { rmSync(NEXTF); } catch {}
+  const t0 = Date.now(), first = await sched(), due = Number(readFileSync(NEXTF, 'utf8'));
+  check('a scheduled wake with no moment set checks now, and picks a moment in the next clock hour', first.code === 0 && /sendrh|ok|PROBLEM/.test(first.out) && whole().at >= t0
+    && due >= (Math.floor(t0 / HOURMS) + 1) * HOURMS && due < (Math.floor(Date.now() / HOURMS) + 2) * HOURMS, first.out + ' ' + due);
+  const before = whole().at, early = await sched();
+  check('  ...a wake before that moment fetches nothing and changes nothing', early.code === 0 && early.out === '' && whole().at === before && Number(readFileSync(NEXTF, 'utf8')) === due);
+  writeFileSync(NEXTF, String(Date.now() - 1000));
+  const late = await sched();
+  check('  ...a wake after it checks again and picks the next hour\'s moment', late.code === 0 && whole().at > before && Number(readFileSync(NEXTF, 'utf8')) > Date.now());
+  await run();
+  check('  ...and a run by hand leaves the schedule alone', Number(readFileSync(NEXTF, 'utf8')) > Date.now());
+  check('the real run checks both sites against their servers on this Mac, once an hour at a random moment (a wake every 5 minutes), read-only (no account, only the 18+ answer)',
     /name: 'sendrh\.com', edge: 'https:\/\/sendrh\.com', origin: 'http:\/\/127\.0\.0\.1:'/.test(SRC) && /name: 'sendy\.gg', edge: 'https:\/\/sendy\.gg', origin: 'http:\/\/127\.0\.0\.1:4800'/.test(SRC)
-    && /<integer>900<\/integer>/.test(SRC) && /Cookie: 'jsi_age=18'/.test(SRC) && !/sid=|Authorization/.test(SRC));
+    && /<integer>300<\/integer>/.test(SRC) && /<string>scheduled<\/string>/.test(SRC) && /const nextMoment = \(t, rnd = Math\.random\(\)\) => \(Math\.floor\(t \/ HOUR\) \+ 1\) \* HOUR \+ Math\.floor\(rnd \* HOUR\);/.test(SRC) && /Cookie: 'jsi_age=18'/.test(SRC) && !/sid=|Authorization/.test(SRC));
 } catch (e) { check('the script checks ran', false, e && e.stack); }
 origin.close(); edge.close();
 try { rmSync(TMP, { recursive: true, force: true }); } catch {}
