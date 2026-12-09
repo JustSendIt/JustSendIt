@@ -107,13 +107,17 @@
       keywords: ['long or short', 'longs and shorts', 'long short', 'more long', 'more short', 'green ball', 'red ball', 'balls', 'open interest', 'leverage ball'],
       answer: 'Above the Liquidity Map on /market there is one ball for each of BTC, ETH and SOL. Green means more accounts are long than short, red means more are short, and a bigger ball means more dollars in leveraged positions (open interest). The long and short count is OKX accounts only. Tap a ball to see that coin on the map. Not advice.'
     },
+    'indicators': {
+      keywords: ['indicator', 'indicators', 'rsi', 'macd', 'bollinger', 'bollinger bands', 'moving average', 'ema', 'sma', 'vwap', 'ichimoku', 'stochastic', 'atr', 'adx', 'supertrend', 'parabolic sar', 'obv'],
+      answer: 'Press 📊 Indicators under any price chart. Type to search the list, or scroll it: 43 indicators, A to Z, such as RSI, MACD, Bollinger Bands, moving averages, VWAP and Ichimoku. Tap one to switch it on or off, up to eight at once. It is open to everyone and worked in your browser from the chart’s own candles. An indicator is arithmetic on past prices, not a forecast. Not advice.'
+    },
     'draw lines': {
       keywords: ['draw', 'draw line', 'draw lines', 'drawing', 'trend line', 'trendline', 'trend lines', 'delete line', 'line colour', 'line color'],
       answer: 'You can draw your own lines on any price chart. Press ✏️ Draw under the chart and tap two points, or press and drag. Pick one of six colours while you draw. Tap a line later to recolour it, drag its ends or delete it, and Delete all clears the chart. It is open to everyone, and your lines stay on your device.'
     },
     'chart patterns': {
-      keywords: ['chart pattern', 'chart patterns', 'patterns', 'signals', 'buy signal', 'sell signal', 'green dot', 'red dot', 'technical analysis', 'head and shoulders', 'double top', 'double bottom', 'triangle', 'wedge', 'support and resistance', 'rsi', 'macd', 'bollinger'],
-      answer: 'Patterns and Signals are two switches under every price chart, for verified Send members, off until you switch them on. Patterns draws the classic chart patterns, support and resistance, and candlestick marks. Signals puts a green dot (a buy signal) or a red dot (a sell signal) on a finished candle where four or more standard rules agree, and each dot lists its rules. It is not financial advice: a best estimate from maths on the chart\'s own candles, and it can be wrong and often is. Nothing says how likely a dot is to work. Under the chart you can see what followed the earlier dots.'
+      keywords: ['chart pattern', 'chart patterns', 'patterns', 'signals', 'buy signal', 'sell signal', 'green dot', 'red dot', 'technical analysis', 'head and shoulders', 'double top', 'double bottom', 'triangle', 'wedge', 'support and resistance'],
+      answer: 'Patterns and Signals are two switches under every price chart, for verified Send members, off until you switch them on. Patterns draws the classic chart patterns, support and resistance, and candlestick marks: green is bullish, red is bearish, gold is neutral. Signals puts a green dot (a buy signal) or a red dot (a sell signal) on the finished candle where four or more standard rules agree. A solid dot was followed by a close its way 10 candles later, a hollow one was not, and a new dot shows an estimate only when the chart’s own past supports one. It is not financial advice: a best estimate from maths on the chart\'s own candles, and it can be wrong and often is. Nothing says how likely a dot is to work. Under the chart you can see what followed the earlier dots.'
     },
     'live chart': {
       keywords: ['live chart', 'eth chart', 'btc chart', 'sol chart', 'candles', 'candlestick', 'trading dashboard', 'trade desk', 'real time chart', 'realtime chart'],

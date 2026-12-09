@@ -39,7 +39,7 @@ check('the pool chart keeps its least margins and widens them for a draw: the gu
 }
 check('  ...its drag strips follow the margins the draw left', /box\.style\.setProperty\('--oc-pad-r', P\.r \+ 'px'\); box\.style\.setProperty\('--oc-pad-b', P\.b \+ 'px'\);/.test(OC) && /\.oc-grab-x \{ right: var\(--oc-pad-r, 70px\); height: var\(--oc-pad-b, 46px\); \}/.test(CSS) && /\.oc-grab-y \{ bottom: var\(--oc-pad-b, 46px\); width: calc\(var\(--oc-pad-r, 70px\) - 12px\); \}/.test(CSS));
 check('  ...and a drag reads the margins of the chart it is on, not another chart’s', /g\.span \/ Math\.max\(1, g\.W - g\.PAD\.l - g\.PAD\.r\)/.test(OC) && !/g\.W - PAD\.l - PAD\.r/.test(OC));
-check('pattern and level labels are drawn at the chart’s own text size', /const n = g\.fs \|\| 12, hh = Math\.round\(n \* 0\.7\);/.test(CT) && /useClose: style === 'line' \|\| cw < 2\.4, fs,/.test(FC) && /useClose: true, fs,/.test(OC));
+check('pattern and level labels are drawn at the chart’s own text size', /n = Math\.round\(\(g\.fs \|\| 12\) \* \(wide \? 1\.15 : 1\)\), hh = Math\.round\(n \* 0\.78\)/.test(CT) && /useClose: style === 'line' \|\| cw < 2\.4, fs,/.test(FC) && /useClose: true, fs,/.test(OC));
 check('the README says how chart text is sized', /\*\*Chart text size:\*\*[^\n]*never under 12px/.test(readFileSync(path.join(ROOT, 'README.md'), 'utf8')));
 
 let pass = 0;

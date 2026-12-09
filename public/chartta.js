@@ -26,7 +26,9 @@
   const NOTE = 'Not financial advice. ' + NOTE_REST;
   const LAYERS = [['patterns', '📐 Patterns', 'Verified members: draws chart patterns, support and resistance on this chart'], ['signals', '🚦 Signals', 'Verified members: green and red dots where four or more rules agree']];
   const STATE = { forming: 'forming', confirmed: 'confirmed', 'broke-up': 'broke upward', 'broke-down': 'broke downward' };
-  const LEAN = { up: 'leans up', down: 'leans down', none: 'leans neither way' };
+  // green is bullish, red is bearish, gold is neither: said in words and with an arrow too, so the colour is never the only sign
+  const LEAN = { up: 'bullish (leans up)', down: 'bearish (leans down)', none: 'neutral (leans neither way)' };
+  const ARROW = { up: '▲ ', down: '▼ ', none: '◆ ' };
   const colour = (bias) => (bias === 'up' ? UP : bias === 'down' ? DOWN : FLAT);
   const pref = () => { try { const r = JSON.parse(localStorage.getItem(KEY) || 'null'); return { patterns: !!(r && r.patterns), signals: !!(r && r.signals) }; } catch { return { patterns: false, signals: false }; } };
   const save = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch {} };
@@ -67,12 +69,17 @@
      own answer to "where does the price run between these two pixels": [top, bottom] in pixels, or null for nowhere. A
      pattern's name moves above the price under it, or below when there is no room above, and steps to the left (away from
      the newest candles) until one of the two fits. A level's label stays on its line and steps along it instead, inside the
-     older half of the chart. With no room anywhere it goes to the top of the furthest step, clear of the newest candles. */
-  function placeLabel(x, y, w, hh, g, along) {
+     older half of the chart. With no room anywhere it goes to the top of the furthest step, clear of the newest candles.
+     `taken` is the labels already drawn ({ x, y, w, hh } each): a label keeps off those the same way, so no two overlap. */
+  function placeLabel(x, y, w, hh, g, along, taken) {
     const lo = g.left + 2, hi = g.right - w - 2, top = g.top + hh + 1, bot = g.bottom - hh - 1;
     x = clamp(x, lo, Math.max(lo, hi)); y = clamp(y, top, Math.max(top, bot));
     if (!g.span) return { x, y };
-    const under = (xx, yy) => { const b = g.span(xx - 3, xx + w + 3); return b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1] ? b : null; };
+    const under = (xx, yy) => {
+      const b = g.span(xx - 3, xx + w + 3); if (b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1]) return b;
+      for (const r of taken || []) if (xx < r.x + r.w + 4 && xx + w + 4 > r.x && yy + hh + 3 > r.y - r.hh && yy - hh - 3 < r.y + r.hh) return [r.y - r.hh, r.y + r.hh];
+      return null;
+    };
     let xx = x;
     for (let k = 0; k < 10; k++) {
       xx = clamp(along ? x + k * (w + 8) : x - k * w * 0.6, lo, Math.max(lo, hi));
@@ -80,9 +87,14 @@
       const b = under(xx, y);
       if (!b) return { x: xx, y };
       if (along) continue;
-      const up = b[0] - hh - 4, dn = b[1] + hh + 4;
-      if (up >= top) return { x: xx, y: up };
-      if (dn <= bot) return { x: xx, y: dn };
+      // over it, or under it, wherever that spot is itself clear (of the candles and of every label already there)
+      let spot = null; const tried = [b];
+      for (let n = 0; n < 4 && !spot; n++) {
+        const lo2 = Math.min(...tried.map((t) => t[0])) - hh - 4, hi2 = Math.max(...tried.map((t) => t[1])) + hh + 4;
+        const a1 = lo2 >= top ? under(xx, lo2) : true, a2 = hi2 <= bot ? under(xx, hi2) : true;
+        if (!a1) spot = lo2; else if (!a2) spot = hi2; else { if (a1 !== true) tried.push(a1); if (a2 !== true) tried.push(a2); if (a1 === true && a2 === true) break; }
+      }
+      if (spot != null) return { x: xx, y: spot };
       if (xx <= lo) break;
     }
     return along ? { x, y } : { x: xx, y: top };
@@ -90,7 +102,7 @@
 
   function attach(opt) {
     const bar = opt.bar, box = opt.box, fmt = opt.fmt || ((p) => String(p));
-    let on = pref(), data = null, dataQ = null, gate = null, why = null, timer = null, dead = false, hits = [], asked = 0, shown = null;
+    let on = pref(), data = null, dataQ = null, gate = null, why = null, timer = null, dead = false, hits = [], placed = [], asked = 0, shown = null;
     bar.innerHTML = LAYERS.map(([k, label, tip]) => '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-ta="' + k + '" aria-pressed="false" data-tip="' + esc(tip) + '">' + label + '</button>').join('') +
       '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart. Tap a line to recolour or delete it">✏️ Draw</button>';
     const any = () => on.patterns || on.signals;
@@ -229,16 +241,20 @@
     /* ----- the words under the chart: the notice, what followed the earlier dots, the patterns found ----- */
     function recordHTML(d) {
       const r = d.record, ups = d.signals.filter((s) => s.dir === 'up').length, downs = d.signals.length - ups;
+      // what the earlier dots suggest for a new one, or the reason there is no estimate (said once the count itself can be said)
+      const est = (x, way) => (x.pct == null || !x.est ? '' : ' ' + (x.est.ok ? 'Estimate for a new one: a ' + way + ' close ' + r.horizon + ' candles on, middle move ' + (x.est.med > 0 ? '+' : '') + x.est.med + '%. It can be wrong.' : esc(x.est.why)));
       const one = (cls, name, n, x, way, base) => '<span class="' + cls + '">● ' + name + '</span>: ' + n + ' on this chart. ' +
-        (x.pct != null ? x.good + ' of ' + x.n + ' earlier ones were followed by a ' + way + ' close ' + r.horizon + ' candles later (' + x.pct + '%; any candle: ' + (base == null ? 'unknown' : base + '%') + ').' : esc(x.why || ''));
+        (x.pct != null ? x.good + ' of ' + x.n + ' earlier ones were followed by a ' + way + ' close ' + r.horizon + ' candles later (' + x.pct + '%; any candle: ' + (base == null ? 'unknown' : base + '%') + ').' : esc(x.why || '')) + est(x, way);
       return '<p class="cta-line">' + one('cta-up', 'Buy signals', ups, r.up, 'higher', r.base.upPct) + '</p>' +
         '<p class="cta-line">' + one('cta-down', 'Sell signals', downs, r.down, 'lower', r.base.downPct) + '</p>' +
-        '<p class="cta-line cta-dim">A dot marks a finished candle where ' + d.need + ' or more rules agree. The counts are this chart’s past only: a small sample, not a forecast.</p>';
+        '<p class="cta-line cta-dim">A dot sits on the finished candle where ' + d.need + ' or more rules agree. ● Solid: the close went its way ' + r.horizon + ' candles later. ○ Hollow: it did not. A dashed ring: too new to count.</p>' +
+        '<p class="cta-line cta-dim">The counts are this chart’s past only: a small sample, not a forecast. An estimate carries that past forward, and it can be wrong.</p>';
     }
     function patternsHTML(d) {
       const li = d.patterns.map((p) => '<li><b>' + esc(p.name) + '</b> · <span class="' + (p.bias === 'up' ? 'cta-up' : p.bias === 'down' ? 'cta-down' : 'cta-flat') + '">' + LEAN[p.bias] + '</span> · ' + (STATE[p.state] || esc(p.state)) + '. ' + esc(p.what) +
         (p.target != null ? ' Textbook measured move from the break: ' + esc(fmt(p.target)) + '. Not a forecast.' : '') + '</li>');
       if (!li.length) li.push('<li>No classic pattern in the candles on this chart right now.</li>');
+      else li.unshift('<li><span class="cta-up">▲ Green: bullish</span> · <span class="cta-down">▼ Red: bearish</span> · <span class="cta-flat">◆ Gold: neutral</span></li>');
       if (d.levels.length) li.push('<li>' + d.levels.map((l) => (l.kind === 'support' ? 'Support' : 'Resistance') + ' near ' + esc(fmt(l.p)) + ' (' + l.touches + ' swings turned there)').join(' · ') + '</li>');
       if (d.now) li.push('<li>Now: ' + (d.now.trend ? 'trend ' + d.now.trend : 'trend unknown') + (d.now.rsi == null ? '' : ' · RSI 14 at ' + d.now.rsi) + ' · read from ' + d.n + ' finished candles' + (d.source ? ' (' + esc(d.source) + ')' : '') + '</li>');
       return '<ul class="cta-list">' + li.join('') + '</ul>';
@@ -296,15 +312,20 @@
 
     /* ----- drawing: called by the chart inside its own draw, in the chart's own pixels ----- */
     function label(ctx, text, x, y, col, g, along) {
-      // the chart's own text size (12px on a phone, more on a wide screen), so a label reads like the scales beside it
-      const n = g.fs || 12, hh = Math.round(n * 0.7);
-      ctx.font = '700 ' + n + 'px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-      const w = ctx.measureText(text).width + 10, at = placeLabel(x, y, w, hh, g, along); x = at.x; y = at.y;   // never over the candles
-      ctx.fillStyle = 'rgba(2,3,1,0.82)'; ctx.fillRect(x, y - hh, w, hh * 2); ctx.fillStyle = col; ctx.fillText(text, x + 5, y + 0.5);
+      /* The chart's own text size (12px on a phone, more on a wide screen), and a step bigger again on a wide chart, where
+         there is room. The words are dark on a solid tag of the label's own colour, with a dark edge: they read over
+         candles, grid and lines alike. */
+      const wide = g.right - g.left >= 600, n = Math.round((g.fs || 12) * (wide ? 1.15 : 1)), hh = Math.round(n * 0.78), pad = wide ? 8 : 6;
+      ctx.font = '800 ' + n + 'px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      const w = ctx.measureText(text).width + pad * 2, at = placeLabel(x, y, w, hh, g, along, placed); x = at.x; y = at.y;   // never over the candles, never over another label
+      placed.push({ x, y, w, hh });
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y - hh, w, hh * 2, 5); else ctx.rect(x, y - hh, w, hh * 2);
+      ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(2,3,1,0.92)'; ctx.stroke();
+      ctx.fillStyle = '#020301'; ctx.fillText(text, x + pad, y + 0.5);
       return { x: x + w / 2, y, w };
     }
     function draw(ctx, g) {
-      hits = []; geo = g;
+      hits = []; placed = []; geo = g;
       drawLines(ctx, g);
       if (!data || !data.ok || !any() || dataQ !== opt.query()) return;
       ctx.save();
@@ -316,18 +337,20 @@
           label(ctx, (l.kind === 'support' ? 'support' : 'resistance') + ' · ' + l.touches, g.left + 4, y - 10, LEVEL, g, true);
         }
         for (const p of data.patterns) {
-          const col = colour(p.bias);
+          const col = colour(p.bias);   // green: bullish, red: bearish, gold: neither
           ctx.strokeStyle = col; ctx.lineJoin = 'round';
+          // a shape between two lines (a triangle, wedge, channel or range) is tinted its colour, so its lean shows at a glance
+          if (!p.path && p.lines.length === 2) { const [[a0, a1], [b0, b1]] = p.lines; ctx.globalAlpha = 0.1; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(g.x(a0[0]), g.y(a0[1])); ctx.lineTo(g.x(a1[0]), g.y(a1[1])); ctx.lineTo(g.x(b1[0]), g.y(b1[1])); ctx.lineTo(g.x(b0[0]), g.y(b0[1])); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
           if (p.path) {
-            ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85; ctx.beginPath(); p.path.forEach(([t, v], i) => { if (i) ctx.lineTo(g.x(t), g.y(v)); else ctx.moveTo(g.x(t), g.y(v)); }); ctx.stroke(); ctx.globalAlpha = 1;
+            ctx.lineWidth = 2; ctx.globalAlpha = 0.9; ctx.beginPath(); p.path.forEach(([t, v], i) => { if (i) ctx.lineTo(g.x(t), g.y(v)); else ctx.moveTo(g.x(t), g.y(v)); }); ctx.stroke(); ctx.globalAlpha = 1;
             ctx.fillStyle = col; for (const [t, v] of p.path) { ctx.beginPath(); ctx.arc(g.x(t), g.y(v), 3, 0, Math.PI * 2); ctx.fill(); }
           }
-          ctx.lineWidth = 1.5; if (p.path) ctx.setLineDash([4, 4]);
+          ctx.lineWidth = 2; if (p.path) ctx.setLineDash([4, 4]);
           for (const [a, b] of p.lines) { ctx.beginPath(); ctx.moveTo(g.x(a[0]), g.y(a[1])); ctx.lineTo(g.x(b[0]), g.y(b[1])); ctx.stroke(); }
           ctx.setLineDash([]);
           // the name sits at the top of the shape's newest end, and answers a pointer with what the shape is
           const ends = p.lines.map((l) => l[1]).concat(p.path ? [p.path[p.path.length - 1]] : []), top = ends.reduce((m, e) => (g.y(e[1]) < g.y(m[1]) ? e : m), ends[0]);
-          const lb = label(ctx, p.name + (p.state === 'forming' ? '' : ' ✓'), g.x(top[0]) - 90, g.y(top[1]) - 14, col, g);
+          const lb = label(ctx, ARROW[p.bias] + p.name + (p.state === 'forming' ? '' : ' ✓'), g.x(top[0]) - 90, g.y(top[1]) - 14, col, g);
           hits.push({ x: lb.x, y: lb.y, r: Math.max(14, lb.w / 2), html: '<b>' + esc(p.name) + '</b> · ' + LEAN[p.bias] + ' · ' + (STATE[p.state] || esc(p.state)) + '<br>' + esc(p.what) + '<br><i>A best estimate from maths. Not advice.</i>' });
         }
         for (const m of data.marks) {
@@ -338,13 +361,30 @@
           hits.push({ x, y, r: 8, html: '<b>' + esc(m.name) + '</b> candle · ' + LEAN[m.dir] + '<br><i>A candlestick pattern. Not advice.</i>' });
         }
       }
-      if (on.signals) for (const s of data.signals) {
-        const x = g.x(s.t); if (x < g.left - 8 || x > g.right + 8) continue;
-        const up = s.dir === 'up', y = clamp(g.y(g.useClose ? s.close : s.p) + (up ? 18 : -18), g.top + 8, g.bottom - 8), r = s.n >= 5 ? 6 : 4.5, col = up ? UP : DOWN;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(2,3,1,0.9)'; ctx.stroke();
-        if (s.n >= 6) { ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); }
-        hits.push({ x, y, r: 11, html: '<b class="' + (up ? 'cta-up' : 'cta-down') + '">' + (up ? 'Buy signal' : 'Sell signal') + '</b> · ' + s.n + ' rules agree<br>' + s.rules.map((x) => '• ' + esc(x)).join('<br>') + '<br><i>' +
-          (s.after == null ? 'Too new to count: fewer than ' + data.horizon + ' candles after it.' : data.horizon + ' candles later the close was ' + (s.after >= 0 ? '+' : '') + s.after + '%.') + ' A best estimate from maths. Not advice.</i>' });
+      if (on.signals) {
+        const H = data.horizon, R = data.record || {}, tfMs = Number(data.tfMs) || 0;
+        for (const s of data.signals) {
+          const x = g.x(s.t); if (x < g.left - 8 || x > g.right + 8) continue;
+          /* The dot sits ON its candle, at that candle's close. Solid: the close went the dot's way HORIZON candles later.
+             Hollow: it did not. A dashed ring: too new to count. The record is on the chart, right and wrong alike. */
+          const up = s.dir === 'up', y = clamp(g.y(s.close), g.top + 10, g.bottom - 10), r = s.n >= 5 ? 7.5 : 6.5, col = up ? UP : DOWN, fresh = s.after == null, miss = s.hit === false, e = (R[s.dir] || {}).est || null;
+          if (fresh && e && e.ok && tfMs) {
+            // what the earlier dots of this colour on this chart suggest: a dashed line to their middle move, HORIZON candles on
+            const x1 = g.x(s.t + H * tfMs), y1 = g.y(s.close * (1 + e.med / 100)), k = clamp((g.right - 6 - x) / Math.max(1, x1 - x), 0, 1);
+            ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
+            // its words sit at the line's end, or where the line leaves the chart: the middle move, and the count behind it
+            label(ctx, 'est. ' + (e.med > 0 ? '+' : '') + e.med + '% · ' + e.good + ' of ' + e.n, x + (x1 - x) * k + 8, y + (y1 - y) * k, col, g);
+          }
+          ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(2,3,1,0.92)'; ctx.fill();   // a dark edge: a green dot reads on a green candle
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = miss ? '#020301' : col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
+          // an arrow in the dot says its direction without the colour
+          const a = r * 0.5, d = up ? -1 : 1; ctx.beginPath(); ctx.moveTo(x, y + d * a); ctx.lineTo(x + a, y - d * a * 0.8); ctx.lineTo(x - a, y - d * a * 0.8); ctx.closePath(); ctx.fillStyle = miss ? col : '#020301'; ctx.fill();
+          if (fresh) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.setLineDash([3, 3]); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+          const way = up ? 'higher' : 'lower', word = up ? 'green' : 'red';
+          const told = fresh ? 'Too new to count: fewer than ' + H + ' candles after it.' + (!e ? '' : e.ok ? ' Estimate: a ' + way + ' close ' + H + ' candles on. ' + e.good + ' of ' + e.n + ' earlier ' + word + ' dots on this chart were followed by one (' + e.pct + '%; any candle: ' + e.basePct + '%), and their middle move was ' + (e.med > 0 ? '+' : '') + e.med + '%. A small sample: it can be wrong.' : ' ' + esc(e.why))
+            : H + ' candles later the close was ' + (s.after >= 0 ? '+' : '') + s.after + '%: ' + (miss ? 'not the dot’s way.' : 'the dot’s way.');
+          hits.push({ x, y, r: 12, html: '<b class="' + (up ? 'cta-up' : 'cta-down') + '">' + (up ? 'Buy signal' : 'Sell signal') + '</b> · ' + s.n + ' rules agree<br>' + s.rules.map((x) => '• ' + esc(x)).join('<br>') + '<br><i>' + told + ' A best estimate from maths. Not advice.</i>' });
+        }
       }
       ctx.restore();
     }

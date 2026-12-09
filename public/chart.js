@@ -159,6 +159,18 @@
     window.__chartTA = window.__chartTA || new Promise((res) => { const sc = document.createElement('script'); sc.src = '/chartta.js'; sc.onload = () => res(window.ChartTA || null); sc.onerror = () => { window.__chartTA = null; res(null); }; document.head.appendChild(sc); });
     window.__chartTA.then((TA) => { if (TA) cb(TA); });
   }
+  // the indicator list (public/indicators.js): read once a page, and only when a chart is on it
+  function withInd(cb) {
+    if (window.Indicators) return cb(window.Indicators);
+    window.__chartInd = window.__chartInd || new Promise((res) => { const sc = document.createElement('script'); sc.src = '/indicators.js'; sc.onload = () => res(window.Indicators || null); sc.onerror = () => { window.__chartInd = null; res(null); }; document.head.appendChild(sc); });
+    window.__chartInd.then((I) => { if (I) cb(I); });
+  }
+  // the pool chart's candles for the indicators: the history the server sent, not the live ticks drawn after it
+  function indRows(host) {
+    const d = host._data;
+    if (!d || !Array.isArray(d.candles) || d.tf !== (host.dataset.tf || '1h')) return [];
+    return d._indRows || (d._indRows = d.candles.filter((c) => c && c.c > 0).map((c) => [c.t * 1000, c.o > 0 ? c.o : c.c, c.h > 0 ? c.h : c.c, c.l > 0 ? c.l : c.c, c.c, c.v > 0 ? c.v : null]));
+  }
   // the pool chart's question for the analysis: the same candles this chart has on screen (null while they are being read)
   function taQuery(host) {
     const d = host._data, tf = host.dataset.tf || '1h';
@@ -343,7 +355,7 @@
 
     drawMarkers(ctx, cv, data);
     // chart patterns and signal dots, when a verified member has switched them on (public/chartta.js). A line chart: dots sit by the close
-    if (cv._ta) cv._ta.draw(ctx, { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true, fs,
+    const geo = { x: (t) => px(t / 1000), y: py, left: PAD.l, right: W - PAD.r, top: PAD.t, bottom: H - PAD.b, useClose: true, fs,
       // where the price line runs between two pixels, the stretch between two points included: a label keeps off it
       span: (x0, x1) => {
         let a = Infinity, b = -Infinity; const see = (yy) => { if (yy < a) a = yy; if (yy > b) b = yy; };
@@ -354,7 +366,9 @@
         }
         return b >= a ? [a, b] : null;
       },
-      tAt: (xx) => (t0 + ((xx - PAD.l) / Math.max(1, W - PAD.l - PAD.r)) * (t1 - t0)) * 1000, pAt: (yy) => yMin + (1 - (yy - PAD.t) / Math.max(1, H - PAD.t - PAD.b)) * (yMax - yMin) });
+      tAt: (xx) => (t0 + ((xx - PAD.l) / Math.max(1, W - PAD.l - PAD.r)) * (t1 - t0)) * 1000, pAt: (yy) => yMin + (1 - (yy - PAD.t) / Math.max(1, H - PAD.t - PAD.b)) * (yMax - yMin) };
+    // indicators first (public/indicators.js), then the patterns, dots and drawn lines over them
+    if (cv._ind) cv._ind.draw(ctx, geo); if (cv._ta) cv._ta.draw(ctx, geo);
     drawCrosshair(ctx, cv, data);
   }
 
@@ -1227,6 +1241,14 @@
         linesKey: () => (host.dataset.pair && host.dataset.token ? 'pair:' + (host.dataset.chain || 'robinhood') + ':' + host.dataset.pair.toLowerCase() + ':' + host.dataset.token.toLowerCase() : null),
         fmt: (v) => fmtPrice(v, quoteUsd(host._data || {}), (host._data || {}).quote), redraw: () => { if (!host._dead && host._data) paint(host, true); } });
       host.querySelector('canvas')._ta = host._ta;
+      // the 📊 Indicators switch joins the same row of tools: worked in the browser from this chart's candles, open to everyone
+      withInd((I) => {
+        if (host._dead || !host._wired || host._ind) return;
+        host._ind = I.attach({ bar: host.querySelector('.oc-ta'), after: host.querySelector('.cta-box'), btnClass: 'oc-mk', stage: host.querySelector('.oc-plot'), candles: () => indRows(host),
+          scale: () => quoteUsd(host._data || {}) || 1, redraw: () => { if (!host._dead && host._data) paint(host, true); } });
+        host.querySelector('canvas')._ind = host._ind;
+        if (host._data) paint(host, true);
+      });
     });
     // kept on the host so destroy() can take it off again: a host wired twice must not answer every click twice
     host._onClick = (e) => {
@@ -1302,6 +1324,7 @@
     host._seq = (host._seq || 0) + 1;
     stopTicking(host);
     if (host._ta) { host._ta.stop(); host._ta = null; const c = host.querySelector('canvas'); if (c) c._ta = null; }
+    if (host._ind) { host._ind.stop(); host._ind = null; const c = host.querySelector('canvas'); if (c) c._ind = null; }
     clearTimeout(host._againTimer); host._againTimer = null;
     if (host._onResize) { window.removeEventListener('resize', host._onResize); host._onResize = null; }
     if (host._onVis) { document.removeEventListener('visibilitychange', host._onVis); host._onVis = null; }

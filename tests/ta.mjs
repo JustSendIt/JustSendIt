@@ -125,6 +125,25 @@ try {
     const small = TA.analyse(walk(75, 3), {});
     check('  ...on a short chart both are null', small.ok && small.record.up.pct === null && small.record.down.pct === null && /too few/.test(small.record.up.why), JSON.stringify(small.record.up));
     check('the record says it is a sample of the past, not a forecast', /not a forecast/.test(R.note) && /sample/.test(R.note));
+    /* the estimate (owner, 2026-12-09: "show the signal on the candle, try to be predictive but honest") */
+    check('every dot with ' + H + ' candles after it says whether the close went its way; a newer one says null', full.signals.every((s) => (s.after === null ? s.hit === null : s.hit === (s.dir === 'up' ? cs[idx.get(s.t) + H][4] > cs[idx.get(s.t)][4] : cs[idx.get(s.t) + H][4] < cs[idx.get(s.t)][4]))));
+    const med = (dir) => { const a = full.signals.filter((s) => s.dir === dir && s.after !== null).map((s) => { const i = idx.get(s.t); return (cs[i + H][4] / cs[i][4] - 1) * 100; }).sort((x, y) => x - y), m = a.length >> 1; return a.length ? (a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) : null; };
+    const honest = (dir, x, basePct) => {
+      const e = x.est; if (!e) return false;
+      const pct = x.n ? Math.round((x.good / x.n) * 100) : null, m = x.n ? Math.round(med(dir) * 100) / 100 : null, goes = dir === 'up' ? m > 0 : m < 0;
+      if (x.n < TA.MIN_SAMPLE) return e.ok === false && /No estimate/.test(e.why) && e.why.includes(TA.MIN_SAMPLE + ' are needed');
+      if (pct <= basePct) return e.ok === false && /no better than any candle/.test(e.why);
+      if (!goes) return e.ok === false && /the middle move/.test(e.why);
+      return e.ok === true && e.n === x.n && e.good === x.good && e.pct === pct && e.basePct === basePct && near(e.med, m, 1e-9) && e.horizon === H;
+    };
+    check('an estimate is given only with ' + TA.MIN_SAMPLE + ' earlier dots, a share better than any candle’s and a middle move the dot’s way; otherwise the reason', honest('up', R.up, R.base.upPct) && honest('down', R.down, R.base.downPct), JSON.stringify([R.up.est, R.down.est]));
+    // every branch, on made-up markets: at least one chart gives an estimate, one says too few, and one says no better or the wrong way
+    { const seen = { ok: 0, few: 0, flat: 0, bad: 0 }; let all = true;
+      for (let sd = 1; sd <= 40; sd++) { const cc = walk(sd % 2 ? 900 : 140, sd), a = TA.analyse(cc, {}); if (!a.ok) continue; const ix = new Map(cc.map((c, i) => [c[0], i]));
+        for (const dir of ['up', 'down']) { const x = a.record[dir], e = x.est, b = dir === 'up' ? a.record.base.upPct : a.record.base.downPct;
+          if (e.ok) { seen.ok++; if (!(x.n >= TA.MIN_SAMPLE && e.pct > b && (dir === 'up' ? e.med > 0 : e.med < 0))) all = false; }
+          else { if (/are needed/.test(e.why)) seen.few++; else if (/no better/.test(e.why)) seen.flat++; else if (/middle move/.test(e.why)) seen.bad++; else all = false; if (typeof e.why !== 'string' || e.why.length < 20) all = false; } } }
+      check('over 40 made-up markets no estimate is ever given without its three conditions, and every refusal says why', all && seen.ok > 0 && seen.few > 0 && seen.flat + seen.bad > 0, JSON.stringify(seen)); }
     check('no volume on the candles: the volume rule is never claimed', TA.analyse(cs.map((c) => c.slice(0, 5)), {}).signals.every((s) => !s.rules.some((r) => /volume/.test(r))) && full.now.volume === true);
     check('the state now: trend, RSI and the averages, read from the last finished candle', ['up', 'down', 'sideways'].includes(full.now.trend) && full.now.rsi >= 0 && full.now.rsi <= 100 && full.now.close === cs[last][4] && full.now.ema50 > 0);
   }
@@ -220,10 +239,15 @@ try {
     check('a visitor who may not use it is told why, with the way in, and the switches go back off', /for verified Send members\. <a href="\/profile">Sign in<\/a>/.test(CT) && /<a href="\/profile">Verify on your dashboard<\/a>/.test(CT) && /on = \{ patterns: false, signals: false \}; save\(on\); data = null/.test(CT));
     check('every dot’s card names its rules, what followed it, and that it is not advice', /' rules agree<br>'/.test(CT) && /candles later the close was/.test(CT) && /Too new to count/.test(CT) && (CT.match(/Not advice\./g) || []).length >= 3);
     check('the words under the chart count the earlier dots beside every candle, and call it a sample', /earlier ones were followed by a/.test(CT) && /any candle: /.test(CT) && /a small sample, not a forecast/.test(CT));
+    check('a dot is drawn on its own candle, at the close: solid when the close went its way, hollow when it did not, ringed when too new', /y = clamp\(g\.y\(s\.close\), g\.top \+ 10, g\.bottom - 10\)/.test(CT) && !/\+ \(up \? 18 : -18\)/.test(CT) && /ctx\.fillStyle = miss \? '#020301' : col;/.test(CT) && /if \(fresh\) \{ ctx\.beginPath\(\); ctx\.arc\(x, y, r \+ 5/.test(CT) && /● Solid: the close went its way/.test(CT) && /○ Hollow: it did not/.test(CT));
+    check('a new dot’s estimate is drawn only when the server gave one, as a dashed line to the middle move with the count behind it', /if \(fresh && e && e\.ok && tfMs\)/.test(CT) && /'est\. ' \+ \(e\.med > 0 \? '\+' : ''\) \+ e\.med \+ '% · ' \+ e\.good \+ ' of ' \+ e\.n/.test(CT) && /A small sample: it can be wrong\./.test(CT) && /esc\(e\.why\)/.test(CT) && /tfMs: r\.tfMs \|\| null/.test(LIB));
+    check('the estimate is worked on the server with the rest of the maths, never in the browser', /const est = \(dir, r, basePct\) =>/.test(LIB) && !/median|basePct <|pct <= /.test(said(CT)));
+    check('a pattern is green when bullish, red when bearish and gold when neither, with the word and an arrow beside the colour', /const LEAN = \{ up: 'bullish \(leans up\)', down: 'bearish \(leans down\)', none: 'neutral \(leans neither way\)' \};/.test(CT) && /const ARROW = \{ up: '▲ ', down: '▼ ', none: '◆ ' \};/.test(CT) && /label\(ctx, ARROW\[p\.bias\] \+ p\.name/.test(CT) && /const colour = \(bias\) => \(bias === 'up' \? UP : bias === 'down' \? DOWN : FLAT\);/.test(CT) && /▲ Green: bullish/.test(CT) && /▼ Red: bearish/.test(CT));
+    check('the words on a chart are dark on a solid tag of their own colour, and a step bigger on a wide chart', /const wide = g\.right - g\.left >= 600/.test(CT) && /ctx\.font = '800 ' \+ n \+ 'px Rubik/.test(CT) && /ctx\.fillStyle = col; ctx\.fill\(\);/.test(CT) && /ctx\.fillStyle = '#020301'; ctx\.fillText\(text, x \+ pad, y \+ 0\.5\);/.test(CT));
     const claims = /high[- ]probability|guarantee|sure thing|can.t lose|will (rise|fall|pump|dump|go up|go down)|perfect/i;
     check('nothing in the code’s own voice promises a result or calls the analysis perfect or high probability', !claims.test(said(CT)) && !claims.test(said(LIB)));
-    check('the live chart draws the layer inside its own picture and asks for its own candles', /ta\.draw\(ctx, \{ x: \(t\) => x\(t \+ m \/ 2\), y,/.test(FC) && /'kind=live&sym=' \+ sym \+ '&venue=' \+ venue \+ '&tf=' \+ tf/.test(FC) && /if \(ta\) ta\.stop\(\);/.test(FC));
-    check('the pool chart does the same, on every chain it draws', /cv\._ta\.draw\(ctx, \{ x: \(t\) => px\(t \/ 1000\), y: py,/.test(OC) && /return 'kind=pair&'/.test(OC) && /'chain=' \+ encodeURIComponent\(host\.dataset\.chain\)/.test(OC) && /host\._ta\.stop\(\); host\._ta = null;/.test(OC));
+    check('the live chart draws the layer inside its own picture and asks for its own candles', /const geo = \{ x: \(t\) => x\(t \+ m \/ 2\), y,/.test(FC) && /if \(ta\) ta\.draw\(ctx, geo\);/.test(FC) && /'kind=live&sym=' \+ sym \+ '&venue=' \+ venue \+ '&tf=' \+ tf/.test(FC) && /if \(ta\) ta\.stop\(\);/.test(FC));
+    check('the pool chart does the same, on every chain it draws', /const geo = \{ x: \(t\) => px\(t \/ 1000\), y: py,/.test(OC) && /if \(cv\._ta\) cv\._ta\.draw\(ctx, geo\);/.test(OC) && /return 'kind=pair&'/.test(OC) && /'chain=' \+ encodeURIComponent\(host\.dataset\.chain\)/.test(OC) && /host\._ta\.stop\(\); host\._ta = null;/.test(OC));
     check('  ...its marker switches leave the analysis switches alone', /if \(!mk \|\| mk\.dataset\.ta\) return;/.test(OC));
     check('both fetch the drawing code themselves, once a page', (FC.match(/sc\.src = '\/chartta\.js'/g) || []).length === 1 && (OC.match(/sc\.src = '\/chartta\.js'/g) || []).length === 1 && /window\.__chartTA = window\.__chartTA \|\|/.test(FC) && /window\.__chartTA = window\.__chartTA \|\|/.test(OC));
     check('the live chart itself still never says buy or sell', !/\bbuy\b|\bsell\b/i.test(said(FC)));
@@ -288,7 +312,19 @@ try {
     check('  ...never past the older half of the chart: with candles all along, it keeps its place at the left', p.x === 4 && p.y === 150, JSON.stringify(p));
     p = place(590, 500, 80, 8, G(() => null));
     check('a label is always inside the plot', p.x === 600 - 80 - 2 && p.y === 300 - 8 - 1);
-    check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ 10, at = placeLabel\(x, y, w, hh, g, along\); x = at\.x; y = at\.y;/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
+    /* and off each other (2026-12-09: two level labels and two estimates were drawn one over the other) */
+    const hitRect = (q, w, hh, r) => q.x < r.x + r.w && q.x + w > r.x && q.y + hh > r.y - r.hh && q.y - hh < r.y + r.hh;
+    const one = { x: 400, y: 100, w: 80, hh: 8 };
+    p = place(400, 104, 80, 8, G(() => null), false, [one]);
+    check('a label wanted where another already is moves clear of it', !hitRect(p, 80, 8, one) && p.x === 400, JSON.stringify(p));
+    p = place(400, 100, 80, 8, G(() => null), false, [one, { x: 400, y: 80, w: 80, hh: 8 }, { x: 400, y: 120, w: 80, hh: 8 }]);
+    check('  ...and clear of a stack of them', [one, { x: 400, y: 80, w: 80, hh: 8 }, { x: 400, y: 120, w: 80, hh: 8 }].every((r) => !hitRect(p, 80, 8, r)), JSON.stringify(p));
+    p = place(400, 100, 80, 8, G(() => [90, 140]), false, [{ x: 400, y: 78, w: 80, hh: 8 }]);
+    check('  ...and still never onto the candles to get away from one', !over(p, 80, 8, [90, 140]) && !hitRect(p, 80, 8, { x: 400, y: 78, w: 80, hh: 8 }), JSON.stringify(p));
+    p = place(4, 150, 90, 8, G(() => null), true, [{ x: 4, y: 152, w: 90, hh: 8 }]);
+    check('a level’s label steps along its own line past another level’s label', p.y === 150 && p.x >= 4 + 90 + 4, JSON.stringify(p));
+    check('the overlay remembers each label it draws for the next one to avoid, afresh every drawing', /placed\.push\(\{ x, y, w, hh \}\);/.test(CT) && /hits = \[\]; placed = \[\]; geo = g;/.test(CT));
+    check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ pad \* 2, at = placeLabel\(x, y, w, hh, g, along, placed\); x = at\.x; y = at\.y;/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
     check('both charts say where the price runs, so the placer can ask', /span: \(x0, x1\) => \{ const ln = style === 'line' \|\| cw < 2\.4;/.test(FC) && /const t = y\(ln \? c\[4\] : c\[2\]\), u = y\(ln \? c\[4\] : c\[3\]\);/.test(FC) && /span: \(x0, x1\) => \{\s*let a = Infinity, b = -Infinity; const see = /.test(OC));
   }
 } catch (e) {

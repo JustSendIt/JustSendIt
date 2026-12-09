@@ -34,6 +34,12 @@
     window.__chartTA = window.__chartTA || new Promise((res) => { const sc = document.createElement('script'); sc.src = '/chartta.js'; sc.onload = () => res(window.ChartTA || null); sc.onerror = () => { window.__chartTA = null; res(null); }; document.head.appendChild(sc); });
     window.__chartTA.then((TA) => { if (TA) cb(TA); });
   }
+  // the indicator list (public/indicators.js): read once a page, and only when a chart is on it
+  function withInd(cb) {
+    if (window.Indicators) return cb(window.Indicators);
+    window.__chartInd = window.__chartInd || new Promise((res) => { const sc = document.createElement('script'); sc.src = '/indicators.js'; sc.onload = () => res(window.Indicators || null); sc.onerror = () => { window.__chartInd = null; res(null); }; document.head.appendChild(sc); });
+    window.__chartInd.then((I) => { if (I) cb(I); });
+  }
 
   function mount(box, opt) {
     opt = opt || {};
@@ -124,10 +130,12 @@
           ctx.fillRect(xx - bw / 2, Math.min(yo, yc), bw, Math.max(1, Math.abs(yc - yo)));
         }
       }
-      if (ta) ta.draw(ctx, { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4, fs,
+      const geo = { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4, fs,
         // where the price runs between two pixels (highs to lows, or the closes on a line chart): a label keeps off it
         span: (x0, x1) => { const ln = style === 'line' || cw < 2.4; let a = Infinity, b = -Infinity; for (const c of seen) { const xa = x(c[0]); if (xa + cw < x0 || xa > x1) continue; const t = y(ln ? c[4] : c[2]), u = y(ln ? c[4] : c[3]); if (t < a) a = t; if (u > b) b = u; } return b >= a ? [a, b] : null; },
-        lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) });
+        lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) };
+      // indicators first (public/indicators.js), then the patterns, dots and drawn lines over them
+      if (ind) ind.draw(ctx, geo); if (ta) ta.draw(ctx, geo);
       ctx.restore();
       // the last trade: a line across and its price on the scale
       const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
@@ -247,12 +255,14 @@
       else if (b.dataset.act === 'reset') { span = SHOWN * ms(); tEnd = null; yMode = 'fit'; moved(); }
     };
     for (const bar of box.querySelectorAll('.lm-bar')) bar.addEventListener('click', onBar);
-    let ta = null;
+    let ta = null, ind = null;
     withTA((TA) => {
       if (dead) return;
       ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), redraw: () => drawSoon(),
         canvas: cv, linesKey: () => 'live:' + sym, quiet: () => { hover = null; tip.hidden = true; },
         query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) });
+      // the 📊 Indicators switch joins the same row of tools: worked in the browser from these candles, open to everyone
+      withInd((I) => { if (dead || ind) return; ind = I.attach({ bar: $('.fc-ta'), after: $('.cta-box'), btnClass: 'lm-range', stage: $('.fc-stage'), candles: () => cs, redraw: () => drawSoon() }); drawSoon(); });
     });
 
     /* ----- a trade heard: into the candle being made, or a new one ----- */
@@ -305,7 +315,7 @@
         if (sym + venue + tf !== was) load(false);
       },
       get: () => ({ sym, venue, tf }),
-      stop() { dead = true; gen++; if (ta) ta.stop(); if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
+      stop() { dead = true; gen++; if (ta) ta.stop(); if (ind) ind.stop(); if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     };
     const ro = 'ResizeObserver' in window ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(stage);
     // a hidden tab lets its stream go and reads the chart again when it is looked at
