@@ -12195,7 +12195,13 @@ const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mk
     cols: [['rank', 'Rank'], ['username', 'Username'], ['points', 'Points'], ['level', 'Level'], ['title', 'Title'], ['og', 'OG tier']], q: ['username'] },
   { id: 'competition', group: 'Send API public views', title: 'This week\'s competition', description: 'The weekly standings, the top 20 as the public board and the Send API show them.',
     mem: () => { const { win, rows } = competitionStandings(); return rows.slice(0, 20).map((r) => ({ week: win.key, rank: r.rank, username: r.username, points: r.pts })); },
-    cols: [['week', 'Week'], ['rank', 'Rank'], ['username', 'Username'], ['points', 'Points']], q: ['username'] },
+    cols: [['week', 'Week'], ['rank', 'Rank'], ['username', 'Username'], ['points', 'Points']], q: ['username'] },  // Market Data's News view (lib/news.js): what the public feeds published and how each source is doing. Nothing about a visitor.
+  { id: 'news_stories', group: 'News', title: 'News — stories', description: 'The stories the News view lists (the newest 200): the publisher\'s headline, who carried it, how it is backed, and the link. From public feeds; outlets\' article text is never kept.',
+    mem: () => NEWS.admin().stories,
+    cols: [['at', 'First seen'], ['title', 'Headline'], ['backing', 'Backing'], ['sources', 'Sources'], ['sorting', 'Sorting'], ['topics', 'Topics'], ['link', 'Link']], q: ['title', 'sources', 'topics', 'backing'] },
+  { id: 'news_sources', group: 'News', title: 'News — sources and their health', description: 'Every source and schedule the news reader asks: when it was last asked, when it last answered, and the reason when it did not (a refusal is shown, never worked around).',
+    mem: () => NEWS.admin().sources,
+    cols: [['at', 'Last asked'], ['source', 'Source'], ['kind', 'Kind'], ['read', 'Read'], ['answered_at', 'Last answered'], ['problem', 'Problem'], ['items', 'Items last read']], q: ['source', 'kind', 'problem'] },
 ]);
 const ADMIN_COLLECTED_BY_ID = new Map(ADMIN_COLLECTED.map((d) => [d.id, d]));
 const admFrom = (d) => d.from || d.table;
@@ -16625,7 +16631,7 @@ function settleBeta() {
 
    Deliberately NOT a security boundary on private data — that is what sessions and the per-route guards
    are for. This decides who may make an account. */
-const TOS_VERSION = '2026-12-09';   // 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
+const TOS_VERSION = '2026-12-10';   // 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
 /* The terms-acceptance step is HIDDEN unless TOS_GATE=1: the page, the scroll-to-the-end box and the
    need_tos refusal all sit behind this one switch. The tests run with it on so the flow stays covered. */
 const TOS_GATE = process.env.TOS_GATE === '1';
@@ -17946,6 +17952,16 @@ const FG = require('./lib/feargreed.js').createFearGreed({
   liquidity: (sym) => { const v = LIQ.view(sym, now(), 1), fresh = v.depth && now() - v.depth.at < 30 * 60e3; return { fundingPct8h: v.perps ? v.perps.fundingMedianPct8h : null, longShort: v.perps && v.perps.longShort ? v.perps.longShort.ratio : null, depth2: fresh ? v.depth['2'] : null }; },
 });
 FG.start();
+/* ----- Market Data's News view (owner, 2026-12-10; lib/news.js, lib/news/): the trading bot's news reader. Free public feeds,
+   official bodies first, read slowly under the site's own name with each site's robots.txt obeyed; every story is served with
+   its sources, and no outlet's article or description is. Its store is a file of its own (data/news.db): what public feeds
+   published, nothing about a visitor, and not in the backups. On where the collectors are on; NEWS_COLLECT=0 switches it off
+   alone, NEWS_COLLECT=1 on alone. ----- */
+const NEWS_ON = process.env.NEWS_COLLECT === '1' || (MKT_COLLECT_ON && process.env.NEWS_COLLECT !== '0');
+const NEWS = require('./lib/news.js').createNews({
+  file: path.join(DATA_DIR, 'news.db'), now, rateLimit, clientIp, userAgent: HONEST_UA, log: (m) => console.warn(m), enabled: () => NEWS_ON,
+});
+NEWS.start();
 /* ----- Chart patterns and signal dots (owner, 2026-12-09; lib/ta.js): textbook technical analysis worked out from the candles a
    chart already shows, for verified members only (the same gate as Paper Trading). It reads nothing new: the live chart's
    candles (LIVE.candles) or the pool chart's (buildCandles at home, GeckoTerminal's through mc() elsewhere). ----- */
@@ -18123,6 +18139,8 @@ const server = http.createServer(async (req, res) => {
       /* ---- Market Data's live chart and the Send Fear & Greed Index (public; lib/livechart.js, lib/feargreed.js) ---- */
       if (p.startsWith('/api/live/')) return LIVE.api(req, res, p, url);
       if (p === '/api/feargreed') return FG.api(req, res, p, url, send, bad);
+      /* ---- Market Data's News view (public; lib/news.js): stories with their sources, the level, the scheduled releases ---- */
+      if (p === '/api/news' || p === '/api/news/story') return NEWS.api(req, res, p, url, send, bad);
       if (p.startsWith('/api/perps/')) return PERPS.api(req, res, p, me, url);
       /* ---- the participation gate: ask for the check, and watch it ---- */
       if (p === '/api/holder/state' && req.method === 'GET') {
@@ -24127,6 +24145,7 @@ function shutdown(signal) {
   force.unref();
   server.close(() => { closeDb(); clearTimeout(force); process.exit(0); });
   try { LIVE.stop(); } catch {}   // the live chart's streams are ended here (the pages open them again) and its venue sockets closed
+  try { NEWS.stop(); } catch {}   // the news reader stops asking, and its store is closed
   // Free idle keep-alive sockets immediately, and forcibly close any that linger after in-flight requests finish,
   // so server.close()'s callback actually fires promptly instead of waiting out keepAliveTimeout (65s).
   try { server.closeIdleConnections(); } catch {}

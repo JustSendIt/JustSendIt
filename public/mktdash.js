@@ -7,6 +7,7 @@
  *     figures under it (the Liquidity Map's perps figures and the Fear & Greed chip).
  *   - Fear & Greed is the index (fgpage.js). Liquidity is the heat map (liqmap.js, mounted by liqpage.js while its view shows).
  *   - Market map is the bubble map, read the first time its view opens (market.js, through window.MarketDex).
+ *   - News is the news reader (newspage.js): stories with their sources, read while its view shows; an open story is ?story=.
  *   - Chains, Tokens, RWAs, Watchlist and Calls are Market Data's own lists and main view; Search is its search box.
  * The view is in the address as ?view= (and the chart's coin as ?sym=), so a link opens where it was copied. Old links keep
  * working: ?tab=rwa|watch|calls, ?token=, ?chain= open their list, #mkt-liq the Liquidity view and #mkt-map the map.
@@ -18,9 +19,9 @@
   const rail = $('md-rail');
   if (!rail) return;
   const tabs = [...rail.querySelectorAll('.md-tab[data-view]')];
-  const panels = { chart: $('md-v-chart'), fg: $('md-v-fg'), liq: $('md-v-liq'), map: $('md-v-map'), markets: $('md-v-markets') };
+  const panels = { chart: $('md-v-chart'), fg: $('md-v-fg'), liq: $('md-v-liq'), map: $('md-v-map'), news: $('md-v-news'), markets: $('md-v-markets') };
   const VIEWS = {
-    chart: { panel: 'chart' }, fg: { panel: 'fg' }, liq: { panel: 'liq' }, map: { panel: 'map' },
+    chart: { panel: 'chart' }, fg: { panel: 'fg' }, liq: { panel: 'liq' }, map: { panel: 'map' }, news: { panel: 'news' },
     chains: { panel: 'markets', tab: 'chains' }, tokens: { panel: 'markets', tab: 'tokens' }, rwa: { panel: 'markets', tab: 'rwa' },
     watch: { panel: 'markets', tab: 'watch' }, calls: { panel: 'markets', tab: 'calls' }, search: { panel: 'markets', focus: 'mkt-q' },
   };
@@ -28,7 +29,7 @@
   const viewOfTab = (t) => Object.keys(VIEWS).find((k) => VIEWS[k].tab === t) || null;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const big = (n) => (n == null || !Number.isFinite(n) ? '—' : '$' + (Math.abs(n) >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.abs(n) >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : n.toFixed(0)));
-  let view = null, sym = 'ETH', chart = null, fg = null, chip = null, statT = null;
+  let view = null, sym = 'ETH', chart = null, fg = null, news = null, chip = null, statT = null;
   // what this browser last chose for the chart's venue and candle width (never the coin: the page opens on ETH)
   const pref = { get() { try { const j = JSON.parse(localStorage.getItem('md-chart') || '{}'); return { venue: j.v === 2 && ['all', 'coinbase', 'kraken', 'hyperliquid'].includes(j.venue) ? j.venue : 'all', tf: ['1s', '5s', '1m', '5m', '15m', '1h', '1d'].includes(j.tf) ? j.tf : '1m' }; } catch { return { venue: 'all', tf: '1m' }; } },
     set(o) { try { localStorage.setItem('md-chart', JSON.stringify({ v: 2, venue: o.venue, tf: o.tf })); } catch {} } };
@@ -48,12 +49,13 @@
     if (h === '#mkt-liq') return 'liq';
     if (h === '#mkt-map') return 'map';
     if (h === '#mkt-fg') return 'fg';
+    if (h === '#mkt-news') return 'news';
     return 'chart';
   }
   function wantedSym() { const s = String(new URLSearchParams(location.search).get('sym') || '').toUpperCase(); return SYMS.includes(s) ? s : 'ETH'; }
   // Market Data's own address words: they name what its lists and main view show, so they go when another view is on screen
   const MKT_KEYS = ['chain', 'token', 'window', 'from', 'to', 'tchain', 'tab', 'rview', 'rsort', 'rdir', 'rkind', 'rissuer', 'cwin', 'q'];
-  const TITLES = { fg: 'Fear & Greed Index', liq: 'Liquidity Map', map: 'Market map' }, TAIL = ' · Market Data — Just Send It';
+  const TITLES = { fg: 'Fear & Greed Index', liq: 'Liquidity Map', map: 'Market map', news: 'News' }, TAIL = ' · Market Data — Just Send It';
   function writeTitle() { const mk = VIEWS[view].panel === 'markets'; document.title = mk ? ((window.MarketDex && MarketDex.title && MarketDex.title()) || 'Market Data — Just Send It') : (view === 'chart' ? sym + ' live chart' : TITLES[view]) + TAIL; }
   function writeView() {
     writeTitle();
@@ -61,9 +63,10 @@
       if (VIEWS[view].panel === 'markets' && window.MarketDex && MarketDex.sync) return MarketDex.sync();   // market.js writes the lists' address, this view in it
       const u = new URL(location.href);
       for (const k of MKT_KEYS) u.searchParams.delete(k);
+      if (view !== 'news') u.searchParams.delete('story');   // an open story belongs to the News view (newspage.js writes it)
       if (view === 'chart') u.searchParams.delete('view'); else u.searchParams.set('view', view);
       if (view === 'chart' && sym !== 'ETH') u.searchParams.set('sym', sym); else u.searchParams.delete('sym');
-      if (['#mkt-liq', '#mkt-map', '#mkt-fg'].includes(u.hash)) u.hash = '';
+      if (['#mkt-liq', '#mkt-map', '#mkt-fg', '#mkt-news'].includes(u.hash)) u.hash = '';
       const next = u.pathname + u.search + u.hash;
       if (next !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', next);
     } catch {}
@@ -110,6 +113,7 @@
     if (opts.write !== false) writeView(); else writeTitle();
     if (v === 'chart') chartOn(); else if (was === 'chart') chartOff();
     if (v === 'fg') { const host = $('md-fg'); if (host && !fg && window.FearGreed) fg = FearGreed.mount(host, { sym: 'ALL' }); } else if (fg) { fg.stop(); fg = null; const host = $('md-fg'); if (host) host.innerHTML = ''; }
+    if (v === 'news') { const host = $('md-news'); if (host && !news && window.NewsDesk) news = NewsDesk.mount(host); } else if (news) { news.stop(); news = null; const host = $('md-news'); if (host) host.innerHTML = ''; }
     if (v === 'map' && window.MarketDex) MarketDex.openMap();
     document.dispatchEvent(new CustomEvent('mktdash:view', { detail: { view: v, was } }));   // liqpage.js runs the heat map only while its view shows
     // a press on Search goes to the search box; the arrow keys stay on the rail
@@ -140,7 +144,7 @@
   // a chain opened from a glance tile, or anything else opened into the main view, shows the lists and that view
   document.addEventListener('market:open', () => { if (VIEWS[view].panel !== 'markets') { setView(viewOfTab(window.MarketDex ? MarketDex.tab() : 'chains') || 'chains', { write: false }); setTimeout(writeView, 0); } });
   window.addEventListener('popstate', () => { const v = wanted(), s = wantedSym(); if (s !== sym) { sym = s; paintSyms(); if (chart) chart.set({ sym }); } if (v !== view) setView(v, { write: false }); });
-  window.addEventListener('hashchange', () => { const h = location.hash; if (h === '#mkt-liq') setView('liq'); else if (h === '#mkt-map') setView('map'); else if (h === '#mkt-fg') setView('fg'); });
+  window.addEventListener('hashchange', () => { const h = location.hash; if (h === '#mkt-liq') setView('liq'); else if (h === '#mkt-map') setView('map'); else if (h === '#mkt-fg') setView('fg'); else if (h === '#mkt-news') setView('news'); });
 
   sym = wantedSym();
   setView(wanted(), { write: true });

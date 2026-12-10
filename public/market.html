@@ -93,6 +93,7 @@
       <button class="md-tab" id="md-tab-fg" type="button" role="tab" aria-selected="false" aria-controls="md-v-fg" tabindex="-1" data-view="fg" data-tip="Shows the Send Fear and Greed Index, 0 to 100">🌡️ Fear &amp; Greed</button>
       <button class="md-tab" id="md-tab-liq" type="button" role="tab" aria-selected="false" aria-controls="md-v-liq" tabindex="-1" data-view="liq" data-tip="Shows the heat map of resting buy and sell orders">🔥 Liquidity</button>
       <button class="md-tab" id="md-tab-map" type="button" role="tab" aria-selected="false" aria-controls="md-v-map" tabindex="-1" data-view="map" data-tip="Shows the 100 largest coins as bubbles, by 24 hour change">🫧 Market map</button>
+      <button class="md-tab" id="md-tab-news" type="button" role="tab" aria-selected="false" aria-controls="md-v-news" tabindex="-1" data-view="news" data-tip="Shows crypto and market news, each story with its sources">📰 News</button>
       <p class="md-rail-l" aria-hidden="true">Markets</p>
       <button class="md-tab" id="md-tab-tokens" type="button" role="tab" aria-selected="false" aria-controls="md-v-markets" tabindex="-1" data-view="tokens" data-tip="Lists the most-traded tokens on every chain this site reads">🪙 Tokens</button>
       <button class="md-tab" id="md-tab-chains" type="button" role="tab" aria-selected="false" aria-controls="md-v-markets" tabindex="-1" data-view="chains" data-tip="Lists the chains by TVL, volume, fees and more">⛓️ Chains</button>
@@ -191,6 +192,14 @@
         </div>
       </section>
       </div>
+
+      <!-- the News view (owner, 2026-12-10; newspage.js, from lib/news.js): the trading bot's news reader. Every story ends with
+           its sources; a headline is its publisher's own, and no outlet's article is shown here -->
+      <section class="md-card" id="md-v-news" role="tabpanel" aria-labelledby="md-tab-news" hidden>
+        <div class="md-head"><h2 class="md-h" id="mkt-news">📰 News</h2></div>
+        <p class="md-lede">Crypto and market news with the proof attached. Every story ends with its sources. Headlines are the publishers’ own. Not advice.</p>
+        <div id="md-news"></div>
+      </section>
 
       <!-- the markets: the glance tiles, the search, the lists and the main view they open in -->
       <div class="md-markets" id="md-v-markets" role="tabpanel" aria-labelledby="md-tab-tokens" hidden>
@@ -479,6 +488,7 @@
 <script src="liqpage.js"></script>
 <script src="fastchart.js"></script>
 <script src="fgpage.js"></script>
+<script src="newspage.js"></script>
 <script src="mktdash.js"></script>
 <script src="block0.js"></script>
 <script src="bundlers.js"></script>

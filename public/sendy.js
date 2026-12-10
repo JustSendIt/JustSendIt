@@ -103,6 +103,10 @@
       keywords: ['fear and greed', 'fear & greed', 'fear greed', 'greed index', 'fear index', 'market mood', 'sentiment'],
       answer: 'The Send Fear & Greed Index (the 🌡️ tab on /market) is one number from 0 (extreme fear) to 100 (extreme greed), worked out from six things this site already reads: momentum, volatility, how many of the 100 largest coins are up, funding, OKX\'s long/short ratio and the order books. It is this site\'s own index, not Alternative.me\'s or CNN\'s. A part that cannot be read is left out, and with too few parts there is no number. It forecasts nothing and is never a reason to buy or sell.'
     },
+    'news': {
+      keywords: ['news', 'headlines', 'news tab', 'crypto news', 'sources and proof', 'news level', 'news source', 'news sources'],
+      answer: 'News (the 📰 tab on /market) lists crypto and market news from free public feeds: central banks and regulators first, then news outlets, a hacks list and a headline index. Every story ends with Sources and proof: who published it, what kind of source each is, its own time and a link to the original. A headline is its publisher\'s own, and this site does not check the claim itself. The news level (calm, watch, high) says how much is going on. It is not a forecast and not advice.'
+    },
     'long or short': {
       keywords: ['long or short', 'longs and shorts', 'long short', 'more long', 'more short', 'green ball', 'red ball', 'balls', 'open interest', 'leverage ball'],
       answer: 'Above the Liquidity Map on /market there is one ball for each of BTC, ETH and SOL. Green means more accounts are long than short, red means more are short, and a bigger ball means more dollars in leveraged positions (open interest). The long and short count is OKX accounts only. Tap a ball to see that coin on the map. Not advice.'
