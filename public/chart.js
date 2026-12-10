@@ -175,7 +175,7 @@
   function taQuery(host) {
     const d = host._data, tf = host.dataset.tf || '1h';
     if (!d || (d.points || []).length < 2 || d.tf !== tf || !host.dataset.pair || !host.dataset.token) return null;
-    return 'kind=pair&' + (host.dataset.chain && host.dataset.chain !== 'robinhood' ? 'chain=' + encodeURIComponent(host.dataset.chain) + '&' : '') + 'pair=' + encodeURIComponent(host.dataset.pair) + '&token=' + encodeURIComponent(host.dataset.token) + '&tf=' + encodeURIComponent(tf) + '&hours=' + (HOURS[tf] || 168);
+    return 'kind=pair&' + (host.dataset.chain && host.dataset.chain !== 'robinhood' ? 'chain=' + encodeURIComponent(host.dataset.chain) + '&' : '') + 'pair=' + encodeURIComponent(host.dataset.pair) + '&token=' + encodeURIComponent(host.dataset.token) + '&tf=' + encodeURIComponent(tf) + '&hours=' + (HOURS[tf] || 168) + (avgMany(host) ? '&avg=1' : '');   // the patterns and dots are read on the candles drawn
   }
   const TA_EVERY = { '1s': 15e3, '1m': 60e3 };
   function loadToggles() {
@@ -993,6 +993,57 @@
     paint(host, true);
     if (wait) againLater(host, seq, wait);
   }
+  /* ═══ the pool average (owner, 2026-12-09: "have the prices of charts be an aggregate average of … all liquidity pools
+     available … and also allow people to see individually like it is now but as a secondary option") ═══
+     A pool chart opens on the average of the token's pools. The server (lib/poolavg.js) picks the pools that count, weighs
+     each by its size, and answers with the averaged candles and an `avg` block naming every pool in the average and every
+     pool left out, with the reason. "This pool" charts the opened pool alone, as before. "Pools" lists them all, and any
+     one can be charted alone from the list. The choice between the average and one pool is remembered (jsi:chart-avg);
+     a pool picked from the list is this chart's only. The trades, markers and wallet figures are always one pool's own. */
+  const AVG_KEY = 'jsi:chart-avg', AVG_OUT_SHOWN = 4;
+  const avgPref = () => { try { return localStorage.getItem(AVG_KEY) !== '0'; } catch { return true; } };
+  const avgOn = (host) => host.dataset.avg !== '0';
+  // truly an average of two pools or more: only then do the live price, the patterns and an alert read the average
+  const avgMany = (host) => { const a = host._data && host._data.avg; return !!(avgOn(host) && a && a.on && a.n > 1); };
+  function avgListHTML(host) {
+    const d = host._data || {}, a = d.avg;
+    if (!a) return '<p class="oc-avg-say">The pools are listed once the chart has been read.</p>';
+    const usd = quoteUsd(d);
+    // two pools of one pair on one exchange share a name (two fee tiers), so the address is said as well
+    const row = (p, inIt) => '<li><span><b>' + esc(p.name || 'Pool ' + short(p.pool)) + '</b>' + (p.dex ? ' · ' + esc(p.dex) : '') + (p.name ? ' · ' + esc(short(p.pool)) : '') +
+      ' · ' + (p.reserveUsd > 0 ? fmtUsd(p.reserveUsd) + ' in it' : 'size not read') +
+      (inIt && a.n > 1 && p.share != null ? ' · ' + Math.round(p.share * 100) + '% of the average' : '') +
+      (inIt && p.last > 0 ? ' · last ' + esc(fmtPrice(p.last, usd, d.quote)) : '') +
+      (inIt ? '' : ' · <i>' + esc(p.why || 'left out') + '</i>') + '</span>' +
+      (p.own ? '<i class="oc-avg-me">' + (a.on ? 'the pool you opened' : 'charted now') + '</i>'
+        : '<button class="oc-mk" type="button" data-avg-pool="' + esc(p.pool) + '" data-tip="Charts this one pool’s own trades alone">Chart alone</button>') + '</li>';
+    const head = a.n > 1 ? (a.on ? 'The average is ' + a.n + ' pools, each counted by its size.' : 'This pool alone. The average would be ' + a.n + ' pools, each counted by its size.')
+      : (a.on ? '' : 'This pool alone. ') + (a.why || 'The average is this pool.');
+    // the left-out pools come largest first: the first few are shown, the rest sit behind one disclosure (a busy token has thirty)
+    const outs = a.out || [], first = outs.slice(0, AVG_OUT_SHOWN), rest = outs.slice(AVG_OUT_SHOWN);
+    return '<p class="oc-avg-say">' + esc(head) + '</p><ul class="oc-avg-list">' + a.pools.map((p) => row(p, true)).join('') + '</ul>' +
+      (outs.length ? '<p class="oc-avg-say">Left out of the average:</p><ul class="oc-avg-list">' + first.map((p) => row(p, false)).join('') + '</ul>' +
+        (rest.length ? '<details class="oc-avg-more"><summary>' + rest.length + ' more left out</summary><ul class="oc-avg-list">' + rest.map((p) => row(p, false)).join('') + '</ul></details>' : '') : '') +
+      '<p class="oc-avg-say">An average is worked out here: no pool printed exactly this price. The trades and markers below are one pool’s own. Not advice.</p>';
+  }
+  function renderAvg(host) {
+    const bar = host.querySelector('.oc-avg'), box = host.querySelector('.oc-avg-box');
+    if (!bar || !box) return;
+    const a = host._data && host._data.avg, on = avgOn(host), n = a && a.n ? a.n : null, away = !!host._home && host._home !== host.dataset.pair;
+    // the row is rebuilt, so the control that had the keyboard gets it back (a press inside the list hands it to "Pools")
+    const had = document.activeElement && bar.contains(document.activeElement) ? document.activeElement : null;
+    const key = host._avgFocus || (had ? (had.dataset.avg != null ? '[data-avg="' + had.dataset.avg + '"]' : had.hasAttribute('data-avg-home') ? '[data-avg-home]' : '[data-avg-list]') : null);
+    bar.innerHTML =
+      '<button class="oc-mk' + (on ? ' is-on' : '') + '" type="button" data-avg="1" aria-pressed="' + on + '" data-tip="Charts one price from this token’s pools, each counted by its size">Average' + (n ? ' · ' + n + ' pool' + (n === 1 ? '' : 's') : '') + '</button>' +
+      '<button class="oc-mk' + (on ? '' : ' is-on') + '" type="button" data-avg="0" aria-pressed="' + !on + '" data-tip="Charts this one pool’s own trades alone, as before">This pool</button>' +
+      '<button class="oc-mk" type="button" data-avg-list aria-expanded="' + !!host._avgOpen + '" data-tip="Lists the pools in the average, and those left out and why">Pools ' + (host._avgOpen ? '▴' : '▾') + '</button>' +
+      (away ? '<button class="oc-mk" type="button" data-avg-home data-tip="Goes back to the pool this chart opened on">↩ First pool</button>' : '');
+    box.hidden = !host._avgOpen;
+    box.innerHTML = host._avgOpen ? avgListHTML(host) : '';
+    if (key) { const f = bar.querySelector(key) || bar.querySelector('[data-avg-list]'); if (f) f.focus({ preventScroll: true }); }
+    host._avgFocus = null;
+  }
+
   async function load(host, opts) {
     // a re-ask of the same timeframe (a retry, or a stale chart's refresh) keeps the reader's zoom and words
     const again = !!(opts && opts.again);
@@ -1025,7 +1076,7 @@
       // a pool on another chain (owner, 2026-10-23) names its chain; the server draws its candles from GeckoTerminal
       const chainQ = host.dataset.chain && host.dataset.chain !== 'robinhood' ? 'chain=' + encodeURIComponent(host.dataset.chain) + '&' : '';
       res = await fetch('/api/chart?' + chainQ + 'pair=' + encodeURIComponent(pair) + '&token=' + encodeURIComponent(token) +
-        '&tf=' + encodeURIComponent(tf) + '&hours=' + (HOURS[tf] || 168), { credentials: 'same-origin' });
+        '&tf=' + encodeURIComponent(tf) + '&hours=' + (HOURS[tf] || 168) + '&avg=' + (avgOn(host) ? '1' : 'list'), { credentials: 'same-origin' });   // the average of the token's pools, or this pool alone with the pools listed
       d = await res.json().catch(() => null);
     } catch {}
     if (host._dead || seq !== host._seq) return;      // torn down (destroy), or a newer timeframe was chosen while this was in flight: a failed OLD one must not land
@@ -1067,6 +1118,7 @@
     host._hist = d.points.length;
     host._data = d;
     paint(host);
+    renderAvg(host);
     const tbl = host.querySelector('.oc-table-wrap');
     if (tbl) tbl.innerHTML = tableHTML(d);
     const tape = host.querySelector('.oc-tape-wrap');
@@ -1102,7 +1154,7 @@
     // an old chart says so before anything else: the server marks it `stale`, with `asOf`, when the chain is not answering
     // a stale chart's age is worked out here on every draw (from the server's ageMs), so it never freezes at the minute it arrived
     const ago = d.stale && (d._staleAt || d.asOf) ? Math.max(1, Math.round((Date.now() - (d._staleAt || d.asOf)) / 60000)) : 0;
-    const sum = (ago ? '⚠️ ' + silentWords(host) + ', so this is the chart as it stood ' + ago + ' minute' + (ago === 1 ? '' : 's') + ' ago. ' + (host._reasking ? 'This page asks again every minute while you are looking at it. ' : 'Reload the page to try again. ') : '') + summarise(d);
+    const sum = (ago ? '⚠️ ' + silentWords(host) + ', so this is the chart as it stood ' + ago + ' minute' + (ago === 1 ? '' : 's') + ' ago. ' + (host._reasking ? 'This page asks again every minute while you are looking at it. ' : 'Reload the page to try again. ') : '') + (avgMany(host) ? 'Average of ' + d.avg.n + ' pools. ' : '') + summarise(d);
     const srcChip = host.querySelector('.oc-src');
     const far = farChain(host);   // another chain's candles come from GeckoTerminal, not from a live reserves read
     if (srcChip) srcChip.textContent = ago ? (far ? '📊 GeckoTerminal · as of ' : '⛓️ on-chain · as of ') + new Date(d._staleAt || d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (far ? '📊 GeckoTerminal · ' + farEveryWords(host) : '⛓️ on-chain · live');
@@ -1145,7 +1197,8 @@
     const tick = async () => {
       if (document.hidden || !host.isConnected || !host._visible) return;
       try {
-        const res = await fetch('/api/price?pair=' + encodeURIComponent(pair) + '&token=' + encodeURIComponent(token),
+        // while the chart is the average of two pools or more, the price between candles is their average too
+        const res = await fetch('/api/price?pair=' + encodeURIComponent(pair) + '&token=' + encodeURIComponent(token) + (avgMany(host) ? '&avg=1' : ''),
           { credentials: 'same-origin' });
         const r = await res.json().catch(() => null);
         if (host._dead) return;   // torn down mid-tick (destroy): the interval is already cleared, this answer is nobody's
@@ -1195,6 +1248,7 @@
     if (!host || host._wired) { if (host && host._wired) load(host); return; }
     host._wired = true;
     host._dead = false;   // a host destroy() tore down can be wired again from scratch
+    if (host.dataset.avg !== '0' && host.dataset.avg !== '1') host.dataset.avg = avgPref() ? '1' : '0';   // the average first, unless this reader chose one pool
     // the ⤢ in the head opens the full-screen view (app.js, ChartFull). Inside a .chart-switch the whole switch goes, so its
     // source buttons and Dexscreener / CoinGecko views go too; a chart on its own is its own unit
     if (!host.closest('[data-cf-unit]')) { host.setAttribute('data-cf-unit', ''); if (!host.hasAttribute('data-cf-title')) host.setAttribute('data-cf-title', 'Price chart'); }
@@ -1226,6 +1280,8 @@
           ' title="Drag to stretch or compress the price scale"><span><i class="oc-grab-ico oc-grab-ico-y" aria-hidden="true"></i></span></button>' +
         '<button class="oc-reset" type="button" data-tip="Puts the whole window back and follows the live price" hidden>↺ Fit</button>' +
       '</div>' +
+      // the average of the token's pools first, this pool alone second, and the list of pools behind both (renderAvg fills these)
+      '<div class="oc-avg" role="group" aria-label="Price source"></div><div class="oc-avg-box" hidden></div>' +
       // the marker legend is the home chain's: no layer is read for a pool elsewhere, so no row of toggles is built for one (renderLegend guards the same)
       (farChain(host) ? '' : '<div class="oc-legend" role="group" aria-label="Which markers to show"></div>') +
       // chart tools (public/chartta.js fills these): patterns and signal dots for verified members, and lines anyone can draw
@@ -1255,6 +1311,17 @@
     });
     // kept on the host so destroy() can take it off again: a host wired twice must not answer every click twice
     host._onClick = (e) => {
+      // the average, this pool alone, the list of pools, one pool from the list, or back to the pool the chart opened on
+      const av = e.target.closest('[data-avg],[data-avg-list],[data-avg-pool],[data-avg-home]');
+      if (av && host.contains(av)) {
+        if (av.hasAttribute('data-avg-list')) { host._avgOpen = !host._avgOpen; renderAvg(host); return; }
+        if (av.hasAttribute('data-avg-pool')) { if (!host._home) host._home = host.dataset.pair; host.dataset.pair = av.dataset.avgPool; host.dataset.avg = '0'; host._avgFocus = '[data-avg-list]'; }
+        else if (av.hasAttribute('data-avg-home')) { host.dataset.pair = host._home; host.dataset.avg = avgPref() ? '1' : '0'; host._avgFocus = '[data-avg-list]'; }
+        else { host.dataset.avg = av.dataset.avg === '0' ? '0' : '1'; try { localStorage.setItem(AVG_KEY, host.dataset.avg); } catch {} }
+        renderAvg(host);   // the pressed state at once; the pools' figures follow with the chart
+        load(host);
+        return;
+      }
       const b = e.target.closest('.oc-tf');
       if (b) {
         host.dataset.tf = b.dataset.tf;

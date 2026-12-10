@@ -111,6 +111,10 @@
       keywords: ['indicator', 'indicators', 'rsi', 'macd', 'bollinger', 'bollinger bands', 'moving average', 'ema', 'sma', 'vwap', 'ichimoku', 'stochastic', 'atr', 'adx', 'supertrend', 'parabolic sar', 'obv'],
       answer: 'Press 📊 Indicators under any price chart. Type to search the list, or scroll it: 43 indicators, A to Z, such as RSI, MACD, Bollinger Bands, moving averages, VWAP and Ichimoku. Tap one to switch it on or off, up to eight at once. It is open to everyone and worked in your browser from the chart’s own candles. An indicator is arithmetic on past prices, not a forecast. Not advice.'
     },
+    'pool average': {
+      keywords: ['pool average', 'average price', 'aggregate price', 'aggregate average', 'all pools', 'all venues', 'which pools', 'this pool', 'price source', 'average of pools'],
+      answer: 'Charts open on an average. A pool chart is one price from the token\'s pools, each counted by its size: press This pool to chart one pool alone, or Pools to see every pool in the average and every one left out, with the reason. The live chart on Market Data averages Coinbase, Kraken and Hyperliquid the same way, and each venue can be tapped to chart it alone. An average is worked out here, so no pool or venue printed exactly that price. It is never advice.',
+    },
     'signal alerts': {
       keywords: ['signal alert', 'signal alerts', 'chart alert', 'chart alerts', 'alert on a chart', 'set an alert', 'set alert'],
       answer: 'Signal alerts are for verified Send members. Press 🔔 Alerts under any price chart, pick green dots, red dots or both, and press Set alert on this chart. When a new signal dot lands on a finished candle, one line shows in your bell. You can keep ten alerts and delete any with one tap. Alerts stay on the site, and an alert only says a dot landed. Not advice.'

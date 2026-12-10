@@ -4778,6 +4778,21 @@ code.bd-addr { color: var(--text); }
 .oc-dn { color: var(--red); font-weight: 700; }
 
 .oc-legend { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; }
+/* the average of the token's pools, this pool alone, and the list of pools behind both (chart.js renderAvg) */
+.oc-avg { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; }
+.oc-avg .oc-mk, .oc-avg-box .oc-mk { min-height: 44px; padding-inline: 0.75rem; }
+.oc-avg-box { margin-top: 0.55rem; padding: 0.6rem 0.8rem; border: 1px solid var(--hair); border-radius: 12px; background: rgba(2, 3, 1, 0.45); text-align: left; }
+.oc-avg-box[hidden] { display: none; }
+.oc-avg-say { margin: 0 0 0.4rem; font-size: max(var(--text-floor), 0.85rem); line-height: 1.45; color: var(--text-dim); }
+.oc-avg-box > :last-child { margin-bottom: 0; }
+.oc-avg-list { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.25rem; font-size: max(var(--text-floor), 0.85rem); line-height: 1.35; color: var(--text-dim); }
+.oc-avg-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.6rem; padding: 0.3rem 0.3rem 0.3rem 0.65rem; border: 1px solid var(--hair); border-radius: 12px; overflow-wrap: anywhere; }
+.oc-avg-list li > span { flex: 1 1 12rem; min-width: 0; }
+.oc-avg-list b { color: var(--text); }
+.oc-avg-list i { font-style: normal; }
+.oc-avg-me { padding-right: 0.45rem; font-size: max(var(--text-floor), 0.8rem); color: var(--green-bright); }
+.oc-avg-more summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; font-size: max(var(--text-floor), 0.85rem); color: var(--text); }
+.oc-avg-more[open] summary { margin-bottom: 0.3rem; }
 /* chart patterns and signal dots (public/chartta.js): two switches for verified members, and the words under the chart while a layer is on */
 .oc-ta { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.45rem; }
 .oc-ta:empty { display: none; }

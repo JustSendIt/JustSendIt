@@ -17783,6 +17783,28 @@ FG.start();
    chart already shows, for verified members only (the same gate as Paper Trading). It reads nothing new: the live chart's
    candles (LIVE.candles) or the pool chart's (buildCandles at home, GeckoTerminal's through mc() elsewhere). ----- */
 const TA_TF_MS = { '1s': 1e3, '5s': 5e3, '1m': 60e3, '5m': 300e3, '15m': 900e3, '1h': 3600e3, '1d': 86400e3 };
+/* ----- the pool average (lib/poolavg.js): one price from a token's pools, each counted by its size (owner, 2026-12-09) -----
+   A token's pools come from this site's own market reads (the home chain) or Dexscreener's list (another chain); another
+   pool's candles are read the way the opened pool's are, and only after its quote token is checked by address. */
+const POOLAVG = require('./lib/poolavg.js').createPoolAvg({
+  now,
+  rows: async (chain, token) => {
+    if (chain === 'robinhood') return MKT.poolsOf('robinhood', token);
+    const r = await mc().pools(chain, token);
+    if (!r || !Array.isArray(r.pools)) return null;
+    return r.pools.map((p) => ({ pool: p.address, dex: p.dex, name: ((r.symbol || 'Token') + ' / ' + p.quote.symbol + (p.labels.length ? ' ' + p.labels.join(' ') : '')).slice(0, 80),
+      quoteAddr: p.quote.address, quote: p.quote.symbol, reserveUsd: p.liquidityUsd, createdAt: p.createdAt }));
+  },
+  candles: async (q, pool) => {
+    if (q.chain !== 'robinhood') return mc().poolCandles(q.chain, pool, q.tf, q.hours, q.token, q.quoteAddr);
+    if (!/^0x[0-9a-f]{40}$/.test(pool)) return { error: 'not a pool this site can read from the chain' };
+    if ((await pairQuote(pool, q.token)) !== q.quoteAddr) return { error: 'the chain does not show it paired with this pool’s quote token' };
+    const d = await buildCandles(pool, q.token, q.tf, q.hours);
+    return d && !d.stale && Array.isArray(d.candles) ? { candles: d.candles } : { error: 'could not be read just now' };
+  },
+  spot: async (q, pool) => (/^0x[0-9a-f]{40}$/.test(pool) && (await pairQuote(pool, q.token)) === q.quoteAddr ? spotPrice(pool, q.token) : null),
+});
+const avgMode = (v) => (v === '1' ? 'avg' : v === 'list' ? 'list' : null);   // ?avg=1: the average; ?avg=list: this pool alone, with the pools listed
 /* The two readers behind the Signals switch: a live chart's candles and a pool chart's. Signal alerts (lib/taalerts.js)
    read through the same two, so an alert sees exactly the candles the switch would. */
 const TA_READ = {
@@ -17799,16 +17821,22 @@ const TA_READ = {
     const hours = Math.min(720, Math.max(0.02, Number(q.get('hours')) || 168)), rawPair = String(q.get('pair') || '').trim();
     const shape = (d, source) => (!d || d.error ? { why: (d && d.error) || 'the chart’s candles could not be read just now', tf } : { tf, tfMs: CHART_TF[tf] * 1000, source,
       candles: (d.candles || []).map((c) => [c.t * 1000, c.o, c.h, c.l, c.c, Number.isFinite(c.v) ? c.v : null]) });
+    // ?avg=1: the chart is drawing the average of the token's pools, so the patterns and dots are read on those candles too
+    const avg = q.get('avg') === '1', avgWords = (d) => (avg && d && d.avg && d.avg.n > 1 ? 'the average of ' + d.avg.n + ' pools of this token' : null);
     if (chain !== 'robinhood') {
       if (!MC.SCAN_CHAINS.includes(chain)) return { bad: 'unknown chain' };
       const pp = chain === 'ethereum' && /^0x[0-9a-f]{64}$/i.test(rawPair) ? { addr: rawPair.toLowerCase() } : MC.parseAddress(rawPair, chain);
       if (!pp) return { bad: 'bad pool address' };
       const tq = MC.parseAddress(q.get('token'), chain);
-      return shape(await mc().candles(chain, pp.addr, tf, hours, tq ? tq.addr : undefined), 'GeckoTerminal’s candles for this pool');
+      let d = await mc().candles(chain, pp.addr, tf, hours, tq ? tq.addr : undefined);
+      if (avg && d && !d.error) d = await POOLAVG.chart({ chain, pair: pp.addr, token: d.token, tf, hours, quoteAddr: d.quoteAddr || null }, d, 'avg');
+      return shape(d, avgWords(d) || 'GeckoTerminal’s candles for this pool');
     }
     const pair = rawPair.toLowerCase(), token = String(q.get('token') || '').toLowerCase().trim();
     if (!/^0x[0-9a-f]{40}$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return { bad: 'bad pair or token address' };
-    return shape(await buildCandles(pair, token, tf, hours), 'this pool’s own swaps, read from the chain');
+    let d = await buildCandles(pair, token, tf, hours);
+    if (avg && d) d = await POOLAVG.chart({ chain: 'robinhood', pair, token, tf, hours, quoteAddr: await pairQuote(pair, token).catch(() => null) }, d, 'avg');
+    return shape(d, avgWords(d) || 'this pool’s own swaps, read from the chain');
   },
 };
 const TA = require('./lib/ta.js').createTA({ send, bad, rateLimit, blockReadOnly, now, live: TA_READ.live, pair: TA_READ.pair });
@@ -20799,7 +20827,10 @@ const server = http.createServer(async (req, res) => {
         catch (e) { why = chainTransient(e) ? 'the chain is not answering reads just now' : ((e && e.message) || 'chain read failed'); }
         let qv = { symbol: null, usd: null };
         try { qv = await quoteValue(pair, token); } catch {}
-        return send(res, 200, { pair, token, price, why, quote: qv.symbol, quoteUsd: qv.usd, ethUsd: await ethUsd(), at: now() }, { 'Cache-Control': 'no-store' });
+        // ?avg=1: the chart is drawing the average of the token's pools, so the price between candles is their average too (each by its size)
+        let pools = 1;
+        if (url.searchParams.get('avg') === '1' && price > 0) { try { const b = await POOLAVG.price({ chain: 'robinhood', pair, token, quoteAddr: await pairQuote(pair, token) }, price); if (b && b.price > 0) { price = b.price; pools = b.n; } } catch {} }
+        return send(res, 200, { pair, token, price, why, pools, quote: qv.symbol, quoteUsd: qv.usd, ethUsd: await ethUsd(), at: now() }, { 'Cache-Control': 'no-store' });
       }
       /* Spot price for many pairs at once, straight from the pool reserves.
          A Send Call's X is price ÷ entry, and until now the price behind it came from Dexscreener through a
@@ -20838,6 +20869,9 @@ const server = http.createServer(async (req, res) => {
           let d = null; try { d = await mc().candles(chainQ, pp.addr, tfq, hoursq, tq ? tq.addr : undefined); } catch (e) { console.error('[chart:' + chainQ + '] ' + String((e && e.message) || e)); }
           if (!d) return bad(res, 'could not read the chart source', 502);
           if (d.error) return send(res, 200, { pair: pp.addr, tf: tfq, chain: chainQ, error: d.error, retry: !!d.retry });
+          // ?avg: the average of the token's pools, or this pool alone with the pools listed (lib/poolavg.js); a failure there leaves this pool's own chart
+          const modeQ = avgMode(url.searchParams.get('avg'));
+          if (modeQ) { try { d = await POOLAVG.chart({ chain: chainQ, pair: pp.addr, token: d.token, tf: tfq, hours: hoursq, quoteAddr: d.quoteAddr || null }, d, modeQ); } catch (e) { console.error('[chart avg:' + chainQ + '] ' + String((e && e.message) || e)); } }
           return send(res, 200, d, { 'Cache-Control': 'public, max-age=' + (d.stale ? 5 : 30) });
         }
         const pair = String(url.searchParams.get('pair') || '').toLowerCase().trim();
@@ -20861,6 +20895,8 @@ const server = http.createServer(async (req, res) => {
           return bad(res, 'could not read the chain', 502);
         }
         if (!data) return bad(res, 'could not read the chain', 502);
+        const mode = avgMode(url.searchParams.get('avg'));
+        if (mode) { try { data = await POOLAVG.chart({ chain: 'robinhood', pair, token, tf, hours, quoteAddr: await pairQuote(pair, token).catch(() => null) }, data, mode); } catch (e) { console.error('[chart avg] ' + String((e && e.message) || e)); } }
         /* The HTTP cache follows the candle for the same reason the server cache does: thirty seconds in
            front of a one-second chart is thirty stale candles served as live. A stale answer is barely
            cached at all, so the widget's next ask reaches the server once the node answers again. */
