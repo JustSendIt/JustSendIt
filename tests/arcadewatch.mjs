@@ -76,7 +76,7 @@ try {
   const TERMS = readFileSync(path.join(ROOT, 'public', 'terms.html'), 'utf8');
   check('the terms cover the Arcade as it is since 2026-11-29 (played with Send Power, Send Poker, free play, beta), in scope and with no legal claim — and the version moved',
     /Send Power, the Arcade and its games \(Send Poker among them\), Frens, Messages and Rockets/.test(TERMS) && /<h3>31\. The Arcade is played with Send Power, which has no monetary value<\/h3>/.test(TERMS)
-    && /<h3>45\. Send Power and the Arcade create no legal claim<\/h3>/.test(TERMS) && /Version 2026-12-04 ·/.test(TERMS) && /const TOS_VERSION = '2026-12-04';/.test(SRC));
+    && /<h3>45\. Send Power and the Arcade create no legal claim<\/h3>/.test(TERMS) && /Version 2026-12-09 ·/.test(TERMS) && /const TOS_VERSION = '2026-12-09';/.test(SRC));
   check('  ...and say what the games do: what comes back can be more, less or nothing; 1% stays with the Arcade; poker passes Send Power between players; free play; nothing of monetary value in or out; Rocket Run and Just Spin It retired',
     /more than you put in, less, or nothing/.test(TERMS) && /One per cent of every play stays with the Arcade/.test(TERMS) && /passes between players as the result of play \(section 31\)/.test(TERMS)
     && /a stack of 1,000 that exists only for play/.test(TERMS) && /Nothing of monetary value goes in, and nothing of monetary value comes out\./.test(TERMS) && /were retired on 29 November 2026/.test(TERMS));

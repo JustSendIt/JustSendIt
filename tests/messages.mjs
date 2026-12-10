@@ -253,7 +253,7 @@ try {
     && /we do not and cannot moderate them/.test(T) && /A sent transfer is final\./.test(T) && /1% transfer tax/.test(T) && /sees that wallet's address in their own wallet when they confirm/.test(T)
     && /<p>\(i\) Rockets\. A Rocket \(section 63\) can carry ETH or \$SEND\./.test(T) && /<h3>64\. How to contact us<\/h3>/.test(T) && /href="#s-frens">Frens, Messages and Rockets<\/a>/.test(T));
   check('the Privacy Policy says what Messages, Rockets, Frens, the Arcade and guest questions keep, and moved its version',
-    /<p class="t-meta">Version 2026-12-04 ·/.test(P) && /<b>Messages are encrypted in your own browser\.<\/b>/.test(P) && /<tr><td>Your browsers' message keys:/.test(P) && /<tr><td>Messages: the encrypted text/.test(P)
+    /<p class="t-meta">Version 2026-12-09 ·/.test(P) && /<b>Messages are encrypted in your own browser\.<\/b>/.test(P) && /<tr><td>Your browsers' message keys:/.test(P) && /<tr><td>Messages: the encrypted text/.test(P)
     && /<tr><td>Rockets: who sent one to whom/.test(P) && /<tr><td>Mutes, Frens and Fren requests/.test(P) && /<tr><td>Arcade plays:/.test(P) && /<tr><td>Free Send Power, for playing in the Arcade without an account/.test(P)
     && /<tr><td>A question you ask on the Support board without an account/.test(P) && /keeps it in that browser's IndexedDB\. The private half never leaves the browser/.test(P) && /The messages and Rockets you exchanged stay in the other member's chats, still encrypted/.test(P));
 } catch (e) { check('the page checks ran', false, e && e.message); }

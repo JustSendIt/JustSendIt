@@ -107,7 +107,7 @@ const made = [];
 try {
   const u = member(1000); made.push(u.id);
   const cfg = await (await fetch(BASE + '/api/arcade/config', { headers: H(u) })).json();
-  check('/api/arcade/config lists the ten games (Send Power, 1% rake; Send Poker as a live table) and your own Send Power', cfg.unit === 'Send Power' && cfg.rakeBps === 100 && cfg.games.map((g) => g.key).sort().join() === 'blackjack,coinflip,dice,keno,mines,plinko,poker,rocket,roulette,slots' && cfg.games.find((g) => g.key === 'poker').live === true && cfg.me && cfg.me.points === 1000, JSON.stringify(cfg.me));
+  check('/api/arcade/config lists the eleven games (Send Power, 1% rake; Send Poker and Send Chess as live games) and your own Send Power', cfg.unit === 'Send Power' && cfg.rakeBps === 100 && cfg.games.map((g) => g.key).sort().join() === 'blackjack,chess,coinflip,dice,keno,mines,plinko,poker,rocket,roulette,slots' && cfg.games.find((g) => g.key === 'poker').live === true && cfg.games.find((g) => g.key === 'chess').live === true && cfg.me && cfg.me.points === 1000, JSON.stringify(cfg.me));
   const before = ptsOf(u.id); let staked = 0, paid = 0; const bad = [];
   for (const [g, s, prm] of [['coinflip', 10, J(['uint256'], ['0'])], ['dice', 10, J(['uint256', 'bool'], ['4950', true])], ['slots', 10, J([], [])], ['plinko', 10, J(['uint256', 'uint256'], ['8', '0'])],
     ['roulette', 10, J(['uint64[]', 'uint16[]'], [[String((1n << 37n) - 2n & ((1n << 19n) - 2n))], ['10000']])], ['keno', 10, J(['uint256'], ['31'])], ['rocket', 10, J(['uint256'], ['150'])]]) {
@@ -254,7 +254,7 @@ try {
   const visible = (h) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, ' ').replace(/<head>[\s\S]*?<\/head>/, ' ').replace(/<[^>]*>/g, ' ');
   const shown = [];
   for (const [n, t] of [['arcade.html', visible(ARC)], ['arcade/play.html', visible(PLAY)]]) for (const m of t.split(/(?<=[.!?])\s+/)) if (GAMBLE.test(m)) shown.push(n + ': ' + m.trim().slice(0, 90));
-  const SHOWNJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack', 'poker'].map((g) => 'games/' + g).concat(['shell', 'fx', 'main']).map((f) => read('arcade/js/' + f + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
+  const SHOWNJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack', 'poker', 'chess'].map((g) => 'games/' + g).concat(['shell', 'fx', 'main']).map((f) => read('arcade/js/' + f + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
   for (const m of SHOWNJS.matchAll(/(["'`])((?:(?!\1)[^\n\\]|\\.){0,240}?)\1/g)) {
     // (code inside a template is not words: a variable tested or read — won ?, profit !== hits, fl.won — is left out)
     const t = m[2].replace(/<[^>]*>/g, ' ').replace(/\$\{[^}]*\}/g, ' ').replace(/[\w.]+\s*(?:\?|!==|===|&&|\|\||>=?|<=?)/g, ' ').replace(/\.\w+/g, ' ').replace(/\b(?:class|id|data-[\w-]+)="[^"]*"?/g, ' ').replace(/\bg-[\w-]+/g, ' ');
@@ -291,14 +291,14 @@ else {
     await ev("try { localStorage.setItem('jsi-tour-v1', 'done'); } catch {}");
     // signed out first: free play
     await cdp('Page.navigate', { url: BASE + '/arcade#arcade' });
-    let gview = null; for (let i = 0; i < 80 && !gview; i++) { await sleep(150); gview = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; const st = d && d.getElementById('freeStrip'); return st && !st.hidden && d.querySelectorAll('.card').length === 10 ? { strip: st.textContent.replace(/\\s+/g, ' ').trim(), label: d.getElementById('balLabel').textContent, bal: d.getElementById('balAmt').textContent, signup: d.getElementById('signinBtn').textContent } : null; })()"); }
+    let gview = null; for (let i = 0; i < 80 && !gview; i++) { await sleep(150); gview = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; const st = d && d.getElementById('freeStrip'); return st && !st.hidden && d.querySelectorAll('.card').length === 11 ? { strip: st.textContent.replace(/\\s+/g, ' ').trim(), label: d.getElementById('balLabel').textContent, bal: d.getElementById('balAmt').textContent, signup: d.getElementById('signinBtn').textContent } : null; })()"); }
     check('in Chrome, signed out: the frame offers free play — "Free Send Power" 1,000 in the header, and a strip saying how up to 10,000 of it becomes real (sign up, verify $SEND)',
       gview && gview.label === 'Free Send Power' && gview.bal === '1,000' && /You’re playing with 1,000 free Send Power/.test(gview.strip) && /up to 10,000 of it becomes real Send Power/.test(gview.strip) && gview.signup === 'Sign up', JSON.stringify(gview));
     await cdp('Network.setCookie', { name: 'sid', value: u.sid, domain: 'localhost', path: '/' });
     await cdp('Page.navigate', { url: BASE + '/arcade?as=member#arcade' });   // (a new address: the same one with only its #mark would not load the page again)
-    let ready = null; for (let i = 0; i < 80 && !ready; i++) { await sleep(150); ready = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; return d && d.querySelectorAll('.card').length === 10 && d.getElementById('balAmt').textContent === '800' ? true : null; })()"); }
+    let ready = null; for (let i = 0; i < 80 && !ready; i++) { await sleep(150); ready = await ev("(() => { const d = document.getElementById('arc-frame') && document.getElementById('arc-frame').contentDocument; return d && d.querySelectorAll('.card').length === 11 && d.getElementById('balAmt').textContent === '800' ? true : null; })()"); }
     const shown = await ev("(() => { const d = document.getElementById('arc-frame').contentDocument; return { cards: d.querySelectorAll('.card').length, bal: d.getElementById('balAmt').textContent, framed: d.documentElement.classList.contains('framed'), hero: getComputedStyle(d.getElementById('hero')).display, signin: d.getElementById('signinBtn').hidden }; })()");
-    check('in Chrome, /arcade shows the ten games in its frame with the member\'s own Send Power (800), the frame\'s own hero hidden under the page\'s', ready && shown.cards === 10 && shown.bal === '800' && shown.framed && shown.hero === 'none' && shown.signin, JSON.stringify(shown));
+    check('in Chrome, /arcade shows the eleven games in its frame with the member\'s own Send Power (800), the frame\'s own hero hidden under the page\'s', ready && shown.cards === 11 && shown.bal === '800' && shown.framed && shown.hero === 'none' && shown.signin, JSON.stringify(shown));
     const played = await ev(`(async () => {
       const f = document.getElementById('arc-frame'), w = f.contentWindow, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
       for (const g of ['dice', 'coinflip']) {

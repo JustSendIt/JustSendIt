@@ -78,7 +78,7 @@
     { id: 'tracker', page: '/tracker', chapter: 'Wallet tracker', sel: ['#trk-add', '#trk-so-form', '#trk-side-h', '#trk-signedout'], act: 'peek', title: 'Track any wallet 👛',
       body: () => 'Add any Robinhood Chain wallet to see its holdings, every trade, its profit and loss, and its value over time — saved for you.' + (verified() ? '' : ' Adding one takes the same $SEND check as posting.') },
     { id: 'arcade', page: '/arcade', chapter: 'The Arcade', sel: ['#arc-tabs', '#arc-hub', '#arc-frame'], act: 'sendit', title: 'The Arcade 🕹️',
-      body: 'The game hub: every game in one place. The Send Arcade’s ten, from Rocket Ride to Send Poker’s live tables, are played with your Send Power; Sendy Universe’s open on sendy.gg. No money is ever involved.' },
+      body: 'The game hub: every game in one place. The Send Arcade’s eleven, from Rocket Ride to Send Poker and Send Chess, are played with your Send Power; Sendy Universe’s open on sendy.gg. No money is ever involved.' },
     { id: 'sendygg', page: '/sendygg', chapter: 'Sendy.GG', sel: ['#sendygg-h', '#sendygg'], act: 'twirl', title: 'Sendy.GG 💎',
       body: 'Sendy’s own 3D game lives on its own site, sendy.gg, with free play money. This page shows it and links out.' },
     { id: 'dash', page: '/profile', chapter: 'Your profile', sel: ['#dtabs', '#gamify-dash'], act: 'point', title: 'Your dashboard 📊',

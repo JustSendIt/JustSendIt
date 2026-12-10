@@ -395,6 +395,23 @@ CREATE TABLE IF NOT EXISTS poker_seats (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   PRIMARY KEY (table_id, seat)
 );
+-- Send Chess (2026-12-09): a game open or being played, with its moves and clocks, so a restart resumes it (server.js chessResumeAtBoot). Removed when the game ends
+CREATE TABLE IF NOT EXISTS chess_games (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  time TEXT NOT NULL,
+  a_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  a_guest TEXT,
+  a_name TEXT NOT NULL,
+  b_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  b_guest TEXT,
+  b_name TEXT,
+  white TEXT,
+  moves TEXT NOT NULL DEFAULT '',
+  w_ms INTEGER, b_ms INTEGER,
+  created_at INTEGER NOT NULL, started_at INTEGER, updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS arcade_open (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   game TEXT NOT NULL,
@@ -10030,7 +10047,7 @@ const ARCADE_FREE_REAL_CAP = 10000;
 const ARCADE_FREE_IP_DAY = 5, ARCADE_FREE_NET_DAY = 20;
 function arcadeFreeOf(gk) {
   const r = gk ? db.prepare('SELECT * FROM arcade_free WHERE guest = ?').get(gk) : null;
-  if (r && r.points < ARCADE_FREE_STACK && r.refilled !== ymd() && !pokerWho.has('g:' + gk)) {   // a new day: a stack that ran low is topped back up (not while it sits at a poker table)
+  if (r && r.points < ARCADE_FREE_STACK && !chessWho.has('g:' + gk) && r.refilled !== ymd() && !pokerWho.has('g:' + gk)) {   // a new day: a stack that ran low is topped back up (not while it sits at a poker table)
     db.prepare('UPDATE arcade_free SET points = ?, refilled = ?, updated_at = ? WHERE guest = ?').run(ARCADE_FREE_STACK, ymd(), now(), gk);
     r.points = ARCADE_FREE_STACK; r.refilled = ymd();
   }
@@ -10287,6 +10304,156 @@ setInterval(() => {
     if (T.v !== v) { pokerSave(T, out); pokerWake(T); }
   }
   for (const [k, st] of pokerStood) if (t - st.at > 3600e3) pokerStood.delete(k);
+}, 1000).unref();
+/* ===== Send Chess (owner, 2026-12-09: "Add in a game into the arcade that allows users to play chess against each other for send
+   power and put it with and make it feel like the other 10 main sendrh arcade games") =====
+   lib/chess/match.mjs plays each game in this process on lib/chess/rules.mjs. A member opens a game for an amount of Send Power
+   and a clock, another member joins for the same amount, and the result sends it back: both amounts less the Arcade's 1% to the
+   player who takes the game, each their own on a draw or when it is called off (points_events kind 'arcade', never a Biggest
+   Sender figure; one arcade_plays row a player, game 'chess'). Signed-out visitors play each other with their free stacks, never
+   with anyone's Send Power, and members never play there. One game a player; two players from one network never share a game.
+   chess_games keeps every open or running game with its moves and clocks, so a restart resumes it (the time away is nobody's). */
+const CHESS = require('./lib/chess/match.mjs');
+const CHESS_MAX_OPEN = 60;        // open games waiting for a second player, across the site
+const chessGames = new Map();     // game id → the game (open, being played, or just ended and still shown)
+const chessWho = new Map();       // 'u:<id>' | 'g:<guest hash>' → the game they are in
+const chessWaiters = new Map();   // game id → the long polls waiting for it to change
+const chessIn = (G, key) => !!key && (G.a.key === key || (!!G.b && G.b.key === key));
+const chessUser = (key) => (key.startsWith('u:') && db.prepare('SELECT 1 FROM users WHERE id = ?').get(Number(key.slice(2))) ? Number(key.slice(2)) : null);
+function chessCredit(key, amount, t) {
+  if (!(amount > 0)) return;
+  if (key.startsWith('u:')) {
+    const uid = chessUser(key); if (!uid) return;   // an account deleted mid-game has nothing to send back to
+    db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(amount, uid);
+    db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'arcade', ?, ?, 1, NULL, ?, 0)").run(uid, amount, amount, t);
+  } else db.prepare('UPDATE arcade_free SET points = points + ?, updated_at = ? WHERE guest = ?').run(amount, t, key.slice(2));
+}
+/* After a game changed: an ended game sends its Send Power back, once, and its row is removed; a running one keeps its moves and clocks. */
+function chessKeep(G) {
+  const t = now();
+  if (G.result && !G.settled) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const s of ['a', 'b']) {
+        const pl = G[s]; if (!pl) continue;
+        chessCredit(pl.key, G.result.back[s], t);
+        const uid = G.result.kind === 'off' ? null : chessUser(pl.key);   // a game called off before it began is no play
+        if (uid) db.prepare("INSERT INTO arcade_plays (user_id, game, stake, payout, rand, params, events, created_at) VALUES (?, 'chess', ?, ?, '', ?, NULL, ?)").run(uid, G.amount, G.result.back[s], G.result.kind, t);
+      }
+      db.prepare('DELETE FROM chess_games WHERE id = ?').run(G.id);
+      db.exec('COMMIT');
+      G.settled = true;
+      for (const s of ['a', 'b']) if (G[s] && chessWho.get(G[s].key) === G.id) chessWho.delete(G[s].key);
+    } catch (e) { try { db.exec('ROLLBACK'); } catch {} console.warn('[chess] sending ' + G.id + ' back: ' + e.message); }   // tried again on the next second
+    return;
+  }
+  if (G.status !== 'playing') return;
+  const k = CHESS.kept(G);
+  try { db.prepare('UPDATE chess_games SET moves = ?, w_ms = ?, b_ms = ?, updated_at = ? WHERE id = ?').run(k.moves, k.w, k.b, t, G.id); }
+  catch (e) { console.warn('[chess] keeping ' + G.id + ': ' + e.message); }
+}
+function chessWake(G) { const set = chessWaiters.get(G.id); if (set) for (const f of [...set]) f(); }
+function chessWait(G, v, ms, req) {
+  return new Promise((resolve) => {
+    let set = chessWaiters.get(G.id); if (!set) chessWaiters.set(G.id, (set = new Set()));
+    if (G.v !== v || set.size >= 200) return resolve();
+    const done = () => { clearTimeout(timer); set.delete(done); resolve(); };
+    const timer = setTimeout(done, ms);
+    set.add(done); req.once('close', done);
+  });
+}
+// a player's step in a game, then what it changed kept and the waiting views woken; a refusal from the rules is a 400 in its own words
+function chessDo(G, fn) {
+  try { fn(); } catch (e) { if (e instanceof CHESS.ChessError) throw new HttpError(e.message, e.status); throw e; }
+  chessKeep(G); chessWake(G);
+}
+const chessView = (G, req, me, key) => Object.assign(CHESS.view(G, key, now()), chessIn(G, key) ? { balance: pokerBalance(req, me) } : {});
+function chessLobby(req, me) {
+  const key = pokerKeyOf(req, me), kind = me ? 'real' : 'free', all = [...chessGames.values()];
+  return { kind, signedIn: !!me, amounts: CHESS.AMOUNTS, times: CHESS.TIMES.map((x) => ({ id: x.id, name: x.name })),
+    open: all.filter((G) => G.status === 'open' && G.kind === kind).sort((x, y) => x.createdAt - y.createdAt).slice(0, 30).map(CHESS.summary),
+    playing: all.filter((G) => G.status === 'playing').sort((x, y) => y.startedAt - x.startedAt).slice(0, 12).map(CHESS.summary),
+    at: (key && chessWho.get(key)) || null, balance: pokerBalance(req, me) };
+}
+/* Open a game (o = { amount, time }) or join one (G0): the player's amount leaves their Send Power, or their free stack, in the
+   same step as they take their place. All of it or none of it. */
+function chessEnterTx(req, me, G0, o) {
+  db.exec('BEGIN IMMEDIATE');
+  let joined = false;
+  try {
+    const kind = me ? 'real' : 'free', amount = G0 ? G0.amount : o.amount;
+    if (G0 && G0.kind !== kind) throw new HttpError(me ? 'That is a free game, for visitors who are not signed in: open or join a Send Power game' : 'Sign in to play a Send Power game. Signed out, the free games play with your free Send Power.', me ? 400 : 401);
+    let key, name, uid = null, gk = null, setCookie = null;
+    if (me) {
+      const pts = (db.prepare('SELECT points FROM users WHERE id = ?').get(me.id) || {}).points || 0;
+      if (amount > pts) throw new HttpError(pts > 0 ? 'That is more Send Power than you have (' + pts.toLocaleString('en-US') + ')' : 'You have no Send Power to play with yet — earn some around the site first', 400);
+      key = 'u:' + me.id; name = me.username; uid = me.id;
+    } else {
+      const f = arcadeFreeStart(req); gk = f.gk; setCookie = f.setCookie;
+      if (amount > f.r.points) throw new HttpError(f.r.points > 0 ? 'That is more free Send Power than you have (' + f.r.points.toLocaleString('en-US') + ')' : 'Your free Send Power has run out for today. It comes back tomorrow, or sign in to play with your own.', 400);
+      key = 'g:' + gk; name = 'Guest ' + crypto.randomInt(1000, 10000);
+    }
+    if (chessWho.has(key)) throw new HttpError('You are in a game already: play it out, or call it off, first', 409);
+    const net = pokerNet(req), t = now();
+    if (uid) {
+      db.prepare('UPDATE users SET points = points - ? WHERE id = ?').run(amount, uid);
+      db.prepare("INSERT INTO points_events (user_id, kind, amount, base, mult, ref, created_at, comp_amount) VALUES (?, 'arcade', ?, ?, 1, NULL, ?, 0)").run(uid, -amount, -amount, t);
+    } else db.prepare('UPDATE arcade_free SET points = points - ?, plays = plays + 1, updated_at = ? WHERE guest = ?').run(amount, t, gk);
+    let G = G0;
+    try {
+      if (G) { CHESS.join(G, { key, name, net }, t, crypto.randomInt); joined = true; }
+      else {
+        let open = 0; for (const x of chessGames.values()) if (x.status === 'open') open++;
+        if (open >= CHESS_MAX_OPEN) throw new HttpError('Many games are open already: join one of them', 409);
+        G = CHESS.createGame({ id: 'c' + crypto.randomBytes(6).toString('hex'), kind, amount, time: o.time, a: { key, name, net } }, t);
+      }
+    } catch (e) { if (e instanceof CHESS.ChessError) throw new HttpError(e.message, e.status); throw e; }
+    if (joined) db.prepare('UPDATE chess_games SET b_user = ?, b_guest = ?, b_name = ?, white = ?, w_ms = ?, b_ms = ?, started_at = ?, updated_at = ? WHERE id = ?').run(uid, gk, name, G.white, G.clock.w, G.clock.b, t, t, G.id);
+    else db.prepare("INSERT INTO chess_games (id, kind, amount, time, a_user, a_guest, a_name, moves, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)").run(G.id, kind, amount, G.time.id, uid, gk, name, t, t);
+    const balance = uid ? db.prepare('SELECT points FROM users WHERE id = ?').get(uid).points : db.prepare('SELECT points FROM arcade_free WHERE guest = ?').get(gk).points;
+    db.exec('COMMIT');
+    chessGames.set(G.id, G); chessWho.set(key, G.id); chessWake(G);
+    return { G, key, setCookie, balance };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    if (joined) { G0.b = null; G0.white = null; G0.status = 'open'; G0.startedAt = G0.turnAt = null; }   // a join that did not go through leaves the game open as it was
+    throw e;
+  }
+}
+// a restart resumes every kept game where it stood: its moves are played again and its clocks are as they were
+(function chessResumeAtBoot() {
+  let rows = []; try { rows = db.prepare('SELECT * FROM chess_games').all(); } catch { return; }
+  if (!rows.length) return;
+  const t = now(); let off = 0;
+  for (const r of rows) {
+    const ka = r.a_user ? 'u:' + r.a_user : r.a_guest ? 'g:' + r.a_guest : null, kb = r.b_user ? 'u:' + r.b_user : r.b_guest ? 'g:' + r.b_guest : null;
+    try {
+      if (!ka || (r.white && !kb)) throw new Error('a player is gone');
+      const G = CHESS.restore({ id: r.id, kind: r.kind, amount: r.amount, time: r.time, a: { key: ka, name: r.a_name }, b: r.white ? { key: kb, name: r.b_name } : null,
+        white: r.white, moves: r.moves, w: r.w_ms, bMs: r.b_ms, createdAt: r.created_at, startedAt: r.started_at }, t);
+      chessGames.set(G.id, G); chessWho.set(ka, G.id); if (kb) chessWho.set(kb, G.id);
+      if (G.result) chessKeep(G);
+    } catch (e) {   // a game that cannot be resumed is called off: each player still here gets their own amount back
+      db.exec('BEGIN IMMEDIATE');
+      try { if (ka) chessCredit(ka, r.amount, t); if (kb && r.white) chessCredit(kb, r.amount, t); db.prepare('DELETE FROM chess_games WHERE id = ?').run(r.id); db.exec('COMMIT'); off++; }
+      catch (e2) { try { db.exec('ROLLBACK'); } catch {} console.warn('[chess] calling ' + r.id + ' off at boot: ' + e2.message); }
+    }
+  }
+  console.log('[chess] ' + (rows.length - off) + ' game(s) resumed after the restart' + (off ? ', ' + off + ' called off with the Send Power sent back' : ''));
+})();
+// the clock: a player whose time is gone, an open game nobody joined, an ended game sent back, and one that has been shown long enough
+setInterval(() => {
+  const t = now();
+  for (const G of chessGames.values()) {
+    if (G.status === 'done') {
+      if (!G.settled) chessKeep(G);
+      else if (t - G.endedAt > CHESS.KEEP_MS) { chessWake(G); chessGames.delete(G.id); chessWaiters.delete(G.id); }
+      continue;
+    }
+    let changed = false;
+    try { changed = CHESS.tick(G, t); } catch (e) { console.warn('[chess] ' + G.id + ': ' + ((e && e.message) || e)); }
+    if (changed) { chessKeep(G); chessWake(G); }
+  }
 }, 1000).unref();
 let _skInst = null;
 const swapkit = () => _skInst || (_skInst = SWAPKIT.createSwapKit({
@@ -12990,7 +13157,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade, the site's game hub on three tabs (All games, Send Arcade, Sendy Universe): ten games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); on the Sendy Universe tab a banner to Sendy.GG and the Sendy.GG games (Sendy Universe's sports, each on its own game server at sendy.gg: Send Golf, Send Soccer, Send Football, Send Hoops (basketball), Send Slugger (baseball), Send Hockey, Send Tennis, Send Volley and Send Bowling; parties by code or NPCs, free, no Send Power); every game in the Arcade is in beta testing
+/arcade — the Arcade, the site's game hub on three tabs (All games, Send Arcade, Sendy Universe): eleven games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator — and Send Chess, chess against another player for the same Send Power each: a decided game goes to the player who takes it less the Arcade's 1%, a draw goes back); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); on the Sendy Universe tab a banner to Sendy.GG and the Sendy.GG games (Sendy Universe's sports, each on its own game server at sendy.gg: Send Golf, Send Soccer, Send Football, Send Hoops (basketball), Send Slugger (baseball), Send Hockey, Send Tennis, Send Volley and Send Bowling; parties by code or NPCs, free, no Send Power); every game in the Arcade is in beta testing
 /sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
@@ -16458,7 +16625,7 @@ function settleBeta() {
 
    Deliberately NOT a security boundary on private data — that is what sessions and the per-route guards
    are for. This decides who may make an account. */
-const TOS_VERSION = '2026-12-04';   // 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
+const TOS_VERSION = '2026-12-09';   // 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
 /* The terms-acceptance step is HIDDEN unless TOS_GATE=1: the page, the scroll-to-the-end box and the
    need_tos refusal all sit behind this one switch. The tests run with it on so the flow stays covered. */
 const TOS_GATE = process.env.TOS_GATE === '1';
@@ -20616,7 +20783,7 @@ const server = http.createServer(async (req, res) => {
         // free play: a signed-out visitor's free stack (or the one this browser could start); a member's, if it can be made real
         const fr = arcadeFreeOf(guestKeyOf(req));
         return send(res, 200, { unit: 'Send Power', rakeBps: Number(ARC.RAKE_BPS), games: ARC.GAMES.map((g) => ({ id: g.id, key: g.key, name: g.name, maxMultX100: g.maxMultX100, minBet: ARC.ONE.toString(), maxBet: '0' }))
-            .concat([{ id: 10, key: 'poker', name: 'Send Poker', live: true, test: true }]),
+            .concat([{ id: 10, key: 'poker', name: 'Send Poker', live: true, test: true }, { id: 11, key: 'chess', name: 'Send Chess', live: true }]),
           me: me ? { username: me.username, points: pts } : null, open, free: me && !fr ? null : arcadeFreeView(fr, me) }, { 'Cache-Control': 'no-store' });
       }
       if (p === '/api/arcade/play' && req.method === 'POST') {
@@ -20676,6 +20843,42 @@ const server = http.createServer(async (req, res) => {
         if (p === '/api/poker/leave') pokerMove(T, () => POKER.leave(T, key, now()));
         else pokerMove(T, () => POKER.act(T, key, String(b.action || ''), b.to == null ? null : String(b.to), now()));
         return send(res, 200, Object.assign(pokerView(T, key), { balance: pokerBalance(req, me) }), { 'Cache-Control': 'no-store' });
+      }
+      /* ----- Send Chess: the games, one game's view (a long poll on its version), open one, join one, a move, a draw, resign, call off ----- */
+      if (p === '/api/chess/lobby' && req.method === 'GET') return send(res, 200, chessLobby(req, me), { 'Cache-Control': 'no-store' });
+      if (p === '/api/chess/game' && req.method === 'GET') {
+        const G = chessGames.get(String(url.searchParams.get('id') || ''));
+        if (!G) return bad(res, 'That game is over and gone', 404);
+        if (!rateLimit('chessv:' + (me ? me.id : clientIp(req)), 300, 6e4)) return bad(res, 'slow down', 429);
+        const v = Number(url.searchParams.get('v') || 0);
+        if (v === G.v) await chessWait(G, v, 25000, req);
+        return send(res, 200, chessView(G, req, me, pokerKeyOf(req, me)), { 'Cache-Control': 'no-store' });
+      }
+      if ((p === '/api/chess/open' || p === '/api/chess/join') && req.method === 'POST') {
+        if (!me && !ageOk(req)) return bad(res, 'confirm you are ' + AGE_MIN + ' or older first', 403);
+        if (!rateLimit('chesso:' + (me ? me.id : clientIp(req)), 20, 6e4)) return bad(res, 'slow down', 429);
+        const b = await readBody(req);
+        let r;
+        if (p === '/api/chess/join') {
+          const G = chessGames.get(String(b.id || ''));
+          if (!G) return bad(res, 'That game is gone: pick another one', 404);
+          r = chessEnterTx(req, me, G, null);
+        } else {
+          const amount = Number(b.amount);
+          if (!CHESS.AMOUNTS.includes(amount)) return bad(res, 'Pick one of the amounts on the list');
+          r = chessEnterTx(req, me, null, { amount, time: String(b.time || '') });
+        }
+        return send(res, 200, Object.assign(CHESS.view(r.G, r.key, now()), { balance: r.balance }), Object.assign({ 'Cache-Control': 'no-store' }, r.setCookie ? { 'Set-Cookie': r.setCookie } : {}));
+      }
+      if (/^\/api\/chess\/(?:move|draw|resign|cancel)$/.test(p) && req.method === 'POST') {
+        const key = pokerKeyOf(req, me);
+        if (!key) return bad(res, 'open or join a game first', 403);
+        if (!rateLimit('chessa:' + key, 240, 6e4)) return bad(res, 'slow down', 429);
+        const b = await readBody(req), G = chessGames.get(String(b.id || '')), t = now();
+        if (!G) return bad(res, 'That game is over and gone', 404);
+        chessDo(G, () => (p.endsWith('/move') ? CHESS.move(G, key, String(b.move || ''), t) : p.endsWith('/draw') ? CHESS.draw(G, key, String(b.action || ''), t)
+          : p.endsWith('/resign') ? CHESS.resign(G, key, t) : CHESS.cancel(G, key, t)));
+        return send(res, 200, chessView(G, req, me, key), { 'Cache-Control': 'no-store' });
       }
       if (p === '/api/gamify/swap' && req.method === 'POST') {
         if (!me) return bad(res, 'sign in first', 401);
@@ -23125,7 +23328,7 @@ const BACKUP_SCRUB = [
   'UPDATE community_members SET join_ip = NULL', 'UPDATE squads SET creator_ip = NULL', 'UPDATE squad_members SET join_ip = NULL',
   'UPDATE alerts SET ip = NULL', 'UPDATE proposals SET author_ip = NULL', 'UPDATE proposal_votes SET vote_ip = NULL',
   'DELETE FROM arcade_guest_rounds WHERE user_id IS NULL', 'UPDATE arcade_guest_rounds SET ip = NULL, net = NULL',
-  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL', 'DELETE FROM poker_seats WHERE guest IS NOT NULL', 'UPDATE posts SET guest_ip = NULL', "DELETE FROM support_guests WHERE key LIKE 'ip:%'",
+  'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL', 'DELETE FROM poker_seats WHERE guest IS NOT NULL', 'DELETE FROM chess_games WHERE a_guest IS NOT NULL OR b_guest IS NOT NULL', 'UPDATE posts SET guest_ip = NULL', "DELETE FROM support_guests WHERE key LIKE 'ip:%'",
   'DELETE FROM email_misses', 'DELETE FROM visit_keys', 'DELETE FROM visit_seen', 'DELETE FROM dh_moves',
   'DELETE FROM sessions', 'DELETE FROM wallet_challenges', 'DELETE FROM nonces', 'DELETE FROM burn_proofs',
   'DELETE FROM oauth_codes', 'DELETE FROM oauth_tokens',

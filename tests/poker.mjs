@@ -198,7 +198,7 @@ try {
 try {
   const play = readFileSync(path.join(ROOT, 'public', 'arcade', 'play.html'), 'utf8'), idx = readFileSync(path.join(ROOT, 'public', 'arcade', 'js', 'games', 'index.js'), 'utf8');
   const res = await fetch(BASE + '/arcade/js/games/poker.js'), css = await fetch(BASE + '/arcade/css/games/poker.css');
-  check('Send Poker is on the Arcade\'s list, its screen and styles served to the frame', /import poker from "\.\/poker\.js";/.test(idx) && /coinflip, poker\]/.test(idx) && /href="\/arcade\/css\/games\/poker\.css"/.test(play) && res.status === 200 && css.status === 200);
+  check('Send Poker is on the Arcade\'s list, its screen and styles served to the frame', /import poker from "\.\/poker\.js";/.test(idx) && /coinflip, poker(?:, \w+)*\]/.test(idx) && /href="\/arcade\/css\/games\/poker\.css"/.test(play) && res.status === 200 && css.status === 200);
 } catch (e) { check('the page checks ran', false, e && e.message); }
 
 // the throwaway members (their sessions, points_events and arcade_plays cascade) and the free stacks this suite made
