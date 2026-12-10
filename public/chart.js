@@ -1237,7 +1237,10 @@
     withTA((TA) => {
       if (host._dead || !host._wired || host._ta) return;
       host._ta = TA.attach({ bar: host.querySelector('.oc-ta'), box: host.querySelector('.cta-box'), btnClass: 'oc-mk', query: () => taQuery(host), every: () => TA_EVERY[host.dataset.tf || '1h'] || 300e3,
+        width: () => (Number((host._data || {}).tfSec) || 0) * 1000,   // a candle's width: zoomed out, the patterns are read on wider blocks too
         canvas: host.querySelector('canvas'), quiet: () => { const c = host.querySelector('canvas'); if (c) c._hover = null; hideTip(host); },
+        // what a signal alert on this chart is called in the member's bell (the server checks it, and falls back to the pool's address)
+        name: () => { const u = host.closest('[data-cf-unit]'), t = ((u && u.getAttribute('data-cf-title')) || '').replace(/\s*price chart$/i, '').trim(); return t; },
         linesKey: () => (host.dataset.pair && host.dataset.token ? 'pair:' + (host.dataset.chain || 'robinhood') + ':' + host.dataset.pair.toLowerCase() + ':' + host.dataset.token.toLowerCase() : null),
         fmt: (v) => fmtPrice(v, quoteUsd(host._data || {}), (host._data || {}).quote), redraw: () => { if (!host._dead && host._data) paint(host, true); } });
       host.querySelector('canvas')._ta = host._ta;

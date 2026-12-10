@@ -4803,6 +4803,17 @@ code.bd-addr { color: var(--text); }
 .cta-sw[aria-pressed="true"] { border-color: var(--text); }
 .cta-sw[aria-pressed="true"] i { width: 30px; height: 30px; }
 .cta-sw:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
+/* signal alerts: the panel under the chart tools (chartta.js, lib/taalerts.js) */
+.cta-al { margin-top: 0.55rem; padding-top: 0.55rem; border-top: 1px solid var(--hair); }
+.cta-al:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.cta-al-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.4rem 0; }
+.cta-al-list { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.25rem; font-size: max(var(--text-floor), 0.85rem); line-height: 1.35; color: var(--text-dim); }
+.cta-al-list li { display: flex; align-items: center; gap: 0.4rem; padding-left: 0.65rem; border: 1px solid var(--hair); border-radius: 12px; }
+.cta-al-list li span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cta-al-list b { color: var(--text); }
+.cta-al-x { min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-dim); font-size: max(var(--text-floor), 0.95rem); cursor: pointer; }
+.cta-al-x:hover { color: var(--red); }
+.cta-al-x:focus-visible { outline: 2px solid var(--green-bright); outline-offset: 2px; }
 /* ----- chart indicators (indicators.js): the search list under the chart tools, then the names and the small charts under the chart ----- */
 .ind-panel { margin-top: 0.55rem; padding: 0.6rem 0.8rem; border: 1px solid var(--hair); border-radius: 12px; background: rgba(2, 3, 1, 0.45); text-align: left; }
 .ind-panel[hidden], .ind-under[hidden] { display: none; }

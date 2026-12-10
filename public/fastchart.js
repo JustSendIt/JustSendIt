@@ -258,7 +258,7 @@
     let ta = null, ind = null;
     withTA((TA) => {
       if (dead) return;
-      ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), redraw: () => drawSoon(),
+      ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), width: () => ms(), redraw: () => drawSoon(),
         canvas: cv, linesKey: () => 'live:' + sym, quiet: () => { hover = null; tip.hidden = true; },
         query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) });
       // the 📊 Indicators switch joins the same row of tools: worked in the browser from these candles, open to everyone

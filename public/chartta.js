@@ -33,6 +33,12 @@
   const pref = () => { try { const r = JSON.parse(localStorage.getItem(KEY) || 'null'); return { patterns: !!(r && r.patterns), signals: !!(r && r.signals) }; } catch { return { patterns: false, signals: false }; } };
   const save = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch {} };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  /* Zoomed out, the shapes worth seeing are bigger (owner, 2026-12-09: "if a user zooms out re-adjust the patterns to show
+     all the patterns on the bigger view"). A chart usually shows about WIDE_AT candles. Showing about twice that, the
+     server is asked to read the patterns on blocks of two candles as well; about three times, on blocks of three; and so
+     on (lib/ta.js widePatterns). The chart says how wide a candle is (opt.width); one that cannot is never asked wide. */
+  const wideFor = (candles) => clamp(Math.floor(candles / WIDE_AT + 0.25), 1, WIDE_MAX);
+  const WIDE_AT = 120, WIDE_MAX = 12;
 
   /* ----- the visitor's own lines: on this device only ----- */
   const LKEY = 'jsi:chart-lines', MAX_LINES = 40, MAX_CHARTS = 60;
@@ -69,17 +75,23 @@
      own answer to "where does the price run between these two pixels": [top, bottom] in pixels, or null for nowhere. A
      pattern's name moves above the price under it, or below when there is no room above, and steps to the left (away from
      the newest candles) until one of the two fits. A level's label stays on its line and steps along it instead, inside the
-     older half of the chart. With no room anywhere it goes to the top of the furthest step, clear of the newest candles.
+     older half of the chart; with no room along it and a label already there, it sits just above or below that label. A
+     pattern's name with no room anywhere goes to the top of the furthest step, clear of the newest candles.
      `taken` is the labels already drawn ({ x, y, w, hh } each): a label keeps off those the same way, so no two overlap. */
+  /* A label wider than the chart it is on (a long pattern name on a phone) is shortened to fit and ends in "…": the chart's
+     edge never cuts a word in half. The full name is in the list under the chart and answers a tap or a pointer. */
+  function fitText(ctx, text, room) {
+    if (!(ctx.measureText(text).width > room)) return text;
+    let t = text; while (t.length > 3 && ctx.measureText(t + '…').width > room) t = t.slice(0, -1);
+    return t.replace(/[\s·✓]+$/, '') + '…';
+  }
   function placeLabel(x, y, w, hh, g, along, taken) {
     const lo = g.left + 2, hi = g.right - w - 2, top = g.top + hh + 1, bot = g.bottom - hh - 1;
     x = clamp(x, lo, Math.max(lo, hi)); y = clamp(y, top, Math.max(top, bot));
     if (!g.span) return { x, y };
-    const under = (xx, yy) => {
-      const b = g.span(xx - 3, xx + w + 3); if (b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1]) return b;
-      for (const r of taken || []) if (xx < r.x + r.w + 4 && xx + w + 4 > r.x && yy + hh + 3 > r.y - r.hh && yy - hh - 3 < r.y + r.hh) return [r.y - r.hh, r.y + r.hh];
-      return null;
-    };
+    const onPrice = (xx, yy) => { const b = g.span(xx - 3, xx + w + 3); return b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1] ? b : null; };
+    const onLabel = (xx, yy) => { for (const r of taken || []) if (xx < r.x + r.w + 4 && xx + w + 4 > r.x && yy + hh + 3 > r.y - r.hh && yy - hh - 3 < r.y + r.hh) return [r.y - r.hh, r.y + r.hh]; return null; };
+    const under = (xx, yy) => onPrice(xx, yy) || onLabel(xx, yy);
     let xx = x;
     for (let k = 0; k < 10; k++) {
       xx = clamp(along ? x + k * (w + 8) : x - k * w * 0.6, lo, Math.max(lo, hi));
@@ -97,14 +109,23 @@
       if (spot != null) return { x: xx, y: spot };
       if (xx <= lo) break;
     }
-    return along ? { x, y } : { x: xx, y: top };
+    if (!along) return { x: xx, y: top };
+    if (!onLabel(x, y)) return { x, y };   // candles all along its line: it keeps its place at the older end
+    /* A level with no room along its line and another label already at its place (zoomed out, several levels sit a few
+       pixels apart): it goes just above or below the labels there, as near its own line as it can, off the candles if it can. */
+    for (let n = 1; n <= 10; n++) {
+      const c = [y - n * (hh + 2), y + n * (hh + 2)].filter((yy) => yy >= top && yy <= bot && !onLabel(x, yy));
+      if (c.length) { const free = c.find((yy) => !onPrice(x, yy)); return { x, y: free != null ? free : c[0] }; }
+    }
+    return { x, y };
   }
 
   function attach(opt) {
     const bar = opt.bar, box = opt.box, fmt = opt.fmt || ((p) => String(p));
-    let on = pref(), data = null, dataQ = null, gate = null, why = null, timer = null, dead = false, hits = [], placed = [], asked = 0, shown = null;
+    let on = pref(), data = null, dataQ = null, gate = null, why = null, timer = null, dead = false, hits = [], placed = [], asked = 0, shown = null, wide = 1, wideT = null;
     bar.innerHTML = LAYERS.map(([k, label, tip]) => '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-ta="' + k + '" aria-pressed="false" data-tip="' + esc(tip) + '">' + label + '</button>').join('') +
-      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart. Tap a line to recolour or delete it">✏️ Draw</button>';
+      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart. Tap a line to recolour or delete it">✏️ Draw</button>' +
+      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-alert aria-pressed="false" aria-expanded="false" data-tip="For verified members: a line in your bell when a new signal dot lands on this chart">🔔 Alerts</button>';
     const any = () => on.patterns || on.signals;
     function press() { for (const b of bar.querySelectorAll('[data-ta]')) { const v = !!on[b.dataset.ta]; b.setAttribute('aria-pressed', String(v)); b.classList.toggle('is-on', v); } }
 
@@ -254,6 +275,8 @@
       const li = d.patterns.map((p) => '<li><b>' + esc(p.name) + '</b> · <span class="' + (p.bias === 'up' ? 'cta-up' : p.bias === 'down' ? 'cta-down' : 'cta-flat') + '">' + LEAN[p.bias] + '</span> · ' + (STATE[p.state] || esc(p.state)) + '. ' + esc(p.what) +
         (p.target != null ? ' Textbook measured move from the break: ' + esc(fmt(p.target)) + '. Not a forecast.' : '') + '</li>');
       if (!li.length) li.push('<li>No classic pattern in the candles on this chart right now.</li>');
+      // zoomed out: what the wider read was worked on, or why there is none
+      if (d.wide) li.push('<li>' + (d.wide.ok ? 'Zoomed out: shapes are also read on blocks of ' + d.wide.scale + ' candles, so the bigger ones show. Zoom in for the smaller ones alone.' : 'Zoomed out: no wider read. ' + esc(d.wide.why || '')) + '</li>');
       else li.unshift('<li><span class="cta-up">▲ Green: bullish</span> · <span class="cta-down">▼ Red: bearish</span> · <span class="cta-flat">◆ Gold: neutral</span></li>');
       if (d.levels.length) li.push('<li>' + d.levels.map((l) => (l.kind === 'support' ? 'Support' : 'Resistance') + ' near ' + esc(fmt(l.p)) + ' (' + l.touches + ' swings turned there)').join(' · ') + '</li>');
       if (d.now) li.push('<li>Now: ' + (d.now.trend ? 'trend ' + d.now.trend : 'trend unknown') + (d.now.rsi == null ? '' : ' · RSI 14 at ' + d.now.rsi) + ' · read from ' + d.n + ' finished candles' + (d.source ? ' (' + esc(d.source) + ')' : '') + '</li>');
@@ -268,9 +291,62 @@
         else if (!data.ok) h += '<p class="cta-line">' + esc(data.why || 'Nothing to work out on this chart yet.') + '</p>';
         else h += (on.signals ? recordHTML(data) : '') + (on.patterns ? patternsHTML(data) : '');
       }
+      if (alOpen) h += alertsHTML();
       if (h !== shown) { box.innerHTML = h; shown = h; }
       box.hidden = !h;
     }
+
+    /* ----- signal alerts: one line in the member's bell when a new dot lands on a chart they chose (lib/taalerts.js).
+       The page sends the chart's own question; the server checks it, names the chart and does the watching. ----- */
+    let alOpen = false, al = null, alDir = 'both', alMsg = '', alBusy = false, alGate = null;
+    const alBtn = bar.querySelector('[data-alert]');
+    async function alCall(method, body) {
+      let r = null, j = null;
+      try { r = await fetch('/api/ta/alerts', { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined }); j = await r.json().catch(() => null); } catch {}
+      if (dead) return null;
+      if (r && (r.status === 401 || (r.status === 403 && j && (j.needsProof || j.readOnly)))) {
+        alGate = r.status === 401 ? 'Signal alerts are for verified Send members. <a href="/profile">Sign in</a> to use them.'
+          : j.needsProof ? 'Signal alerts are for verified Send members. <a href="/profile">Verify on your dashboard</a>: a read-only wallet check.'
+          : esc(j.error || 'Your account is in read-only mode.');
+        al = null; return null;
+      }
+      alGate = null;
+      if (r && r.ok && j && Array.isArray(j.alerts)) { al = j; return j; }
+      alMsg = (j && j.error) || (r && r.status === 429 ? 'Asked too often. Try again in a minute.' : 'That could not be done just now. Try again.');
+      return null;
+    }
+    function alertsHTML() {
+      if (alGate) return '<div class="cta-al"><p class="cta-gate">🔒 ' + alGate + '</p></div>';
+      const q = opt.query(), cls = esc(opt.btnClass || '') + ' cta-btn';
+      const dirs = [['both', 'Both colours', 'Alerts on green and red dots alike'], ['up', '🟢 Green only', 'Alerts on green dots (buy signals) only'], ['down', '🔴 Red only', 'Alerts on red dots (sell signals) only']];
+      return '<div class="cta-al"><p class="cta-line"><b>🔔 Signal alerts.</b> One line in your bell when a new dot lands on this chart, once its candle has finished. In-site only. Not advice.</p>' +
+        '<div class="cta-al-row" role="group" aria-label="Which dots to be told about">' + dirs.map(([k, n, tip]) => '<button type="button" class="' + cls + (alDir === k ? ' is-on' : '') + '" data-al-dir="' + k + '" aria-pressed="' + (alDir === k) + '" data-tip="' + tip + '">' + n + '</button>').join('') +
+        '<button type="button" class="' + cls + ' cta-al-set" data-al-set' + (q && !alBusy ? '' : ' disabled title="Waiting for this chart’s candles"') + ' data-tip="Sets an alert for new signal dots on this chart at this candle width">Set alert on this chart</button></div>' +
+        (alMsg ? '<p class="cta-line cta-al-msg" role="status">' + esc(alMsg) + '</p>' : '') +
+        (!al ? '<p class="cta-line cta-dim">Reading your alerts…</p>'
+          : (al.alerts.length ? '<ul class="cta-al-list">' + al.alerts.map((a) => '<li><span><b>' + esc(a.label) + '</b> · ' + esc(a.dirWords) + (a.fired ? ' · told you ' + a.fired + ' time' + (a.fired === 1 ? '' : 's') : '') + '</span>' +
+              '<button type="button" class="cta-al-x" data-al-del="' + a.id + '" aria-label="Delete the alert on ' + esc(a.label) + '" data-tip="Deletes this alert for good">✕</button></li>').join('') + '</ul>' : '<p class="cta-line cta-dim">No alerts set yet.</p>') +
+            '<p class="cta-line cta-dim">' + al.alerts.length + ' of ' + al.max + ' alerts used. The list is every chart you set one on, not only this one.</p>') + '</div>';
+    }
+    // the box is written again after each press: the same control keeps the focus
+    const alFocus = (sel) => { const el = box.querySelector(sel); if (el) el.focus(); };
+    box.addEventListener('click', async (e) => {
+      const d = e.target.closest('[data-al-dir]'), s = e.target.closest('[data-al-set]'), x = e.target.closest('[data-al-del]');
+      if (d) { alDir = d.dataset.alDir; render(); alFocus('[data-al-dir="' + alDir + '"]'); return; }
+      if (s && !s.disabled) {
+        const q = opt.query(); if (!q) return;
+        alBusy = true; alMsg = 'Setting the alert…'; render();
+        const j = await alCall('POST', { query: q, dir: alDir, href: location.pathname + location.search, name: opt.name ? opt.name() : '' });
+        alBusy = false; if (dead) return;
+        if (j) alMsg = j.changed ? 'Alert changed for this chart.' : 'Alert set. New dots on this chart will show in your bell.';
+        render(); alFocus('[data-al-set]'); return;
+      }
+      if (x) { alMsg = ''; const j = await alCall('DELETE', { id: Number(x.dataset.alDel) }); if (dead) return; if (j) alMsg = 'Alert deleted.'; render(); alFocus('[data-al-set]'); }
+    });
+    if (alBtn) alBtn.addEventListener('click', async () => {
+      alOpen = !alOpen; alBtn.setAttribute('aria-pressed', String(alOpen)); alBtn.setAttribute('aria-expanded', String(alOpen)); alBtn.classList.toggle('is-on', alOpen); alMsg = '';
+      render(); if (alOpen) { await alCall('GET'); if (!dead) render(); }
+    });
 
     /* ----- asking the server: at a switch, at a change of chart, then once a candle (never faster than every 15 s) ----- */
     async function ask() {
@@ -280,7 +356,7 @@
       if (!q || document.hidden) { timer = setTimeout(ask, 4000); return; }
       const mine = ++asked;
       let r = null, j = null;
-      try { r = await fetch('/api/ta?' + q, { credentials: 'same-origin' }); j = await r.json().catch(() => null); } catch {}
+      try { r = await fetch('/api/ta?' + q + (on.patterns && wide > 1 ? '&wide=' + wide : ''), { credentials: 'same-origin' }); j = await r.json().catch(() => null); } catch {}
       if (dead || mine !== asked) return;
       if (r && (r.status === 401 || (r.status === 403 && j && (j.needsProof || j.readOnly)))) {
         gate = r.status === 401 ? 'Patterns and signals are for verified Send members. <a href="/profile">Sign in</a> to use them.'
@@ -317,6 +393,7 @@
          candles, grid and lines alike. */
       const wide = g.right - g.left >= 600, n = Math.round((g.fs || 12) * (wide ? 1.15 : 1)), hh = Math.round(n * 0.78), pad = wide ? 8 : 6;
       ctx.font = '800 ' + n + 'px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      text = fitText(ctx, text, g.right - g.left - 4 - pad * 2);
       const w = ctx.measureText(text).width + pad * 2, at = placeLabel(x, y, w, hh, g, along, placed); x = at.x; y = at.y;   // never over the candles, never over another label
       placed.push({ x, y, w, hh });
       ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y - hh, w, hh * 2, 5); else ctx.rect(x, y - hh, w, hh * 2);
@@ -327,6 +404,12 @@
     function draw(ctx, g) {
       hits = []; placed = []; geo = g;
       drawLines(ctx, g);
+      // how many candles are on screen: when that crosses a step, the patterns are asked for again at the new width (once the zoom rests)
+      const cw = opt.width ? opt.width() : 0;
+      if (cw > 0 && on.patterns && g.tAt) {
+        const w = wideFor((g.tAt(g.right) - g.tAt(g.left)) / cw);
+        if (w !== wide) { wide = w; clearTimeout(wideT); wideT = setTimeout(() => { wideT = null; if (!dead && on.patterns) ask(); }, 500); }
+      }
       if (!data || !data.ok || !any() || dataQ !== opt.query()) return;
       ctx.save();
       ctx.beginPath(); ctx.rect(g.left, g.top, g.right - g.left, g.bottom - g.top); ctx.clip();
@@ -390,7 +473,7 @@
     }
     // the mark, dot or pattern name under the pointer, as the words for the chart's own hover card
     function tipAt(x, y) { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d <= h.r && d < bd) { bd = d; best = h; } } return best; }
-    function stop() { dead = true; clearTimeout(timer); timer = null; asked++; unwire(); }
+    function stop() { dead = true; clearTimeout(timer); timer = null; clearTimeout(wideT); wideT = null; asked++; unwire(); }
 
     lastKey = lkey();
     press(); render();
@@ -398,5 +481,5 @@
     return { draw, tipAt, refresh, stop, on: () => ({ patterns: on.patterns, signals: on.signals }) };
   }
 
-  window.ChartTA = { attach, NOTE, place: placeLabel, lines: { clean: cleanLines, dist: segDist, COLOURS, MAX_LINES, MAX_CHARTS, KEY: LKEY } };
+  window.ChartTA = { attach, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, COLOURS, MAX_LINES, MAX_CHARTS, KEY: LKEY } };
 })();

@@ -196,6 +196,36 @@ try {
     check('  ...and neither counts without the fall before it', TA.candleAt(5, O, Hh, Ll, C, A) === null || TA.candleAt(5, O, Hh, Ll, C, A).dir !== 'up');
   }
 
+  /* ═══ 4b. zoomed out: the same shapes on the wider view (owner, 2026-12-09) ═══ */
+  {
+    // a double top five times the usual size, with noise on every candle so the candle-by-candle swings make nothing of it
+    const r = rnd(3), big = mk(path2(106, [[100, 40], [120, 150], [110, 50], [120.2, 50], [98, 120], [99, 30]]).map((c) => c + (r() - 0.5) * 0.9));
+    const fine = TA.analyse(big, { tfMs: MIN });
+    check('a shape several times the usual size is not seen candle by candle, and nothing wide is read unless asked', !fine.patterns.some((p) => p.kind === 'double-top') && fine.wide === null && !fine.patterns.some((p) => p.scale));
+    const w = TA.analyse(big, { tfMs: MIN, wide: 5 }), top = w.patterns.find((p) => p.scale && p.kind === 'double-top');
+    check('zoomed out, the candles are read in blocks and the big double top is found', w.wide && w.wide.ok && w.wide.scale === 5 && w.wide.blocks >= TA.MIN_BARS && top && top.state === 'confirmed' && top.bias === 'down', JSON.stringify(w.wide));
+    check('  ...each of its swings sits on the very candle that made it', top && top.path.every(([t, v]) => { const c = big.find((k) => k[0] === t); return c && (c[2] === v || c[3] === v); }));
+    check('  ...its lines stay inside the chart’s own candles, and it says what it was read on', top && top.lines.every((l) => l.every(([t]) => t >= big[0][0] && t <= big[big.length - 1][0])) && top.to <= big[big.length - 1][0] && / Read on the wider view, where each step is 5 candles\.$/.test(top.what) && top.id.startsWith('w5:'));
+    check('  ...and the candle-by-candle shapes are still there beside it', JSON.stringify(w.patterns.filter((p) => !p.scale)) === JSON.stringify(fine.patterns) && JSON.stringify(w.signals) === JSON.stringify(fine.signals));
+    const ids = (n) => TA.analyse(big.slice(0, n), { tfMs: MIN, wide: 5 }).patterns.filter((p) => p.scale).map((p) => p.id + p.state).join();
+    check('a wide shape changes once a block, never candle by candle: only whole blocks count', [436, 437, 438, 439].every((n) => ids(n) === ids(435)) && ids(435).length > 0, ids(435));
+    const far = TA.analyse(big, { tfMs: MIN, wide: 12 });
+    check('asked wider than the chart has candles for, the read steps down to the widest that has enough', far.wide.ok && far.wide.asked === 12 && far.wide.scale < 12 && far.wide.scale >= 2 && far.wide.blocks >= TA.MIN_BARS, JSON.stringify(far.wide));
+    const few = TA.analyse(big.slice(0, 100), { tfMs: MIN, wide: 4 });
+    check('  ...and a chart with too few candles for any wider read says so, and keeps its own', few.ok && few.wide.ok === false && /Only 100 finished candles on this chart: the wider view needs 120\./.test(few.wide.why) && !few.patterns.some((p) => p.scale), JSON.stringify(few.wide));
+    check('a width of 1 is the usual read, and an absurd one is capped', TA.analyse(big, { tfMs: MIN, wide: 1 }).wide === null && TA.analyse(big, { tfMs: MIN, wide: 999 }).wide.asked === TA.WIDE_MAX && TA.WIDE_MAX === 12);
+    check('the page asks wide by how many candles are on screen: about twice the usual and up', /const wideFor = \(candles\) => clamp\(Math\.floor\(candles \/ WIDE_AT \+ 0\.25\), 1, WIDE_MAX\);/.test(PUB('chartta.js')) && /const WIDE_AT = 120, WIDE_MAX = 12;/.test(PUB('chartta.js')));
+    {
+      const WIDE_AT = 120, WIDE_MAX = 12, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wideFor = (candles) => clamp(Math.floor(candles / WIDE_AT + 0.25), 1, WIDE_MAX);
+      check('  ...120 or 192 candles is the usual read, 240 is blocks of two, 720 blocks of six', wideFor(120) === 1 && wideFor(192) === 1 && wideFor(209) === 1 && wideFor(210) === 2 && wideFor(240) === 2 && wideFor(360) === 3 && wideFor(720) === 6 && wideFor(5000) === 12);
+    }
+    const CT = PUB('chartta.js');
+    check('  ...it asks again half a second after the zoom rests, with the width on the question, only while Patterns is on', /wideT = setTimeout\(\(\) => \{ wideT = null; if \(!dead && on\.patterns\) ask\(\); \}, 500\)/.test(CT) && /fetch\('\/api\/ta\?' \+ q \+ \(on\.patterns && wide > 1 \? '&wide=' \+ wide : ''\)/.test(CT));
+    check('  ...both charts say how wide a candle is', /width: \(\) => ms\(\)/.test(PUB('fastchart.js')) && /width: \(\) => \(Number\(\(host\._data \|\| \{\}\)\.tfSec\) \|\| 0\) \* 1000/.test(PUB('chart.js')));
+    check('  ...the list under the chart says what the wider read was worked on, or why there is none', /Zoomed out: shapes are also read on blocks of ' \+ d\.wide\.scale \+ ' candles/.test(CT) && /Zoomed out: no wider read\. ' \+ esc\(d\.wide\.why/.test(CT));
+    check('the route reads the width from the question and caps it', /wide: Math\.min\(WIDE_MAX, Math\.max\(0, Math\.floor\(Number\(q\.get\('wide'\)\) \|\| 0\)\)\)/.test(LIB));
+  }
+
   /* ═══ 5. the route: verified members only ═══ */
   {
     const fan = mkUser('__ta_fan', true), fresh = mkUser('__ta_new', false), q = '/api/ta?kind=live&sym=ETH&venue=coinbase&tf=1s';
@@ -231,7 +261,7 @@ try {
     const CT = PUB('chartta.js'), FC = PUB('fastchart.js'), OC = PUB('chart.js'), CSS = PUB('styles.css');
     const said = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     check('the route sits behind the sign-in check and the verified-member check, before anything is read', /if \(!me\) return bad\(res, 'sign in first', 401\);\s*\n\s*\/\/[^\n]*\n\s*if \(blockReadOnly\(res, me\)\) return;/.test(LIB) && LIB.indexOf('blockReadOnly(res, me)') < LIB.indexOf('await (kind ==='));
-    check('the server hands it the same gate as Paper Trading', /createTA\(\{\s*\n\s*send, bad, rateLimit, blockReadOnly, now,/.test(SRC) && /if \(p === '\/api\/ta'\) return TA\.api\(req, res, p, me, url\);/.test(SRC));
+    check('the server hands it the same gate as Paper Trading', /createTA\(\{ send, bad, rateLimit, blockReadOnly, now, live: TA_READ\.live, pair: TA_READ\.pair \}\)/.test(SRC) && /if \(p === '\/api\/ta'\) return TA\.api\(req, res, p, me, url\);/.test(SRC));
     check('it reads no new source: the live chart’s candles, the pool chart’s, GeckoTerminal’s through the existing reader', /LIVE\.candles\(venue, sym, tf\)/.test(SRC) && /shape\(await buildCandles\(pair, token, tf, hours\)/.test(SRC) && /shape\(await mc\(\)\.candles\(/.test(SRC) && !/fetch\(|https?:\/\//.test(said(LIB)));
     check('both switches are off until someone turns them on, and remembered on the device', /patterns: !!\(r && r\.patterns\), signals: !!\(r && r\.signals\)/.test(CT) && /'jsi:chart-ta'/.test(CT) && /return \{ patterns: false, signals: false \}/.test(CT));
     check('each switch is a button with a tip that says who it is for', /data-ta="' \+ k \+ '" aria-pressed="false" data-tip="/.test(CT) && (CT.match(/Verified members: /g) || []).length === 2);
@@ -270,7 +300,9 @@ try {
     check('  ...and never more than ' + LN.MAX_LINES + ' lines a chart: the newest are kept', LN.clean(Array.from({ length: 55 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 }))).length === LN.MAX_LINES && LN.clean(Array.from({ length: 55 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 })))[0].a[0] === 15 && LN.clean('nope').length === 0);
     check('a press counts as on a line by its distance to the line between the two ends, not to the endless line', near(LN.dist(5, 3, 0, 0, 10, 0), 3) && near(LN.dist(13, 4, 0, 0, 10, 0), 5) && near(LN.dist(2, 2, 2, 2, 2, 2), 0));
     check('Draw is a third switch for everyone, off until pressed', /data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart\. Tap a line to recolour or delete it">✏️ Draw<\/button>/.test(CT) && !/Verified members: [^']*[Dd]raws a line/.test(CT));
-    check('the lines live on the device and nowhere else: one key, and no request carries them', LN.KEY === 'jsi:chart-lines' && /localStorage\.setItem\(LKEY, JSON\.stringify\(s\)\)/.test(CT) && (CT.match(/fetch\(/g) || []).length === 1 && /fetch\('\/api\/ta\?' \+ q,/.test(CT));
+    check('the lines live on the device and nowhere else: one key, and no request carries them', LN.KEY === 'jsi:chart-lines' && /localStorage\.setItem\(LKEY, JSON\.stringify\(s\)\)/.test(CT) && (CT.match(/fetch\(/g) || []).length === 2 && /fetch\('\/api\/ta\?' \+ q \+ \(on\.patterns && wide > 1 \? '&wide=' \+ wide : ''\),/.test(CT)
+      // the only other request is a signal alert's, and it carries the chart's question, a colour and where the chart is: never a line
+      && /fetch\('\/api\/ta\/alerts', \{ method,/.test(CT) && /alCall\('POST', \{ query: q, dir: alDir, href: location\.pathname \+ location\.search, name: opt\.name \? opt\.name\(\) : '' \}\)/.test(CT) && /alCall\('DELETE', \{ id: Number\(x\.dataset\.alDel\) \}\)/.test(CT) && /alCall\('GET'\)/.test(CT));
     check('while a line is being made or is selected the bar shows: six colours, then Cancel or Delete line, and Delete all', /const L = lines\(\), s = sel != null \? L\[sel\] : null, show = drawing \|\| !!s;/.test(CT) && /data-line="delete"[^>]*>🗑 Delete line</.test(CT) && /data-line="cancel"[^>]*>Cancel</.test(CT) && /data-line="all"[^>]*>🧹 Delete all /.test(CT));
     check('a colour pressed goes to the selected line and to the next one drawn', /STORE\.color = i; if \(s\) s\.c = i; persist\(\);/.test(CT));
     check('every colour button has a name and a tip', /class="cta-sw" data-c="' \+ i \+ '" aria-pressed="' \+ \(i === cur\) \+ '" aria-label="' \+ name \+ ' line" data-tip="Makes /.test(CT));
@@ -312,6 +344,13 @@ try {
     check('  ...never past the older half of the chart: with candles all along, it keeps its place at the left', p.x === 4 && p.y === 150, JSON.stringify(p));
     p = place(590, 500, 80, 8, G(() => null));
     check('a label is always inside the plot', p.x === 600 - 80 - 2 && p.y === 300 - 8 - 1);
+    {
+      // a name wider than a phone's chart: 7px a letter here, 170px of room
+      const fit = win.ChartTA.fit, ctx7 = { measureText: (t) => ({ width: [...t].length * 7 }) };
+      const cut = fit(ctx7, '▲ Inverse head and shoulders ✓', 170);
+      check('a name wider than its chart is shortened to fit and ends in an ellipsis, never cut by the chart’s edge', ctx7.measureText(cut).width <= 170 && cut.endsWith('…') && cut.startsWith('▲ Inverse head') && !/\s…$/.test(cut), cut);
+      check('  ...one that fits is left alone', fit(ctx7, '▲ Bull flag', 170) === '▲ Bull flag' && /text = fitText\(ctx, text, g\.right - g\.left - 4 - pad \* 2\);/.test(CT));
+    }
     /* and off each other (2026-12-09: two level labels and two estimates were drawn one over the other) */
     const hitRect = (q, w, hh, r) => q.x < r.x + r.w && q.x + w > r.x && q.y + hh > r.y - r.hh && q.y - hh < r.y + r.hh;
     const one = { x: 400, y: 100, w: 80, hh: 8 };
@@ -323,6 +362,12 @@ try {
     check('  ...and still never onto the candles to get away from one', !over(p, 80, 8, [90, 140]) && !hitRect(p, 80, 8, { x: 400, y: 78, w: 80, hh: 8 }), JSON.stringify(p));
     p = place(4, 150, 90, 8, G(() => null), true, [{ x: 4, y: 152, w: 90, hh: 8 }]);
     check('a level’s label steps along its own line past another level’s label', p.y === 150 && p.x >= 4 + 90 + 4, JSON.stringify(p));
+    {
+      // zoomed out: three levels a few pixels apart, with candles all along their lines past the first label's width
+      const blocked = (x0, x1) => (x1 > 100 ? [100, 200] : null), put = [];
+      for (const y of [150, 152, 154]) { const q = place(4, y, 90, 8, G(blocked), true, put); put.push({ x: q.x, y: q.y, w: 90, hh: 8 }); }
+      check('three level labels a few pixels apart never sit on each other: each goes just above or below the ones there', put.every((r, n) => put.every((o, m) => m === n || !hitRect(r, 90, 8, o))) && put[0].y === 150 && put.every((r) => Math.abs(r.y - 150) <= 30), JSON.stringify(put.map((r) => [r.x, r.y])));
+    }
     check('the overlay remembers each label it draws for the next one to avoid, afresh every drawing', /placed\.push\(\{ x, y, w, hh \}\);/.test(CT) && /hits = \[\]; placed = \[\]; geo = g;/.test(CT));
     check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ pad \* 2, at = placeLabel\(x, y, w, hh, g, along, placed\); x = at\.x; y = at\.y;/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
     check('both charts say where the price runs, so the placer can ask', /span: \(x0, x1\) => \{ const ln = style === 'line' \|\| cw < 2\.4;/.test(FC) && /const t = y\(ln \? c\[4\] : c\[2\]\), u = y\(ln \? c\[4\] : c\[3\]\);/.test(FC) && /span: \(x0, x1\) => \{\s*let a = Infinity, b = -Infinity; const see = /.test(OC));

@@ -15498,6 +15498,7 @@ function ownDataView(u) {
     frenRequestsReceivedOrFrens: db.prepare('SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.followee_id = ?').all(u.id),
     paperBots: BOTS.exportOf(u.id),   // { bots (with their trades), strategies }
     paperPerps: PERPS.exportOf(u.id),   // every Paper Perps position, open and closed
+    signalAlerts: TAA.exportOf(u.id),   // the charts they asked to be told about (lib/taalerts.js)
     // Messages are sealed in the browser: the site holds only this ciphertext, which your message passcode opens on /messages
     messages: db.prepare("SELECT m.id, s.username sender, m.kind, m.env sealed, m.sender_pub, m.recipient_pub, m.created_at FROM dm_msgs m JOIN dm_convos c ON c.id = m.convo_id JOIN users s ON s.id = m.sender_id WHERE c.a_id = ?1 OR c.b_id = ?1 ORDER BY m.id DESC LIMIT 5000").all(u.id),
     rockets: db.prepare("SELECT r.id, s.username sender, t.username recipient, r.token, r.status, r.amount, r.created_at FROM rockets r JOIN users s ON s.id = r.sender_id JOIN users t ON t.id = r.recipient_id WHERE r.sender_id = ?1 OR r.recipient_id = ?1 ORDER BY r.id DESC").all(u.id),
@@ -17782,15 +17783,16 @@ FG.start();
    chart already shows, for verified members only (the same gate as Paper Trading). It reads nothing new: the live chart's
    candles (LIVE.candles) or the pool chart's (buildCandles at home, GeckoTerminal's through mc() elsewhere). ----- */
 const TA_TF_MS = { '1s': 1e3, '5s': 5e3, '1m': 60e3, '5m': 300e3, '15m': 900e3, '1h': 3600e3, '1d': 86400e3 };
-const TA = require('./lib/ta.js').createTA({
-  send, bad, rateLimit, blockReadOnly, now,
+/* The two readers behind the Signals switch: a live chart's candles and a pool chart's. Signal alerts (lib/taalerts.js)
+   read through the same two, so an alert sees exactly the candles the switch would. */
+const TA_READ = {
   live: async (q) => {
     const m = LIVE.markets(), sym = String(q.get('sym') || 'ETH').toUpperCase(), venue = String(q.get('venue') || 'coinbase').toLowerCase(), tf = String(q.get('tf') || '1m');
     if (!m.markets.some((x) => x.sym === sym)) return { bad: 'unknown market' };
     if (!m.venues.some((x) => x.id === venue)) return { bad: 'unknown venue' };
     if (!Object.prototype.hasOwnProperty.call(TA_TF_MS, tf)) return { bad: 'unknown candle width' };
     const j = await LIVE.candles(venue, sym, tf);
-    return { candles: j.candles, tfMs: TA_TF_MS[tf], tf, source: j.venueName + (j.own ? '’s trades, as this site heard them' : '’s own candles'), why: j.why || null };
+    return { candles: j.candles, tfMs: TA_TF_MS[tf], tf, venueName: j.venueName, source: j.venueName + (j.own ? '’s trades, as this site heard them' : '’s own candles'), why: j.why || null };
   },
   pair: async (q) => {
     const chain = String(q.get('chain') || 'robinhood').toLowerCase().trim(), tf = Object.prototype.hasOwnProperty.call(CHART_TF, q.get('tf')) ? q.get('tf') : '1h';
@@ -17808,7 +17810,13 @@ const TA = require('./lib/ta.js').createTA({
     if (!/^0x[0-9a-f]{40}$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return { bad: 'bad pair or token address' };
     return shape(await buildCandles(pair, token, tf, hours), 'this pool’s own swaps, read from the chain');
   },
-});
+};
+const TA = require('./lib/ta.js').createTA({ send, bad, rateLimit, blockReadOnly, now, live: TA_READ.live, pair: TA_READ.pair });
+/* Signal alerts (owner, 2026-12-09): a verified member is told in their bell when a new dot lands on a chart they chose.
+   In-site only. Who may be told is asked again each time a dot lands. */
+const TAA = require('./lib/taalerts.js').createAlerts({ db, now, send, bad, readBody, rateLimit, blockReadOnly, notify, notifyLink, analyse: require('./lib/ta.js').analyse, live: TA_READ.live, pair: TA_READ.pair,
+  mayUse: (u) => !restrictionOf(u) && !needsHolderProof(u), userById: (id) => db.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(id) });
+setInterval(() => { TAA.tick().catch((e) => console.error('signal alerts', e && e.message)); }, 20000).unref();
 setInterval(() => { try { PERPS.tick(); } catch (e) { console.error('paper perps', e && e.message); } }, 2000).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
 function oidcRevokeUser(userId) { try { OIDC.revokeUser(userId); } catch {} }
@@ -17914,6 +17922,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/bots' || p.startsWith('/api/bots/')) return BOTS.api(req, res, p, me, url);
       /* ---- Chart patterns and signal dots, verified members only (lib/ta.js) ---- */
       if (p === '/api/ta') return TA.api(req, res, p, me, url);
+      if (p === '/api/ta/alerts') return TAA.api(req, res, p, me);
       /* ---- the Liquidity Map (public) and Paper Perps (lib/liquidity.js, lib/perps.js) ---- */
       if (p.startsWith('/api/liquidity/')) return LIQ.api(req, res, p, url, send, bad);
       /* ---- Market Data's live chart and the Send Fear & Greed Index (public; lib/livechart.js, lib/feargreed.js) ---- */
@@ -18871,6 +18880,7 @@ const server = http.createServer(async (req, res) => {
           for (const q of ['DELETE FROM msg_keys WHERE user_id = ?', 'DELETE FROM rocket_wallets WHERE user_id = ?', 'DELETE FROM dm_blocks WHERE blocker_id = ?1 OR blocked_id = ?1', 'DELETE FROM arcade_plays WHERE user_id = ?', 'DELETE FROM arcade_open WHERE user_id = ?']) { try { db.prepare(q).run(uid); } catch {} }
           try { BOTS.forget(uid); } catch {}   // paper bots and their trades
           try { PERPS.forget(uid); } catch {}   // Paper Perps positions
+          try { TAA.forget(uid); } catch {}   // signal alerts
           db.prepare('DELETE FROM reports WHERE reporter_id = ?').run(uid);   // the reports they filed: keyed by reporter_id, so the user_id loop above never reached them (it sat in that list until 2026-11-17)
           try { db.prepare('DELETE FROM notifications WHERE actor_id = ?').run(uid); } catch {}
           db.prepare('DELETE FROM posts WHERE user_id = ? AND call_id IS NULL').run(uid);
