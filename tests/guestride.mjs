@@ -95,7 +95,8 @@ try {
     if (!(r.status === 400 && re.test(r.t))) bad.push(name + ' → ' + r.status + ' ' + r.t);
   }
   check('a guest\'s name: 3 to 24 letters, numbers, - or _ (no dots, so no web addresses), never the site\'s name, its staff, or a member\'s (any capitals, lookalike separators)', !bad.length, bad.join(' | '));
-  const gname = 'Guest' + randomBytes(2).toString('hex');
+  // not 'Guest': with a random tail that begins "aff" the name reads as "…staff" and is refused as a staff name (seen once, 2026-12-09)
+  const gname = 'Rider' + randomBytes(2).toString('hex');
   const n1 = await a.call('POST', '/api/arcade/guest/name', { name: gname });
   check('a cashed-out guest puts a name on today\'s board', n1.status === 200 && n1.j.name === gname && n1.j.rank >= 1, n1.t);
   const n2 = await a.call('POST', '/api/arcade/guest/name', { name: gname + 'x' });
@@ -110,7 +111,7 @@ try {
   setRound(sb.j.roundId, 1.2, 60000);                       // blew 57 s ago
   const cb = await b.call('POST', '/api/arcade/guest/cashout', { roundId: sb.j.roundId });
   check('a cash-out after the crash point is refused: that flight is over (settled as a bust)', cb.status === 409 || (cb.j && cb.j.busted === true), cb.t);
-  const nb = await b.call('POST', '/api/arcade/guest/name', { name: 'Bust' + randomBytes(2).toString('hex') });
+  const nb = await b.call('POST', '/api/arcade/guest/name', { name: 'Bonk' + randomBytes(2).toString('hex') });
   check('  ...and a bust has nothing to put on the board', nb.status === 404 && /cashed out today/.test(nb.t), nb.t);
   const sw = await b.call('GET', '/api/arcade/guest');
   check('  ...the page is told it busted, and where', sw.j && sw.j.round && sw.j.round.busted === true && sw.j.round.crashX === 1.2, sw.t);

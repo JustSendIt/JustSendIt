@@ -30,8 +30,8 @@
   const big = (n) => (n == null || !Number.isFinite(n) ? '—' : '$' + (Math.abs(n) >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.abs(n) >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : n.toFixed(0)));
   let view = null, sym = 'ETH', chart = null, fg = null, chip = null, statT = null;
   // what this browser last chose for the chart's venue and candle width (never the coin: the page opens on ETH)
-  const pref = { get() { try { const j = JSON.parse(localStorage.getItem('md-chart') || '{}'); return { venue: ['coinbase', 'kraken', 'hyperliquid'].includes(j.venue) ? j.venue : 'coinbase', tf: ['1s', '5s', '1m', '5m', '15m', '1h', '1d'].includes(j.tf) ? j.tf : '1m' }; } catch { return { venue: 'coinbase', tf: '1m' }; } },
-    set(o) { try { localStorage.setItem('md-chart', JSON.stringify({ venue: o.venue, tf: o.tf })); } catch {} } };
+  const pref = { get() { try { const j = JSON.parse(localStorage.getItem('md-chart') || '{}'); return { venue: j.v === 2 && ['all', 'coinbase', 'kraken', 'hyperliquid'].includes(j.venue) ? j.venue : 'all', tf: ['1s', '5s', '1m', '5m', '15m', '1h', '1d'].includes(j.tf) ? j.tf : '1m' }; } catch { return { venue: 'all', tf: '1m' }; } },
+    set(o) { try { localStorage.setItem('md-chart', JSON.stringify({ v: 2, venue: o.venue, tf: o.tf })); } catch {} } };
 
   // the rail sits under the nav while the page scrolls: anything scrolled to must land below both
   const fitRail = () => { try { const cs = getComputedStyle(rail), row = cs.position === 'sticky' && cs.flexDirection !== 'column'; document.documentElement.style.setProperty('--md-rail-h', row ? Math.round(rail.getBoundingClientRect().height) + 'px' : '0px'); } catch {} };

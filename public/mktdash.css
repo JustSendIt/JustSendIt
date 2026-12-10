@@ -76,6 +76,7 @@ header.np-hero.mkt-hero > .np-hero-warn { font-size: max(var(--text-floor), 0.85
 .fc-venue.is-off { color: var(--text-mute); }
 .fc-venue .fc-v-s { color: var(--green-bright); }
 .fc-venue.is-off .fc-v-s { color: var(--red); }
+.fc-venue .fc-v-sh { font-variant-numeric: tabular-nums; }   /* a venue's share of the average right now */
 
 /* ---------- the Fear & Greed Index (fgpage.js) ---------- */
 .fg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; min-width: 0; }

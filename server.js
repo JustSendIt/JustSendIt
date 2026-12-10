@@ -17789,10 +17789,10 @@ const TA_READ = {
   live: async (q) => {
     const m = LIVE.markets(), sym = String(q.get('sym') || 'ETH').toUpperCase(), venue = String(q.get('venue') || 'coinbase').toLowerCase(), tf = String(q.get('tf') || '1m');
     if (!m.markets.some((x) => x.sym === sym)) return { bad: 'unknown market' };
-    if (!m.venues.some((x) => x.id === venue)) return { bad: 'unknown venue' };
+    if (venue !== 'all' && !m.venues.some((x) => x.id === venue)) return { bad: 'unknown venue' };   // 'all': the average of the venues (lib/livechart.js)
     if (!Object.prototype.hasOwnProperty.call(TA_TF_MS, tf)) return { bad: 'unknown candle width' };
     const j = await LIVE.candles(venue, sym, tf);
-    return { candles: j.candles, tfMs: TA_TF_MS[tf], tf, venueName: j.venueName, source: j.venueName + (j.own ? '’s trades, as this site heard them' : '’s own candles'), why: j.why || null };
+    return { candles: j.candles, tfMs: TA_TF_MS[tf], tf, venueName: j.venueName, source: venue === 'all' ? (j.own ? 'the venues’ trades, averaged as this site heard them' : 'the venues’ own candles, averaged') : j.venueName + (j.own ? '’s trades, as this site heard them' : '’s own candles'), why: j.why || null };
   },
   pair: async (q) => {
     const chain = String(q.get('chain') || 'robinhood').toLowerCase().trim(), tf = Object.prototype.hasOwnProperty.call(CHART_TF, q.get('tf')) ? q.get('tf') : '1h';

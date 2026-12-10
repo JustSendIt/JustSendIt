@@ -1,8 +1,11 @@
-/* ===== The live chart: one venue's public trades, drawn as they print (lib/livechart.js serves /api/live/…) =====
+/* ===== The live chart: the venues' public trades, drawn as they print (lib/livechart.js serves /api/live/…) =====
    Owner, 2026-12-09: "…the chart of ETH as the main view … the best place for people to watch the fastest charts on the internet."
-   Market Data's main view. Candles (or a line) of one market on one venue, with its volume underneath. The history is the
-   venue's own candles; from then on every trade the server hears is sent here within a twentieth of a second and folded into
-   the candle being made. 1s and 5s candles are made from those trades alone, so they start when the server's feed did.
+   Market Data's main view. Candles (or a line) of one market, with its volume underneath. It opens on the average of every
+   venue (owner, 2026-12-09: "have the prices of charts be an aggregate average of all platforms"): each venue's last trade,
+   weighted by what it traded in the last minute. The venues it averages are listed under the chart, each with its own
+   price and its share, and pressing one charts that venue alone, as before. The history is the venue's own candles (the
+   venues' candles averaged, on the average); from then on every trade the server hears is sent here within a twentieth of
+   a second and folded into the candle being made. 1s and 5s candles are made from those trades alone, so they start when the server's feed did.
    Both scales move, the same way as the Liquidity Map: drag the chart through time, drag the price scale or the time scale to
    stretch it, pinch, Ctrl or ⌘ with the wheel; a double-click on a scale fits it again.
    FastChart.mount(box, { sym, venue, tf, onPrice }) draws one; .set({ sym, venue, tf }) changes it; .stop() ends it. */
@@ -13,6 +16,8 @@
   const TFS = [['1s', SEC, '1 second'], ['5s', 5 * SEC, '5 seconds'], ['1m', MIN, '1 minute'], ['5m', 5 * MIN, '5 minutes'], ['15m', 15 * MIN, '15 minutes'], ['1h', 60 * MIN, '1 hour'], ['1d', 1440 * MIN, '1 day']];
   const TF_MS = Object.fromEntries(TFS.map((t) => [t[0], t[1]]));
   const VENUES = [['coinbase', 'Coinbase', 'spot'], ['kraken', 'Kraken', 'spot'], ['hyperliquid', 'Hyperliquid', 'perps']];
+  const ALL = 'all', ALL_NAME = 'All venues';   // the average of the venues: the chart's first view
+  const nameOf = (id) => (id === ALL ? ALL_NAME : (VENUES.find((v) => v[0] === id) || VENUES[0])[1]);
   const SHOWN = 120;                   // candles on screen at first
   const UP = '#c6f000', DOWN = '#ff5d5d', INK = '#f2f6ec';
   const VOL = 0.16;   // the share of the height the volume bars take
@@ -43,10 +48,10 @@
 
   function mount(box, opt) {
     opt = opt || {};
-    let sym = opt.sym || 'ETH', venue = opt.venue || 'coinbase', tf = opt.tf || '1m', style = 'candles';
+    let sym = opt.sym || 'ETH', venue = opt.venue || ALL, tf = opt.tf || '1m', style = 'candles';
     let cs = [], meta = null, es = null, dead = false, layout = null, hover = null, gen = 0;
     let span = SHOWN * TF_MS[tf], tEnd = null, yMode = 'fit', yLo = 0, yHi = 0;
-    let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, opened = 0, state = 'loading', why = '';
+    let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, avgNow = null, opened = 0, state = 'loading', why = '';
     let drawT = null, drawnAt = 0, factT = null;
     box.classList.add('fc');
     box.innerHTML =
@@ -58,8 +63,11 @@
         '<div class="lm-ax lm-ax-y" aria-hidden="true" title="Drag up or down to stretch the price scale. Double-click to fit it."></div>' +
         '<div class="lm-ax lm-ax-x" aria-hidden="true" title="Drag left or right to stretch the time scale. Double-click to go back to now."></div>' +
         '<div class="lm-tip" hidden></div><p class="lm-empty" hidden></p></div>' +
-      // each venue's button carries its own last trade and whether its feed is up: pressing one charts that venue
-      '<div class="lm-bar fc-under"><div class="lm-ranges fc-venues" role="group" aria-label="Venue">' + VENUES.map(([id, n, kind]) => '<button type="button" class="lm-range fc-venue" data-venue="' + id + '" aria-pressed="' + (id === venue) + '" data-tip="Charts ' + n + '’s own ' + kind + ' trades and candles"><span class="fc-v-s" aria-hidden="true">·</span> ' + n + (kind === 'perps' ? ' <i>perps</i>' : '') + ' <b class="fc-v-p">—</b><span class="sr-only fc-v-w"></span></button>').join('') + '</div>' +
+      // the average first, then every venue it is made from: each button carries that venue's own last trade, its share of the
+      // average and whether its feed is up, and pressing one charts that venue alone
+      '<div class="lm-bar fc-under"><div class="lm-ranges fc-venues" role="group" aria-label="Price source">' +
+        '<button type="button" class="lm-range fc-venue fc-avg" data-venue="' + ALL + '" aria-pressed="' + (venue === ALL) + '" data-tip="Charts one price from every venue, each counted by what it traded in the last minute"><span class="fc-v-s" aria-hidden="true">·</span> Average <b class="fc-v-p">—</b><span class="sr-only fc-v-w"></span></button>' +
+        VENUES.map(([id, n, kind]) => '<button type="button" class="lm-range fc-venue" data-venue="' + id + '" aria-pressed="' + (id === venue) + '" data-tip="Charts ' + n + '’s own ' + kind + ' trades and candles"><span class="fc-v-s" aria-hidden="true">·</span> ' + n + (kind === 'perps' ? ' <i>perps</i>' : '') + ' <b class="fc-v-p">—</b><i class="fc-v-sh"></i><span class="sr-only fc-v-w"></span></button>').join('') + '</div>' +
         '<div class="lm-ranges" role="group" aria-label="Chart">' +
           '<button type="button" class="lm-range" data-style="candles" aria-pressed="true" data-tip="Draws each stretch of time as a candle">Candles</button>' +
           '<button type="button" class="lm-range" data-style="line" aria-pressed="false" data-tip="Draws the closing prices as one line">Line</button>' +
@@ -158,17 +166,26 @@
       const L = layout, first = L && L.seen.length ? L.seen[0][1] : null, chg = p != null && first ? (p / first - 1) * 100 : null, c = $('.fc-chg');
       c.textContent = chg == null ? '' : (chg >= 0 ? '+' : '') + chg.toFixed(2) + '% on screen'; c.className = 'fc-chg ' + (chg == null ? '' : chg >= 0 ? 'lm-bid' : 'lm-ask');
       const t = Date.now(); heard = heard.filter((x) => t - x < 10e3);
-      const dot = $('.fc-dot'), lt = $('.fc-live-t'), age = lastAt ? (nowS() - lastAt) / 1000 : null, vn = VENUES.find((v) => v[0] === venue)[1];
+      const dot = $('.fc-dot'), lt = $('.fc-live-t'), age = lastAt ? (nowS() - lastAt) / 1000 : null, vn = nameOf(venue);
       const live = state === 'live' && age != null && age < 30;
       dot.className = 'fc-dot' + (live ? ' is-on' : state === 'down' ? ' is-off' : '');
       // a fresh feed says how fast it is printing; a quiet one says how long ago its last trade was
-      lt.textContent = state === 'down' ? why || 'The feed is down. Trying again.' : state === 'loading' ? 'Opening the feed…' : age == null ? 'Waiting for a trade on ' + vn + '…' : age < 5 ? vn + ' · ' + (heard.length / 10).toFixed(1) + ' trades a second' : vn + ' · last trade ' + (age < 90 ? Math.round(age) + ' s' : Math.round(age / 60) + ' min') + ' ago';
+      lt.textContent = state === 'down' ? why || 'The feed is down. Trying again.' : state === 'loading' ? 'Opening the feed…' : age == null ? 'Waiting for a trade on ' + (venue === ALL ? 'any venue' : vn) + '…' : age < 5 ? vn + ' · ' + (heard.length / 10).toFixed(1) + ' trades a second' : vn + ' · last trade ' + (age < 90 ? Math.round(age) + ' s' : Math.round(age / 60) + ' min') + ' ago';
       if (venuesNow) for (const b of box.querySelectorAll('.fc-venue')) {
-        const v = venuesNow[b.dataset.venue] || [], up = !!v[2];
+        if (b.dataset.venue === ALL) {   // the average: its price, and how many venues are in it right now
+          const n = avgNow ? Object.keys(avgNow.w || {}).length : 0;
+          b.classList.toggle('is-off', !n);
+          b.querySelector('.fc-v-s').textContent = n ? '✓' : '✗'; b.querySelector('.fc-v-p').textContent = px(avgNow ? avgNow.p : null);
+          b.querySelector('.fc-v-w').textContent = n ? ', the average of ' + n + ' venue' + (n === 1 ? '' : 's') : ', no venue has traded in the last minute';
+          continue;
+        }
+        const v = venuesNow[b.dataset.venue] || [], up = !!v[2], sh = avgNow && avgNow.w && avgNow.w[b.dataset.venue] != null ? Math.round(avgNow.w[b.dataset.venue] * 100) : null;
         b.classList.toggle('is-off', !up);
-        b.querySelector('.fc-v-s').textContent = up ? '✓' : '✗'; b.querySelector('.fc-v-p').textContent = px(v[0]); b.querySelector('.fc-v-w').textContent = up ? ', feed up' : ', feed down';
+        b.querySelector('.fc-v-s').textContent = up ? '✓' : '✗'; b.querySelector('.fc-v-p').textContent = px(v[0]);
+        b.querySelector('.fc-v-sh').textContent = sh == null ? '' : ' ' + sh + '%';   // its share of the average right now
+        b.querySelector('.fc-v-w').textContent = (up ? ', feed up' : ', feed down') + (sh == null ? ', not in the average just now' : ' of the average');
       }
-      $('.fc-sr').textContent = p == null ? '' : sym + ' on ' + vn + ': ' + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.';
+      $('.fc-sr').textContent = p == null ? '' : sym + (venue === ALL ? ', the average of all venues: ' : ' on ' + vn + ': ') + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.';
       if (opt.onPrice && p != null) opt.onPrice({ sym, venue, price: p, at: lastAt || null });
     }
     function tell(e) {
@@ -283,7 +300,7 @@
         if (mine !== gen) return;
         let j = null; try { j = JSON.parse(e.data); } catch { return; }
         if (j.t) { const t = Date.now(); for (const tr of j.t) { fold(tr[0], tr[1], tr[2]); heard.push(t); } state = 'live'; drawSoon(); }
-        if (j.v) { venuesNow = j.v; if (j.at) skew = j.at - Date.now(); }
+        if (j.v) { venuesNow = j.v; avgNow = j.avg || null; if (j.at) skew = j.at - Date.now(); }
       };
       es.addEventListener('bye', () => { if (mine === gen) listen(mine); });   // the server closes a stream after half an hour: open the next
       es.onerror = () => { if (mine !== gen) return; if (es && es.readyState === 2) { state = 'down'; why = why || 'The live feed could not be opened. Trying again.'; setTimeout(() => { if (mine === gen && !dead) listen(mine); }, 5000); } facts(); };
@@ -302,6 +319,14 @@
         for (const c of late) { const last = cs[cs.length - 1]; if (last && c[0] === last[0]) { last[2] = Math.max(last[2], c[2]); last[3] = Math.min(last[3], c[3]); last[4] = c[4]; last[5] = Math.max(last[5], c[5]); } else if (!last || c[0] > last[0]) cs.push(c); }
         why = j.why || ''; state = j.collecting === false ? 'down' : state === 'loading' ? 'ready' : state;
         if (lastPrice == null && cs.length) { lastPrice = cs[cs.length - 1][4]; prevPrice = cs.length > 1 ? cs[cs.length - 2][4] : null; }
+        if (j.venue === ALL) {
+          // the average says what it is made of, and which venue is missing from it and why
+          const inIt = (j.parts || []).filter((x) => x.ok).map((x) => x.name), out = (j.parts || []).filter((x) => !x.ok).map((x) => x.name + (x.why ? ' (' + x.why + ')' : ''));
+          const list = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || 'no venue');
+          $('.fc-note').textContent = (j.own ? 'Candles made from the average of the trades this server has heard' + (j.since ? ' since ' + clock(j.since) : '') + '. ' : 'History: the public candles of ' + list(inIt) + (inIt.length > 1 ? ', averaged by the size each traded. ' : '. ')) +
+            'Live: every venue’s last trade, weighted by what it traded in the last minute. An average is worked out here: no venue printed exactly this price. Hyperliquid is a perp market and can sit a little off spot.' +
+            (out.length ? ' Not in it just now: ' + out.join(', ') + '.' : '') + ' Press a venue under the chart to see it alone. A feed can lag or drop. Not advice.';
+        } else
         $('.fc-note').textContent = (j.own ? 'Candles made from the trades this server has heard on ' + j.venueName + (j.since ? ' since ' + clock(j.since) : '') + '. ' : 'History: ' + j.venueName + '’s own public candles. ') + 'Live: each ' + j.venueName + ' trade as it prints. A feed can lag or drop. Not advice.';
       } else { state = 'down'; why = 'The chart could not be read. Trying again.'; setTimeout(() => { if (mine === gen && !dead) load(false); }, 8000); }
       draw(); facts();

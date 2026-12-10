@@ -95,7 +95,7 @@ const urlOf = (q) => new URL('http://x/api/live/x' + (q || ''));
   const mk = get('/api/live/markets');
   check('a look at the feeds opens no socket', mk.res.code === 200 && !lc.isOn() && FakeWS.all.length === 0 && mk.res.body.watching === 0);
   check('the feeds answer names the markets, the widths and the three venues, each down with nothing read', mk.res.body.markets.map((m) => m.sym).join() === 'BTC,ETH,SOL' && mk.res.body.tfs.length === 7 && mk.res.body.venues.length === 3 && mk.res.body.venues.every((v) => v.up === false && v.last.ETH === null));
-  check('the feeds answer says nothing is blended, that a feed can lag, and that it is not advice', /nothing is blended/.test(mk.res.body.note) && /can lag or drop/.test(mk.res.body.note) && /Not advice/.test(mk.res.body.note));
+  check('the feeds answer says a venue’s chart is its own, that a feed can lag, and that it is not advice', /One venue’s chart is that venue’s own trades and candles/.test(mk.res.body.note) && /can lag or drop/.test(mk.res.body.note) && /Not advice/.test(mk.res.body.note));
 
   const a = get('/api/live/stream', '?sym=ETH&venue=coinbase');
   check('a stream is a server-sent stream, not cached, not indexed, with the site’s security headers', a.res.code === 200 && /^text\/event-stream/.test(a.res.headers['Content-Type']) && /no-store/.test(a.res.headers['Cache-Control']) && a.res.headers['X-Robots-Tag'] === 'noindex' && a.res.headers['X-Content-Type-Options'] === 'nosniff', a.res.headers);
@@ -173,7 +173,7 @@ const urlOf = (q) => new URL('http://x/api/live/x' + (q || ''));
   check('chart reads are rate limited', get('/api/live/candles', '?sym=ETH&tf=1s').res.code === 429);
   limited = false;
   const dflt = get('/api/live/candles'); await wait(5);
-  check('with nothing named the chart is ETH on Coinbase, 1m', dflt.res.code === 200 && dflt.res.body.sym === 'ETH' && dflt.res.body.venue === 'coinbase' && dflt.res.body.tf === '1m');
+  check('with nothing named the chart is ETH, the average of the venues, 1m', dflt.res.code === 200 && dflt.res.body.sym === 'ETH' && dflt.res.body.venue === 'all' && dflt.res.body.tf === '1m');
 
   /* limits */
   const more = [get('/api/live/stream', '?sym=SOL'), get('/api/live/stream', '?sym=SOL'), get('/api/live/stream', '?sym=SOL')];
@@ -223,6 +223,75 @@ const urlOf = (q) => new URL('http://x/api/live/x' + (q || ''));
   none2.touch(); globalThis.WebSocket = had;
   check('a server with no WebSocket client says so instead of failing', none2.markets().venues.every((v) => v.up === false && /no WebSocket client/.test(v.why)));
   none.stop(); none2.stop();
+}
+
+/* ---------- 2b. the average of the venues (owner, 2026-12-09: "have the prices of charts be an aggregate average of all
+   platforms … and also allow people to see individually like it is now but as a secondary option") ---------- */
+{
+  const near = (a, b, e) => Math.abs(a - b) <= (e || 1e-9);
+  const bc = LC.blendCandles([[[1, 10, 12, 9, 11, 3]], [[1, 20, 22, 19, 21, 1], [2, 5, 6, 4, 5, 0]], []]);
+  check('the venues’ candles are averaged candle by candle, each by the size it traded; the size is their sum', JSON.stringify(bc[0]) === JSON.stringify([1, 12.5, 14.5, 11.5, 13.5, 4]), bc);
+  check('  ...a candle only one venue has is that venue’s, and with no size traded it is the plain mean', JSON.stringify(bc[1]) === JSON.stringify([2, 5, 6, 4, 5, 0]) && bc.length === 2);
+  check('  ...an averaged candle is still a candle: its high is its highest and its low its lowest', bc.every((c) => c[2] >= Math.max(c[1], c[4]) && c[3] <= Math.min(c[1], c[4])));
+  const bp = LC.blendPrice({ a: 100, b: 110, c: 500, d: 0 }, { a: 3, b: 1, c: 0, d: 9 });
+  check('one price from the venues’ last trades, each by what it traded: a venue with no size or no price is left out', near(bp.price, 102.5) && near(bp.parts.a, 0.75) && near(bp.parts.b, 0.25) && !('c' in bp.parts) && !('d' in bp.parts), bp);
+  check('  ...and with no venue to count there is no average, never a zero', LC.blendPrice({ a: 100 }, { a: 0 }) === null && LC.blendPrice({}, {}) === null);
+
+  let T = Date.UTC(2026, 11, 9, 16, 0, 30); const T0 = T, M = 60e3, m0 = Math.floor(T / M) * M, first = FakeWS.all.length;
+  const answers = {
+    'api.exchange.coinbase.com': () => ({ ok: true, data: [[(m0 - M) / 1000, 99, 103, 100, 102, 30], [(m0 - 2 * M) / 1000, 97, 101, 98, 100, 10]] }),   // [time, low, high, open, close, size]
+    'api.kraken.com': () => ({ ok: true, data: { result: { XETHZUSD: [[(m0 - 3 * M) / 1000, '90', '92', '89', '91', '0', '5', 1], [(m0 - 2 * M) / 1000, '100', '104', '99', '102', '0', '30', 1], [(m0 - M) / 1000, '102', '106', '101', '104', '0', '10', 1]], last: 1 } } }),
+    'api.hyperliquid.xyz': () => ({ ok: false, status: 0, data: null, reason: 'refused by the venue' }),
+  };
+  const lc = LC.createLiveChart({
+    now: () => T, WebSocket: FakeWS, userAgent: UA, enabled: () => true, clientIp: (req) => req.ip, rateLimit: () => true, secHeaders: {},
+    send: (res, code, body) => { res.code = code; res.body = body; }, bad: (res, msg, code) => { res.code = code; res.body = { error: msg }; },
+    fetchJson: async (url) => answers[new URL(url).hostname](),
+  });
+  const get = (p, q) => { const res = fakeRes(), req = fakeReq('10.0.0.9'); lc.api(req, res, p, urlOf(q)); return { res, req }; };
+  const st = get('/api/live/stream', '?sym=ETH');   // no venue named: the average's stream
+  for (const w of FakeWS.all.slice(first)) w.up();
+  check('with no venue named, the stream is the average’s, and the three feeds open for it', st.res.code === 200 && FakeWS.all.length - first === 3 && [...lc._streams][0].key === 'all:ETH');
+  lc._take('coinbase', 'ETH', 100, 3, T); lc._take('kraken', 'ETH', 110, 1, T);
+  let a = lc.average('ETH', T);
+  check('every trade heard moves the average: Coinbase at 100 on 3 traded and Kraken at 110 on 1 make 102.5', near(a.price, 102.5) && near(a.parts.coinbase, 0.75) && near(a.parts.kraken, 0.25), a);
+  lc._flush();
+  const ticks = st.res.chunks.filter((c) => c.startsWith('data: {"t"')).flatMap((c) => JSON.parse(c.slice(6)).t);
+  check('the average is sent on like a trade: the time, the price, and the size of the trade that moved it', JSON.stringify(ticks) === JSON.stringify([[T, 100, 3], [T, 102.5, 1]]), ticks);
+  check('a venue’s own chart is still that venue’s trades alone', JSON.stringify(lc._rings.get('coinbase:ETH')) === JSON.stringify([[T, 100, 100, 100, 100, 3]]) && JSON.stringify(lc._rings.get('kraken:ETH')) === JSON.stringify([[T, 110, 110, 110, 110, 1]]));
+  T += 30e3; lc._take('hyperliquid', 'ETH', 90, 4, T); a = lc.average('ETH', T);
+  check('a third venue joins by its own size: half the size traded is half the average', near(a.price, 96.25) && near(a.parts.hyperliquid, 0.5) && near(a.parts.coinbase, 0.375), a);
+  T += 40e3; a = lc.average('ETH', T);
+  check('a venue that has gone a minute without a trade drops out of the average', a && near(a.price, 90) && Object.keys(a.parts).join() === 'hyperliquid', a);
+  T += 61e3;
+  check('  ...and when none has traded for a minute there is no average, never a stale one', lc.average('ETH', T) === null);
+  lc._take('kraken', 'ETH', 112, 2, T); lc._beat();
+  const beat = JSON.parse(st.res.chunks.filter((c) => c.startsWith('data: {"v"')).pop().slice(6));
+  check('the once-a-second beat carries the average and each venue’s share of it, beside each venue’s own price', beat.avg && near(beat.avg.p, 112) && near(beat.avg.w.kraken, 1) && beat.v.coinbase[0] === 100 && beat.v.hyperliquid[0] === 90, beat);
+  const s1 = await lc.candles('all', 'ETH', '1s');
+  check('the average’s 1s candles are made from the average as it moved', s1.venue === 'all' && s1.venueName === 'All venues' && s1.kind === 'average' && s1.own === true && JSON.stringify(s1.candles) === JSON.stringify([[T0, 100, 102.5, 100, 102.5, 4], [T0 + 30e3, 96.25, 96.25, 96.25, 96.25, 4], [T0 + 131e3, 112, 112, 112, 112, 2]]), s1.candles);
+  check('  ...and the answer names every venue', s1.parts.map((p) => p.id + ':' + p.kind).join() === 'coinbase:spot,kraken:spot,hyperliquid:perp' && /averaged as this site heard them/.test(s1.source));
+  const m1 = await lc.candles('all', 'ETH', '1m');
+  check('wider candles are the venues’ own public candles averaged, each by the size it traded in that candle', JSON.stringify(m1.candles.slice(0, 3)) === JSON.stringify([[m0 - 3 * M, 90, 92, 89, 91, 5], [m0 - 2 * M, 99.5, 103.25, 98.5, 101.5, 40], [m0 - M, 100.5, 103.75, 99.5, 102.5, 40]]), m1.candles.slice(0, 3));
+  check('  ...brought up to now with the average as it moved since', JSON.stringify(m1.candles.slice(3)) === JSON.stringify([[m0, 100, 102.5, 100, 102.5, 4], [m0 + M, 96.25, 96.25, 96.25, 96.25, 4], [m0 + 2 * M, 112, 112, 112, 112, 2]]), m1.candles.slice(3));
+  check('  ...and it says which venues are in it, and why one is not', m1.parts[0].ok && m1.parts[0].candles === 2 && m1.parts[1].ok && m1.parts[1].candles === 3 && m1.parts[2].ok === false && m1.parts[2].why === 'refused by the venue' && m1.source === 'the public candles of Coinbase and Kraken, averaged by the size each traded', m1.source);
+  const d = get('/api/live/candles', '?tf=1m'); await wait(5);
+  check('with nothing named the chart is ETH, the average of the venues, 1m', d.res.code === 200 && d.res.body.sym === 'ETH' && d.res.body.venue === 'all' && d.res.body.tf === '1m');
+  const one = get('/api/live/candles', '?venue=kraken&tf=1m'); await wait(5);
+  check('a venue named is that venue alone: its own candles, nothing averaged', one.res.body.venue === 'kraken' && one.res.body.kind === 'spot' && !one.res.body.parts && JSON.stringify(one.res.body.candles[1]) === JSON.stringify([m0 - 2 * M, 100, 104, 99, 102, 30]), one.res.body.candles);
+  check('an unknown venue is a 400 that lists the average and the venues', /one of all, coinbase, kraken, hyperliquid/.test(get('/api/live/candles', '?venue=binance').res.body.error));
+  const mk = get('/api/live/markets').res.body;
+  check('the feeds answer carries the average, and says it is this site’s own figure', mk.average.id === 'all' && mk.average.name === 'All venues' && mk.average.blendMs === 60e3 && near(mk.average.last.ETH.price, 112) && mk.average.last.BTC === null && /a figure this site works out, not a price any venue printed/.test(mk.note));
+  lc.stop();
+
+  const FC = PUB('fastchart.js'), MD = PUB('mktdash.js');
+  check('the page’s chart opens on the average, with the venues listed under it as its second choice', /venue = opt\.venue \|\| ALL,/.test(FC) && /class="lm-range fc-venue fc-avg" data-venue="' \+ ALL \+ '"/.test(FC) && /aria-label="Price source"/.test(FC) && /data-tip="Charts one price from every venue, each counted by what it traded in the last minute"/.test(FC));
+  check('  ...each venue’s button shows its own price and its share of the average', /avgNow = j\.avg \|\| null/.test(FC) && /fc-v-sh'\)\.textContent = sh == null \? '' : ' ' \+ sh \+ '%'/.test(FC));
+  check('  ...the note says an average is worked out here, and that the perp venue can sit off spot', /An average is worked out here: no venue printed exactly this price\. Hyperliquid is a perp market and can sit a little off spot\./.test(FC) && /Press a venue under the chart to see it alone\./.test(FC));
+  check('the desk opens on the average for everyone once (an old saved venue is not kept), then keeps what is picked', /j\.v === 2 && \['all', 'coinbase', 'kraken', 'hyperliquid'\]\.includes\(j\.venue\) \? j\.venue : 'all'/.test(MD) && /JSON\.stringify\(\{ v: 2, venue: o\.venue, tf: o\.tf \}\)/.test(MD));
+  check('Patterns, Signals and alerts read the average too', /if \(venue !== 'all' && !m\.venues\.some\(\(x\) => x\.id === venue\)\) return \{ bad: 'unknown venue' \};/.test(SRC));
+  const docs = [PUB('about.html'), PUB('whitepaper.html'), readFileSync(path.join(ROOT, 'README.md'), 'utf8'), PUB('llms.txt'), PUB('sendy.js')];
+  check('About, the White Paper, the README, llms.txt and Sendy say the chart is an average and that each venue can be charted alone', [/one price averaged from Coinbase, Kraken and Hyperliquid perps[^<]*one tap charts it alone/, /average of three venues[\s\S]{0,1400}pressing one charts that venue alone/, /`venue=all`, the default[\s\S]{0,1200}Each venue can still be charted alone/, /one price averaged from three venues[^\n]*can be charted alone/, /averaged from Coinbase, Kraken and Hyperliquid perps[^\n]*tap one to chart it alone/].every((re, i) => re.test(docs[i])) && docs.every((s) => !/[Nn]othing (is )?blended/.test(s)), docs.map((s) => /[Nn]othing (is )?blended/.test(s)));
 }
 
 /* ---------- 3. the real routes, on the runner's server ---------- */
@@ -301,7 +370,7 @@ async function openStream(q) {
   check('a view that is not the lists takes the lists’ words out of the address', /for \(const k of MKT_KEYS\) u\.searchParams\.delete\(k\);/.test(MD) && /MarketDex\.sync\(\)/.test(MD) && /sync: \(\) => writeURL\(false\)/.test(MJS));
   check('only the view on screen runs: the chart’s stream and the heat map stop when their view is left', /if \(v === 'chart'\) chartOn\(\); else if \(was === 'chart'\) chartOff\(\);/.test(MD) && /chart\.stop\(\); chart = null;/.test(MD) && /if \(e\.detail && e\.detail\.view === 'liq'\) on\(\); else off\(\);/.test(LP));
   check('the arrow keys move along the rail', /\['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'\]\.includes\(e\.key\)/.test(MD));
-  check('the browser remembers the venue and the width, never the coin', /localStorage\.setItem\('md-chart', JSON\.stringify\(\{ venue: o\.venue, tf: o\.tf \}\)\)/.test(MD));
+  check('the browser remembers the venue and the width, never the coin', /localStorage\.setItem\('md-chart', JSON\.stringify\(\{ v: 2, venue: o\.venue, tf: o\.tf \}\)\)/.test(MD));
   check('Market Data’s script has a dashboard mode beside Send Dex’s', /const DASH = !!document\.getElementById\('md-rail'\), HOSTED = DEX \|\| DASH;/.test(MJS) && /if \(HOSTED\) window\.MarketDex = \{/.test(MJS) && /document\.dispatchEvent\(new CustomEvent\('market:open'\)\)/.test(MJS));
   check('the rail is a column beside the views on a wide screen and one scrolling row under the nav on a phone', /@media \(min-width: 1024px\)/.test(CSS) && /position: sticky/.test(CSS) && /overflow-x: auto/.test(CSS));
   check('every font size on the dashboard holds the text floor', (CSS.match(/font-size:[^;]+;/g) || []).every((d) => /max\(var\(--text-floor\)/.test(d)), (CSS.match(/font-size:[^;]+;/g) || []).filter((d) => !/max\(var\(--text-floor\)/.test(d)).slice(0, 3));
