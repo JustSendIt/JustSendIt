@@ -126,7 +126,7 @@ async function makeReal() {
   } else toast((j && j.error) || "That did not go through. Try again.", 4200);
   if (b) b.disabled = false;
 }
-const nameOf = (key) => (S.cfg.games.find((g) => g.key === key) || {}).name || key;
+const nameOf = (key) => (S.cfg.games.find((g) => g.key === key) || {}).name || (key === "sendygg" ? "Sendy.GG sports" : key);
 function feedRow(game, stake, payout) {
   const li = document.createElement("li"), won = BigInt(payout) > BigInt(stake);
   li.className = won ? "won" : "lost";

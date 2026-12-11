@@ -232,9 +232,9 @@ try {
      SendRH.com arcade page with the other sports" (Send Racing, sendy.gg/racing: game/meta/racing.mjs) */
   /* owner, 2026-12-11: "add the skiing option to the sports and to SendRH arcade under Sendy Universe" (Send Skiing,
      sendy.gg/skiing: game/meta/skiing.mjs) */
-  check('under the Sendy.GG banner the Arcade lists the eleven sendy.gg games with a game server of their own (Send Golf, the eight Send Sports pages, Send Racing and Send Skiing), each a new-tab link with its Beta chip',
-    ARC.indexOf('id="arc-universe"') < ARC.indexOf('class="sgg-banner"') && ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling,racing,skiing'
-    && (sgg.match(/class="beta-chip">Beta</g) || []).length === 11 && /no Send Power involved/.test(sgg), links.join());
+  check('under the Sendy.GG banner the Arcade lists the twelve sendy.gg games with a game server of their own (Send Golf, the eight Send Sports pages, Send Racing, Send Skiing and the Send Colosseum), each a new-tab link with its Beta chip; and says they are played against each other, with Send Power or practice $SEND and ETH',
+    ARC.indexOf('id="arc-universe"') < ARC.indexOf('class="sgg-banner"') && ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling,racing,skiing,colosseum'
+    && (sgg.match(/class="beta-chip">Beta</g) || []).length === 12 && /play each other right now/.test(sgg) && /Send&nbsp;Power/.test(sgg) && /practice \$SEND and ETH/.test(sgg) && !/no Send Power/.test(ARC) && /Play each other in every sport\./.test(ARC), links.join());
   /* owner, 2026-12-02: "have Sendy Universe games be a tab on the Send Arcade, make that the main game hub that shows all the games
      available to Send users" */
   const tabsHtml = (/<div class="arc-tabs" id="arc-tabs" role="tablist"[\s\S]*?<\/div>/.exec(ARC) || [''])[0], hub = (/<section class="arc-panel arc-hub" id="arc-hub"[\s\S]*?<\/section>/.exec(ARC) || [''])[0];
