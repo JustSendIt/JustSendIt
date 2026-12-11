@@ -50,6 +50,7 @@ header.np-hero.mkt-hero > .np-hero-warn { font-size: max(var(--text-floor), 0.85
 .md-card > * { min-width: 0; }
 .md-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
 .md-h { margin: 0; font-size: max(var(--text-floor), 1.3rem); }
+.md-px { margin-left: 0.2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }   /* a coin's price on its button */
 .md-lede { margin: 0; color: var(--text-dim); font-size: max(var(--text-floor), 0.9rem); }
 .md-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0.6rem; }
 .md-fg-chip { text-align: left; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }

@@ -3,8 +3,8 @@
  * accessible through side tabs. With the chart of ETH as the main view and all the data easily accessible for all coins that we
  * have been tracking."
  * The page is the same parts in one frame: a rail of side tabs (a scrolling row on a phone) and one view at a time.
- *   - Chart is the main view: the live chart (fastchart.js), on ETH unless the address names BTC or SOL, with that coin's
- *     figures under it (the Liquidity Map's perps figures and the Fear & Greed chip).
+ *   - Chart is the main view: the live chart (fastchart.js), on ETH unless the address names BTC or SOL, with each coin's
+ *     live price on its button (owner, 2026-12-11) and that coin's figures under it (the Liquidity Map's perps figures and the Fear & Greed chip).
  *   - Fear & Greed is the index (fgpage.js). Liquidity is the heat map (liqmap.js, mounted by liqpage.js while its view shows).
  *   - Market map is the bubble map, read the first time its view opens (market.js, through window.MarketDex).
  *   - News is the news reader (newspage.js): stories with their sources, read while its view shows; an open story is ?story=.
@@ -74,6 +74,20 @@
 
   /* ----- the chart view: the coin, the live chart, the coin's figures ----- */
   function paintSyms() { for (const b of document.querySelectorAll('#md-syms [data-sym]')) b.setAttribute('aria-pressed', String(b.dataset.sym === sym)); const h = $('md-chart-h'); if (h) h.textContent = NAMES[sym] + ' (' + sym + ')'; }
+  /* every coin's price on its button, from the source being charted (the average, or the one venue picked), so a button and the
+     chart's own price never disagree. A price that stops arriving goes back to a dash: an old one is not the price. */
+  const QUOTE_MS = 15e3;
+  let quotes = { venue: null, at: 0, px: {}, main: null };
+  function paintPx() {
+    const fresh = Date.now() - quotes.at < QUOTE_MS;
+    for (const b of document.querySelectorAll('#md-syms [data-sym]')) {
+      const el = b.querySelector('.md-px'), s = b.dataset.sym, p = s === sym && quotes.main != null ? quotes.main : fresh ? quotes.px[s] : null;
+      if (el && window.FastChart) { const t = FastChart.px(p == null ? null : p); if (el.textContent !== t) el.textContent = t; }
+    }
+  }
+  function source(venue) { if (quotes.venue !== venue) quotes = { venue, at: 0, px: {}, main: null }; }
+  function onPrices(e) { source(e.venue); quotes.px = e.prices || {}; quotes.at = Date.now(); paintPx(); }
+  function onPrice(e) { source(e.venue); quotes.main = e.sym === sym ? e.price : null; paintPx(); }   // the charted coin: the price over its chart
   async function stats() {
     const box = $('md-stats'); if (!box) return;
     let j = null; try { const r = await fetch('/api/liquidity/markets', { credentials: 'same-origin' }); j = r.ok ? await r.json() : null; } catch {}
@@ -92,13 +106,13 @@
   function chartOn() {
     paintSyms();
     const host = $('md-chart');
-    if (host && !chart && window.FastChart) { const p = pref.get(); chart = FastChart.mount(host, { sym, venue: p.venue, tf: p.tf }); host.addEventListener('click', savePref); }
+    if (host && !chart && window.FastChart) { const p = pref.get(); chart = FastChart.mount(host, { sym, venue: p.venue, tf: p.tf, onPrice, onPrices }); host.addEventListener('click', savePref); }
     else if (chart) chart.set({ sym });
     stats(); clearInterval(statT); statT = setInterval(() => { if (!document.hidden) stats(); }, 30e3);
   }
   function savePref() { if (chart) pref.set(chart.get()); }
   function chartOff() { clearInterval(statT); statT = null; if (chip) { chip.stop(); chip = null; } if (chart) { savePref(); chart.stop(); chart = null; const host = $('md-chart'); if (host) { host.removeEventListener('click', savePref); host.innerHTML = ''; } } }
-  function setSym(s) { if (!SYMS.includes(s) || s === sym) return; sym = s; paintSyms(); if (chart) chart.set({ sym }); stats(); writeView(); }
+  function setSym(s) { if (!SYMS.includes(s) || s === sym) return; sym = s; quotes.main = null; paintSyms(); paintPx(); if (chart) chart.set({ sym }); stats(); writeView(); }
 
   function setView(v, opts) {
     opts = opts || {};

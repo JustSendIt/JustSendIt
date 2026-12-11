@@ -133,7 +133,7 @@
     },
     'live chart': {
       keywords: ['live chart', 'eth chart', 'btc chart', 'sol chart', 'candles', 'candlestick', 'trading dashboard', 'trade desk', 'real time chart', 'realtime chart'],
-      answer: 'Market Data (/market) opens on a live chart of ETH, with BTC and SOL beside it and everything else one side tab away. It opens on one price averaged from Coinbase, Kraken and Hyperliquid perps as their trades print, each weighted by what it traded in the last minute, with candles from one second to one day. Each venue sits under the chart with its own price and share: tap one to chart it alone. A feed that lags or drops says so, and it is never advice.'
+      answer: 'Market Data (/market) opens on a live chart of ETH, with the live prices of ETH, BTC and SOL on the buttons that chart them and everything else one side tab away. It opens on one price averaged from Coinbase, Kraken and Hyperliquid perps as their trades print, each weighted by what it traded in the last minute, with candles from one second to one day. Each venue sits under the chart with its own price and share: tap one to chart it alone. A feed that lags or drops says so, and it is never advice.'
     },
     'liquidity map': {
       keywords: ['liquidity map', 'heat map', 'heatmap', 'order book', 'order books', 'resting orders', 'open interest', 'funding rate'],

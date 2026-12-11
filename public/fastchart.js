@@ -186,7 +186,7 @@
         b.querySelector('.fc-v-w').textContent = (up ? ', feed up' : ', feed down') + (sh == null ? ', not in the average just now' : ' of the average');
       }
       $('.fc-sr').textContent = p == null ? '' : sym + (venue === ALL ? ', the average of all venues: ' : ' on ' + vn + ': ') + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.';
-      if (opt.onPrice && p != null) opt.onPrice({ sym, venue, price: p, at: lastAt || null });
+      if (opt.onPrice) opt.onPrice({ sym, venue, price: p });   // null until one is read
     }
     function tell(e) {
       if (!layout) return;
@@ -301,6 +301,7 @@
         let j = null; try { j = JSON.parse(e.data); } catch { return; }
         if (j.t) { const t = Date.now(); for (const tr of j.t) { fold(tr[0], tr[1], tr[2]); heard.push(t); } state = 'live'; drawSoon(); }
         if (j.v) { venuesNow = j.v; avgNow = j.avg || null; if (j.at) skew = j.at - Date.now(); }
+        if (j.px && opt.onPrices) opt.onPrices({ venue, prices: j.px });   // every coin's price from the source charted
       };
       es.addEventListener('bye', () => { if (mine === gen) listen(mine); });   // the server closes a stream after half an hour: open the next
       es.onerror = () => { if (mine !== gen) return; if (es && es.readyState === 2) { state = 'down'; why = why || 'The live feed could not be opened. Trying again.'; setTimeout(() => { if (mine === gen && !dead) listen(mine); }, 5000); } facts(); };
@@ -350,5 +351,5 @@
     load(false);
     return api;
   }
-  window.FastChart = { mount, TFS: TFS.map((t) => t[0]) };
+  window.FastChart = { mount, px, TFS: TFS.map((t) => t[0]) };
 })();

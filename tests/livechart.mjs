@@ -148,6 +148,7 @@ const urlOf = (q) => new URL('http://x/api/live/x' + (q || ''));
   const bt = beats(a)[0];
   check('once a second a watcher is sent every venue’s last trade for its market and whether its feed is up', beats(a).length === 1 && JSON.stringify(bt.v) === JSON.stringify({ coinbase: [1502, T, true], kraken: [null, null, true], hyperliquid: [1500.5, T - 100, true] }) && bt.at === T, bt);
   check('a venue with nothing read is null, never 0', bt.v.kraken[0] === null && beats(c)[0].v.hyperliquid[0] === null);
+  check('  ...and the price of every coin on the venue it watches, for the coin buttons: a coin with none is null', JSON.stringify(bt.px) === JSON.stringify({ BTC: 50000, ETH: 1502, SOL: null }) && JSON.stringify(beats(b)[0].px) === JSON.stringify({ BTC: null, ETH: null, SOL: null }), [bt.px, beats(b)[0].px]);
 
   /* the venue's own candles */
   const m1 = await lc.candles('coinbase', 'ETH', '1m');
@@ -268,6 +269,7 @@ const urlOf = (q) => new URL('http://x/api/live/x' + (q || ''));
   lc._take('kraken', 'ETH', 112, 2, T); lc._beat();
   const beat = JSON.parse(st.res.chunks.filter((c) => c.startsWith('data: {"v"')).pop().slice(6));
   check('the once-a-second beat carries the average and each venue’s share of it, beside each venue’s own price', beat.avg && near(beat.avg.p, 112) && near(beat.avg.w.kraken, 1) && beat.v.coinbase[0] === 100 && beat.v.hyperliquid[0] === 90, beat);
+  check('  ...and every coin’s average price, the one charted; one with no trade in the last minute is null, never a stale one', near(beat.px.ETH, 112) && beat.px.BTC === null && beat.px.SOL === null, beat.px);
   const s1 = await lc.candles('all', 'ETH', '1s');
   check('the average’s 1s candles are made from the average as it moved', s1.venue === 'all' && s1.venueName === 'All venues' && s1.kind === 'average' && s1.own === true && JSON.stringify(s1.candles) === JSON.stringify([[T0, 100, 102.5, 100, 102.5, 4], [T0 + 30e3, 96.25, 96.25, 96.25, 96.25, 4], [T0 + 131e3, 112, 112, 112, 112, 2]]), s1.candles);
   check('  ...and the answer names every venue', s1.parts.map((p) => p.id + ':' + p.kind).join() === 'coinbase:spot,kraken:spot,hyperliquid:perp' && /averaged as this site heard them/.test(s1.source));
@@ -364,6 +366,9 @@ async function openStream(q) {
   check('the tabs: chart first, then the index, the two maps, the news and the lists', views === 'chart,fg,liq,map,news,tokens,chains,rwa,watch,calls,search', views);
   check('the chart is the view the page opens on', /<button class="md-tab is-on" id="md-tab-chart"[^>]*aria-selected="true"/.test(HTML) && /<section class="md-card" id="md-v-chart" role="tabpanel" aria-labelledby="md-tab-chart">/.test(HTML) && ['md-v-fg', 'md-v-liq', 'md-v-map', 'md-v-news', 'md-v-markets'].every((id) => new RegExp('id="' + id + '"[^>]*hidden>').test(HTML)));
   check('the chart opens on ETH, with BTC and SOL beside it', /<h2 class="md-h" id="md-chart-h">Ethereum \(ETH\)<\/h2>/.test(HTML) && /data-sym="ETH" aria-pressed="true" data-tip="Shows Ethereum’s live chart"/.test(HTML) && /let view = null, sym = 'ETH'/.test(MD) && /return SYMS\.includes\(s\) \? s : 'ETH';/.test(MD));
+  check('each coin’s button carries its price, from the source being charted: the chart’s own for the coin on screen, a dash for one not read or gone quiet', ['ETH', 'BTC', 'SOL'].every((x) => new RegExp('<button type="button" class="lm-range" data-sym="' + x + '"[^>]*data-tip="Shows [A-Za-z]+’s live chart">' + x + ' <b class="md-px">—</b></button>').test(HTML)) && (HTML.match(/class="md-px"/g) || []).length === 3
+    && /onPrice, onPrices \}\)/.test(MD) && /s === sym && quotes\.main != null \? quotes\.main : fresh \? quotes\.px\[s\] : null/.test(MD) && /const QUOTE_MS = 15e3;/.test(MD) && /if \(quotes\.venue !== venue\) quotes = \{ venue, at: 0, px: \{\}, main: null \};/.test(MD)
+    && /if \(j\.px && opt\.onPrices\) opt\.onPrices\(\{ venue, prices: j\.px \}\);/.test(PUB('fastchart.js')) && /\.md-px \{[^}]*tabular-nums/.test(PUB('mktdash.css')));
   check('everything the page had is still on it, each in a view', ['id="mkt-glance"', 'id="mkt-search"', 'id="mkt-map"', 'id="mkt-liq"', 'id="mkt-liq-map"', 'class="mkt-layout"', 'id="mkt-view"', 'id="mkt-sr"'].every((x) => HTML.includes(x)));
   check('the page loads the chart, the index and the dashboard after the market script', /<script src="market\.js"><\/script>[\s\S]*<script src="liqpage\.js"><\/script>\n<script src="fastchart\.js"><\/script>\n<script src="fgpage\.js"><\/script>\n<script src="newspage\.js"><\/script>\n<script src="mktdash\.js"><\/script>/.test(HTML) && /<link rel="stylesheet" href="mktdash\.css">/.test(HTML));
   check('the view is in the address (the chart is the default and is left out), and old links still open their view', /if \(view === 'chart'\) u\.searchParams\.delete\('view'\); else u\.searchParams\.set\('view', view\);/.test(MD) && /if \(h === '#mkt-liq'\) return 'liq';/.test(MD) && /if \(viewOfTab\(t\)\) return viewOfTab\(t\);/.test(MD) && /if \(q\.get\('token'\) \|\| q\.get\('tchain'\)\) return 'tokens';/.test(MD));
