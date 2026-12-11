@@ -278,7 +278,7 @@ try {
     check('nothing in the code’s own voice promises a result or calls the analysis perfect or high probability', !claims.test(said(CT)) && !claims.test(said(LIB)));
     check('the live chart draws the layer inside its own picture and asks for its own candles', /const geo = \{ x: \(t\) => x\(t \+ m \/ 2\), y,/.test(FC) && /if \(ta\) ta\.draw\(ctx, geo\);/.test(FC) && /'kind=live&sym=' \+ sym \+ '&venue=' \+ venue \+ '&tf=' \+ tf/.test(FC) && /if \(ta\) ta\.stop\(\);/.test(FC));
     check('the pool chart does the same, on every chain it draws', /const geo = \{ x: \(t\) => px\(t \/ 1000\), y: py,/.test(OC) && /if \(cv\._ta\) cv\._ta\.draw\(ctx, geo\);/.test(OC) && /return 'kind=pair&'/.test(OC) && /'chain=' \+ encodeURIComponent\(host\.dataset\.chain\)/.test(OC) && /host\._ta\.stop\(\); host\._ta = null;/.test(OC));
-    check('  ...its marker switches leave the analysis switches alone', /if \(!mk \|\| mk\.dataset\.ta\) return;/.test(OC));
+    check('  ...its marker switches leave the analysis switches alone', /if \(!mk \|\| !mk\.dataset\.mk\) return;/.test(OC) && !/data-mk=/.test(PUB('chartta.js') + PUB('indicators.js')));
     check('both fetch the drawing code themselves, once a page', (FC.match(/sc\.src = '\/chartta\.js'/g) || []).length === 1 && (OC.match(/sc\.src = '\/chartta\.js'/g) || []).length === 1 && /window\.__chartTA = window\.__chartTA \|\|/.test(FC) && /window\.__chartTA = window\.__chartTA \|\|/.test(OC));
     check('the live chart itself still never says buy or sell', !/\bbuy\b|\bsell\b/i.test(said(FC)));
     const rule = (CSS.match(/\.cta-box p, \.cta-list \{[^}]*\}/) || [''])[0];
@@ -297,13 +297,13 @@ try {
     check('six line colours, each with a name', LN.COLOURS.length === 6 && LN.COLOURS.every((c) => /^#[0-9a-f]{6}$/.test(c[0]) && c[1].length > 2) && new Set(LN.COLOURS.map((c) => c[0])).size === 6);
     const kept = LN.clean([{ a: [1, 2], b: [3, 4], c: 2 }, { a: [1, 2], b: [3, 'x'], c: 1 }, null, { a: [1, 2] }, { a: [5, 6], b: [7, 8], c: 99 }, { a: [5, 6], b: [7, 8], c: '<img>' }]);
     check('what was kept on the device is read as data: a thing that is not a line is dropped, an unknown colour becomes the first', kept.length === 3 && kept[0].c === 2 && kept[1].c === 0 && kept[2].c === 0 && JSON.stringify(kept[0]) === '{"a":[1,2],"b":[3,4],"c":2}', JSON.stringify(kept));
-    check('  ...and never more than ' + LN.MAX_LINES + ' lines a chart: the newest are kept', LN.clean(Array.from({ length: 55 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 }))).length === LN.MAX_LINES && LN.clean(Array.from({ length: 55 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 })))[0].a[0] === 15 && LN.clean('nope').length === 0);
+    check('  ...and never more than ' + LN.MAX_LINES + ' lines a chart: the newest are kept', LN.MAX_LINES === 100 && LN.clean(Array.from({ length: 115 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 }))).length === LN.MAX_LINES && LN.clean(Array.from({ length: 115 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 })))[0].a[0] === 15 && LN.clean('nope').length === 0);
     check('a press counts as on a line by its distance to the line between the two ends, not to the endless line', near(LN.dist(5, 3, 0, 0, 10, 0), 3) && near(LN.dist(13, 4, 0, 0, 10, 0), 5) && near(LN.dist(2, 2, 2, 2, 2, 2), 0));
-    check('Draw is a third switch for everyone, off until pressed', /data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart\. Tap a line to recolour or delete it">✏️ Draw<\/button>/.test(CT) && !/Verified members: [^']*[Dd]raws a line/.test(CT));
+    check('Draw is a third switch for everyone, off until pressed', /data-draw aria-pressed="false" data-tip="Draws on the chart, freehand or straight\. Tap a drawing to recolour or delete it">✏️ Draw<\/button>/.test(CT) && !/Verified members: [^']*[Dd]raws a line/.test(CT));
     check('the lines live on the device and nowhere else: one key, and no request carries them', LN.KEY === 'jsi:chart-lines' && /localStorage\.setItem\(LKEY, JSON\.stringify\(s\)\)/.test(CT) && (CT.match(/fetch\(/g) || []).length === 2 && /fetch\('\/api\/ta\?' \+ q \+ \(on\.patterns && wide > 1 \? '&wide=' \+ wide : ''\),/.test(CT)
       // the only other request is a signal alert's, and it carries the chart's question, a colour and where the chart is: never a line
       && /fetch\('\/api\/ta\/alerts', \{ method,/.test(CT) && /alCall\('POST', \{ query: q, dir: alDir, href: location\.pathname \+ location\.search, name: opt\.name \? opt\.name\(\) : '' \}\)/.test(CT) && /alCall\('DELETE', \{ id: Number\(x\.dataset\.alDel\) \}\)/.test(CT) && /alCall\('GET'\)/.test(CT));
-    check('while a line is being made or is selected the bar shows: six colours, then Cancel or Delete line, and Delete all', /const L = lines\(\), s = sel != null \? L\[sel\] : null, show = drawing \|\| !!s;/.test(CT) && /data-line="delete"[^>]*>🗑 Delete line</.test(CT) && /data-line="cancel"[^>]*>Cancel</.test(CT) && /data-line="all"[^>]*>🧹 Delete all /.test(CT));
+    check('while a line is being made or is selected the bar shows: the tools and six colours, then Undo or Delete, Done, and Delete all', /const L = lines\(\), s = sel != null \? L\[sel\] : null, show = drawing \|\| !!s;/.test(CT) && /data-line="delete"[^>]*>🗑 Delete ' \+ word \+ '</.test(CT) && /data-line="undo"[^>]*>↩️ Undo</.test(CT) && /data-line="done"[^>]*>✅ Done</.test(CT) && /data-line="all"[^>]*>🧹 Delete all /.test(CT));
     check('a colour pressed goes to the selected line and to the next one drawn', /STORE\.color = i; if \(s\) s\.c = i; persist\(\);/.test(CT));
     check('every colour button has a name and a tip', /class="cta-sw" data-c="' \+ i \+ '" aria-pressed="' \+ \(i === cur\) \+ '" aria-label="' \+ name \+ ' line" data-tip="Makes /.test(CT));
     check('deleting every line at once asks twice', /if \(sure && Date\.now\(\) - sure < 5000\) \{ remove\(true\);/.test(CT) && /Sure\? Tap again to delete all /.test(CT));
@@ -314,9 +314,72 @@ try {
       /canvas: cv, linesKey: \(\) => 'live:' \+ sym,/.test(FC) && /tAt: \(xx\) => W\.t0 \+ \(xx \/ plotW\) \* \(W\.t1 - W\.t0\), pAt: \(yy\) => lo \+ \(1 - yy \/ priceH\) \* \(hi - lo\)/.test(FC) &&
       /canvas: host\.querySelector\('canvas'\)/.test(OC) && /'pair:' \+ \(host\.dataset\.chain \|\| 'robinhood'\) \+ ':'/.test(OC) && /tAt: \(xx\) => \(t0 \+ /.test(OC) && /pAt: \(yy\) => yMin \+ /.test(OC));
     check('the colour buttons are 44px, and a chart being drawn on keeps the finger', /\.cta-sw \{ width: 44px; height: 44px;/.test(CSS) && /canvas\.cta-busy \{ touch-action: none;/.test(CSS) && /\.cta-hint \{[^}]*font-size: max\(var\(--text-floor\)/.test(CSS));
+    /* freehand (owner, 2026-12-11: "allow the user to free hand draw on the chart and easily delete the lines they draw as well
+       and be able to change the color easily"): the real script, its pointer events sent to a made-up chart */
+    const strokes = LN.clean([{ p: [[1, 2], [3, 4], [5, 'x'], null, [7, 8]], c: 3 }, { p: [[1, 2]], c: 1 }, { p: 'x', c: 1 }, { p: Array.from({ length: 900 }, (_, i) => [i, i]), c: 99 }]);
+    check('a freehand stroke kept on the device is read as data too: bad points dropped, one point is no stroke, its length is capped', strokes.length === 2 && JSON.stringify(strokes[0]) === '{"p":[[1,2],[3,4],[7,8]],"c":3}' && strokes[1].p.length === LN.MAX_PTS && strokes[1].c === 0, JSON.stringify(strokes).slice(0, 200));
+    const straight = LN.thin(Array.from({ length: 200 }, (_, i) => [i, 50, i, 1])), wave = Array.from({ length: 1500 }, (_, i) => [i, 100 + 60 * Math.sin(i / 25), i, 1]), thinned = LN.thin(wave);
+    check('a stroke is thinned to the points that make its shape: a straight one to its two ends, a wave to no more than ' + LN.MAX_PTS + ' and still the wave', straight.length === 2 && straight[1][0] === 199 && thinned.length > 40 && thinned.length <= LN.MAX_PTS && thinned[0] === wave[0] && thinned[thinned.length - 1] === wave[wave.length - 1]
+      && wave.every((q) => thinned.some((_, i) => i && LN.dist(q[0], q[1], thinned[i - 1][0], thinned[i - 1][1], thinned[i][0], thinned[i][1]) < 4)), [straight.length, thinned.length]);
+    const mem = {}, els = [], docOn = {};
+    const el = () => { const on = {}, e = { on, innerHTML: '', hidden: false, className: '', classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, querySelector: () => null, querySelectorAll: () => [], insertAdjacentElement(_, x) { els.push(x); }, appendChild() {}, remove() {}, addEventListener(t, f) { on[t] = f; }, removeEventListener() {}, focus() {}, style: {}, dataset: {} }; return e; };
+    const bar = el(), box = el(), cv = Object.assign(el(), { getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {} });
+    const w2 = { matchMedia: () => ({ matches: false }) };
+    vm.runInNewContext(CT, { window: w2, localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; } }, document: { createElement: el, addEventListener: (t, f) => { docOn[t] = f; }, removeEventListener() {}, hidden: false }, fetch: async () => ({ ok: false, status: 0, json: async () => null }), location: { pathname: '/', search: '' }, Date, Math, JSON, Number, Array, Object, String, Set, Promise, setTimeout, clearTimeout, Infinity });
+    let market = 'live:ETH';
+    const TA2 = w2.ChartTA.attach({ bar, box, btnClass: 'b', canvas: cv, linesKey: () => market, query: () => null, redraw() {} });
+    const nop = new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 10 }) : k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+    // ten seconds a pixel, a dollar a pixel
+    TA2.refresh(); TA2.draw(nop, { left: 0, right: 600, top: 0, bottom: 300, fs: 12, x: (t) => t / 1e4, lx: (t) => t / 1e4, y: (p) => 300 - p, tAt: (x) => x * 1e4, pAt: (y) => 300 - y, span: () => null });
+    const edit = els[0], kept2 = () => ((JSON.parse(mem['jsi:chart-lines'] || '{}').charts || {})[market] || []);
+    const ptr = (type, x, y, o) => { let stopped = false; cv.on[type](Object.assign({ type, pointerType: 'mouse', button: 0, pointerId: 1, isPrimary: true, clientX: x, clientY: y, preventDefault() {}, stopImmediatePropagation() { stopped = true; } }, o)); return stopped; };
+    const drag = (pts) => { ptr('pointerdown', ...pts[0]); for (const q of pts.slice(1)) ptr('pointermove', ...q); ptr('pointerup', ...pts[pts.length - 1]); };
+    const tap = (x, y) => { ptr('pointerdown', x, y); ptr('pointerup', x, y); };
+    const press = (attr, v) => edit.on.click({ target: { closest: (q) => (q === '[data-' + attr + ']' ? { dataset: { [attr]: String(v) }, setAttribute() {}, textContent: '' } : null) } });
+    const drawBtn = () => bar.on.click({ target: { closest: (q) => (q === '[data-draw]' ? {} : null) } });
+    const zig = (x0, y0) => Array.from({ length: 30 }, (_, i) => [x0 + i * 4, y0 + (i % 2 ? 20 : 0)]);
+    check('with Draw off a drag on the chart is the chart’s own', ptr('pointerdown', 50, 50) === false && ptr('pointermove', 90, 60) === false && kept2().length === 0);
+    ptr('pointerup', 90, 60); drawBtn();
+    check('Draw opens on Freehand, with the three tools, six colours and Done', /Drag on the chart to draw\./.test(edit.innerHTML) && (edit.innerHTML.match(/data-tool="/g) || []).length === 3 && /is-on" data-tool="free" aria-pressed="true"/.test(edit.innerHTML) && (edit.innerHTML.match(/class="cta-sw"/g) || []).length === 6 && /✅ Done/.test(edit.innerHTML) && !/Undo/.test(edit.innerHTML), edit.innerHTML.slice(0, 300));
+    drag(zig(50, 100));
+    check('a drag leaves a freehand stroke, in time and price, with the shape that was drawn', kept2().length === 1 && kept2()[0].p.length >= 25 && JSON.stringify(kept2()[0].p[0]) === '[500000,200]' && JSON.stringify(kept2()[0].p[1]) === '[540000,180]' && kept2()[0].c === 0, JSON.stringify(kept2()).slice(0, 200));
+    press('c', 2); drag(zig(300, 100));
+    check('  ...drawing goes on: the colour is changed with one press, the next stroke takes it, and the one before keeps its own', kept2().length === 2 && kept2()[0].c === 0 && kept2()[1].c === 2);
+    tap(52, 110);
+    check('a tap on a stroke selects it, with its colours and Delete to hand', /Drawing selected\. Pick a colour, or delete it\./.test(edit.innerHTML) && /🗑 Delete drawing/.test(edit.innerHTML));
+    press('c', 4);
+    check('  ...a colour pressed then recolours that stroke alone', kept2()[0].c === 4 && kept2()[1].c === 2);
+    press('line', 'delete');
+    check('  ...and Delete takes that stroke alone', kept2().length === 1 && kept2()[0].c === 2);
+    drag(zig(50, 200)); press('line', 'undo');
+    check('Undo takes back the last change', kept2().length === 1 && kept2()[0].c === 2);
+    drag(zig(50, 200)); docOn.keydown({ key: 'z', ctrlKey: true, target: null, preventDefault() {} });
+    check('  ...and so do Ctrl+Z and ⌘Z while drawing', kept2().length === 1);
+    ptr('pointerdown', 100, 250); ptr('pointermove', 140, 250); ptr('pointerdown', 400, 20, { pointerId: 2, isPrimary: false }); ptr('pointermove', 420, 30, { pointerId: 2, isPrimary: false }); ptr('pointerup', 420, 30, { pointerId: 2, isPrimary: false }); ptr('pointermove', 180, 250); ptr('pointerup', 180, 250);
+    check('a second finger on the chart neither cuts the stroke short nor joins it', kept2().length === 2 && kept2()[1].p.every((q) => q[1] === 50) && kept2()[1].p[kept2()[1].p.length - 1][0] === 1800000, JSON.stringify(kept2()[1]));
+    ptr('pointerdown', 100, 280); ptr('pointermove', 140, 280); ptr('pointercancel', 140, 280);
+    check('a stroke the browser takes away is not kept', kept2().length === 2);
+    press('tool', 'erase');
+    check('the Eraser says what it does, and hides the colours', /Tap or drag over a drawing to erase it\./.test(edit.innerHTML) && !/cta-sw"/.test(edit.innerHTML));
+    drag([[90, 290], [120, 260], [130, 245]]);
+    check('  ...dragged over a stroke it rubs that stroke out, and leaves the rest', kept2().length === 1 && kept2()[0].c === 2, JSON.stringify(kept2()).slice(0, 120));
+    press('line', 'undo');
+    check('  ...and Undo brings it back', kept2().length === 2 && kept2()[1].p.every((q) => q[1] === 50));
+    ptr('pointerdown', 150, 200); ptr('pointerup', 150, 290);
+    check('  ...a quick flick rubs out what it crossed, with no point of it on the stroke itself', kept2().length === 1 && kept2()[0].c === 2);
+    market = 'live:BTC'; TA2.refresh();
+    check('another market has its own drawings, and drawing stops when the chart changes', kept2().length === 0 && edit.hidden === true);
+    market = 'live:ETH'; TA2.refresh(); drawBtn(); press('tool', 'line'); drag([[10, 10], [200, 150]]);
+    check('Line is still there: a drag makes one, selected', kept2().length === 2 && JSON.stringify(kept2()[1]) === '{"a":[100000,290],"b":[2000000,150],"c":4}' && /Line selected\. Drag an end to move it\./.test(edit.innerHTML) && JSON.parse(mem['jsi:chart-lines']).tool === 'line', JSON.stringify(kept2()[1]));
+    press('line', 'all'); press('line', 'all');
+    check('Delete all clears the chart on the second press', kept2().length === 0);
+    drawBtn(); press('line', 'undo');
+    check('  ...and Undo brings it all back', kept2().length === 2);
+    TA2.stop();
+    check('on a pool’s chart the drawing buttons are the tools’ own: pressing one never flips a marker', /if \(!mk \|\| !mk\.dataset\.mk\) return;/.test(OC) && /\.cta-edit \.cta-btn \{ min-height: 44px; \}/.test(CSS));
     const ABOUT = PUB('about.html'), WP = PUB('whitepaper.html'), LLMS = PUB('llms.txt'), SENDY = PUB('sendy.js'), README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
     check('About, the White Paper, the README, llms.txt and Sendy say how to draw, recolour and delete a line, and that lines stay on the device',
-      [ABOUT, WP, README, LLMS, SENDY].every((d) => /[Dd]raw/.test(d) && /six colours/.test(d) && /delete/i.test(d) && /(on|to) (your|the|the visitor(&rsquo;|')s own) device|kept on the device/.test(d)));
+      [ABOUT, WP, README, LLMS, SENDY].every((d) => /[Dd]raw/.test(d) && /[Ff]reehand/.test(d) && /[Ee]raser/.test(d) && /six colours/.test(d) && /delete/i.test(d) && /(on|to) (your|the|the visitor(&rsquo;|')s own) device|kept on the device/.test(d)));
   }
   /* ═══ 8. words keep off the candles (owner, 2026-12-09: "make sure no words from pattern are right over the current candles
      on a chart") ═══ */

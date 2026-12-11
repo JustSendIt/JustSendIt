@@ -4809,10 +4809,12 @@ code.bd-addr { color: var(--text); }
 .cta-flat { color: var(--gold); font-weight: 700; }
 .lm-tip.cta-tip { max-width: min(34rem, 92%); white-space: normal; line-height: 1.3; }
 /* the visitor's own lines: the bar that shows while a line is being made or is selected (six colours, delete) */
-.cta-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.45rem; flex-basis: 100%; text-align: left; }
+.cta-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.45rem 0; flex-basis: 100%; text-align: left; scroll-margin-bottom: 1rem; }
+@media (max-width: 640px) { .cta-edit { scroll-margin-bottom: 5.5rem; } }   /* clear of the floating buttons */
 .cta-edit[hidden] { display: none; }
 .cta-hint { flex-basis: 100%; font-size: max(var(--text-floor), 0.85rem); line-height: 1.4; color: var(--text-dim); }
-.cta-sws { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.cta-sws, .cta-tools { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.cta-edit .cta-btn { min-height: 44px; }
 .cta-sw { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid var(--hair); background: transparent; cursor: pointer; display: inline-grid; place-items: center; }
 .cta-sw i { display: block; width: 24px; height: 24px; border-radius: 50%; }
 .cta-sw[aria-pressed="true"] { border-color: var(--text); }

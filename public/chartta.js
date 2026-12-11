@@ -12,7 +12,10 @@
    line is being made or selected, and allow users to easily delete the lines as well"): a third switch, ✏️ Draw, for
    everyone. Tap two points on the chart, or press and drag. While a line is being made or is selected, a small bar under the
    switches offers six colours, Delete line and Delete all; a selected line's ends can be dragged, and Delete or Backspace
-   removes it. Lines are kept on this device only (localStorage jsi:chart-lines, by market), in time and price, so they stay
+   removes it. Freehand (owner, 2026-12-11: "allow the user to free hand draw on the chart and easily delete the lines they
+   draw as well and be able to change the color easily"): Draw opens on it. Drag to draw, as many strokes as you like; tap one
+   to recolour or delete it; Undo takes back the last change, an erase included; the Eraser rubs out whatever it is dragged over; Line is the
+   tool above. Lines and strokes are kept on this device only (localStorage jsi:chart-lines, by market), in time and price, so they stay
    where they were put when the candle width changes. Nothing about them is sent anywhere.
    ChartTA.attach({ bar, box, btnClass, canvas, query, linesKey, every, redraw, quiet, fmt }) → { draw(ctx, geo), tipAt(x, y), refresh(), stop() }.
    The chart calls draw() inside its own drawing with geo = { x(tMs), y(price), left, right, top, bottom, useClose } and,
@@ -41,33 +44,57 @@
   const WIDE_AT = 120, WIDE_MAX = 12;
 
   /* ----- the visitor's own lines: on this device only ----- */
-  const LKEY = 'jsi:chart-lines', MAX_LINES = 40, MAX_CHARTS = 60;
+  const LKEY = 'jsi:chart-lines', MAX_LINES = 100, MAX_CHARTS = 60, MAX_PTS = 160, MAX_KEPT = 24000;   // lines a chart, charts, points a stroke, points in all
   const COLOURS = [['#c6f000', 'Lime green'], ['#ff5d5d', 'Red'], ['#38e8ff', 'Cyan'], ['#ffb340', 'Gold'], ['#c9a6ff', 'Violet'], ['#f2f6ec', 'White']];
-  // what was kept is read as data: anything that is not a line is dropped, a colour that is not one of the six becomes the first
+  const TOOLS = [['free', '〰️ Freehand', 'Draws freehand: drag on the chart'], ['line', '📏 Line', 'Draws a straight line between two points'], ['erase', '🧽 Eraser', 'Rubs out any drawing you tap or drag over']];
+  // what was kept is read as data: anything that is not a line or a freehand stroke is dropped, a colour that is not one of the six becomes the first
   function cleanLines(a) {
     const ok = (p) => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
-    return (Array.isArray(a) ? a : []).filter((l) => l && ok(l.a) && ok(l.b)).slice(-MAX_LINES).map((l) => ({ a: [l.a[0], l.a[1]], b: [l.b[0], l.b[1]], c: Number.isInteger(l.c) && COLOURS[l.c] ? l.c : 0 }));
+    const col = (l) => (Number.isInteger(l.c) && COLOURS[l.c] ? l.c : 0), pts = (l) => (Array.isArray(l.p) ? l.p.filter(ok).slice(0, MAX_PTS) : []);
+    return (Array.isArray(a) ? a : []).filter((l) => l && ((ok(l.a) && ok(l.b)) || pts(l).length > 1)).slice(-MAX_LINES)
+      .map((l) => (ok(l.a) && ok(l.b) ? { a: [l.a[0], l.a[1]], b: [l.b[0], l.b[1]], c: col(l) } : { p: pts(l).map((q) => [q[0], q[1]]), c: col(l) }));
   }
   function loadLines() {
-    const out = { color: 0, charts: {} };
+    const out = { color: 0, tool: 'free', charts: {} };
     try {
       const r = JSON.parse(localStorage.getItem(LKEY) || 'null');
       if (r && typeof r === 'object') {
         if (Number.isInteger(r.color) && COLOURS[r.color]) out.color = r.color;
+        if (r.tool === 'line') out.tool = 'line';
         for (const k of Object.keys(r.charts || {}).slice(-MAX_CHARTS)) { const arr = cleanLines(r.charts[k]); if (arr.length) out.charts[k] = arr; }
       }
     } catch {}
     return out;
   }
-  function saveLines(s) {
+  function saveLines(s, keep) {
     try {
       for (const k of Object.keys(s.charts)) if (!s.charts[k].length) delete s.charts[k];
       const ks = Object.keys(s.charts); for (const k of ks.slice(0, Math.max(0, ks.length - MAX_CHARTS))) delete s.charts[k];
+      // freehand strokes are many points: past a fair share of the device's storage the oldest charts' drawings go first, never the one in hand
+      const kept = () => Object.keys(s.charts).reduce((n, k) => n + s.charts[k].reduce((m, l) => m + (l.p ? l.p.length : 2), 0), 0);
+      for (const k of Object.keys(s.charts)) { if (kept() <= MAX_KEPT) break; if (k !== keep && Object.keys(s.charts).length > 1) delete s.charts[k]; }
       localStorage.setItem(LKEY, JSON.stringify(s));
     } catch {}
   }
   // how far a point is from the line between two others
   function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy, t = d2 ? clamp(((px - ax) * dx + (py - ay) * dy) / d2, 0, 1) : 0; return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); }
+  /* A freehand stroke, thinned to the points that make its shape (Ramer-Douglas-Peucker): [[x, y, …], …] in pixels in, the
+     same rows out, fewer. Every point left out lies within a pixel or so of the line that stays. Never more than MAX_PTS. */
+  function thin(pts) {
+    const run = (tol) => {
+      const keep = new Set([0, pts.length - 1]), todo = [[0, pts.length - 1]];
+      while (todo.length) {
+        const [i, j] = todo.pop(), A = pts[i], B = pts[j]; let far = 0, at = -1;
+        for (let k = i + 1; k < j; k++) { const d = segDist(pts[k][0], pts[k][1], A[0], A[1], B[0], B[1]); if (d > far) { far = d; at = k; } }
+        if (at > 0 && far > tol) { keep.add(at); todo.push([i, at], [at, j]); }
+      }
+      return [...keep].sort((a, b) => a - b).map((k) => pts[k]);
+    };
+    if (pts.length < 3) return pts.slice();
+    let tol = 0.8, out = run(tol);
+    while (out.length > MAX_PTS) { tol *= 1.5; out = run(tol); }
+    return out;
+  }
   let STORE = null;   // one copy for every chart on the page
 
   /* Words keep off the candles (owner, 2026-12-09: "make sure no words from pattern are right over the current candles on a
@@ -124,30 +151,48 @@
     const bar = opt.bar, box = opt.box, fmt = opt.fmt || ((p) => String(p));
     let on = pref(), data = null, dataQ = null, gate = null, why = null, timer = null, dead = false, hits = [], placed = [], asked = 0, shown = null, wide = 1, wideT = null;
     bar.innerHTML = LAYERS.map(([k, label, tip]) => '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-ta="' + k + '" aria-pressed="false" data-tip="' + esc(tip) + '">' + label + '</button>').join('') +
-      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-draw aria-pressed="false" data-tip="Draws a line: tap two points on the chart. Tap a line to recolour or delete it">✏️ Draw</button>' +
+      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-draw aria-pressed="false" data-tip="Draws on the chart, freehand or straight. Tap a drawing to recolour or delete it">✏️ Draw</button>' +
       '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-alert aria-pressed="false" aria-expanded="false" data-tip="For verified members: a line in your bell when a new signal dot lands on this chart">🔔 Alerts</button>';
     const any = () => on.patterns || on.signals;
     function press() { for (const b of bar.querySelectorAll('[data-ta]')) { const v = !!on[b.dataset.ta]; b.setAttribute('aria-pressed', String(v)); b.classList.toggle('is-on', v); } }
 
     /* ----- the visitor's own lines: drawn with ✏️ Draw, recoloured and deleted from the bar under the switches ----- */
     const cvs = opt.canvas || null, edit = document.createElement('div');
-    edit.className = 'cta-edit'; edit.hidden = true; edit.setAttribute('role', 'group'); edit.setAttribute('aria-label', 'Line colour and delete');
-    bar.insertAdjacentElement('afterend', edit);
+    edit.className = 'cta-edit'; edit.hidden = true; edit.setAttribute('role', 'group'); edit.setAttribute('aria-label', 'Drawing tools, colour and delete');
+    // right under the plot, so the colours and Delete are next to the hand that draws
+    ((cvs && cvs.parentElement) || bar).insertAdjacentElement('afterend', edit);
     if (!STORE) STORE = loadLines();
-    let geo = null, drawing = false, pend = null, sel = null, grab = null, held = false, sure = 0, lastKey = null;
+    let geo = null, drawing = false, pend = null, sel = null, grab = null, held = false, sure = 0, lastKey = null, tool = STORE.tool, rub = null, pid = null, past = [];
     const lkey = () => (opt.linesKey ? opt.linesKey() : null);
     const lines = () => { const k = lkey(); return (k && STORE.charts[k]) || []; };
+    const ptsPx = (p) => { const lx = geo.lx || geo.x; return p.map((q) => [lx(q[0]), geo.y(q[1])]); };
     const toPx = (l) => { const lx = geo.lx || geo.x; return [lx(l.a[0]), geo.y(l.a[1]), lx(l.b[0]), geo.y(l.b[1])]; };
-    const persist = () => saveLines(STORE);
+    const persist = () => saveLines(STORE, lkey());
+    // how far a point on the chart is from a line or a stroke, and the drawing it is on (the nearest within `reach` pixels; -1 for none)
+    function offBy(l, x, y) {
+      if (!l.p) { const p = toPx(l); return segDist(x, y, p[0], p[1], p[2], p[3]); }
+      const q = ptsPx(l.p); let d = Infinity;
+      for (let i = 1; i < q.length; i++) d = Math.min(d, segDist(x, y, q[i - 1][0], q[i - 1][1], q[i][0], q[i][1]));
+      return d;
+    }
+    function hitAt(x, y, reach) { let hit = -1, best = reach; lines().forEach((l, i) => { const d = offBy(l, x, y); if (d <= best) { best = d; hit = i; } }); return hit; }
+    // Undo: the chart's drawings as they were before each of the last 20 changes of this visit
+    const snap = () => { past.push(lines().map((l) => ({ ...l }))); if (past.length > 20) past.shift(); };
+    function undo() { const k = lkey(), was = past.pop(); if (!k || !was) return; STORE.charts[k] = was; sel = null; grab = null; pend = null; persist(); mode(); }
+    function add(l) { const k = lkey(); if (!k) return; snap(); const arr = STORE.charts[k] || (STORE.charts[k] = []); if (arr.length >= MAX_LINES) arr.shift(); arr.push(l); persist(); return arr.length - 1; }
     function editBar() {
       const L = lines(), s = sel != null ? L[sel] : null, show = drawing || !!s;
       edit.hidden = !show; if (!show) { edit.innerHTML = ''; return; }
-      const cur = s ? s.c : STORE.color, cls = esc(opt.btnClass || '') + ' cta-btn';
-      edit.innerHTML = '<span class="cta-hint">' + (drawing ? 'Tap two points on the chart, or press and drag.' : 'Line selected. Drag an end to move it.') + '</span>' +
-        '<span class="cta-sws">' + COLOURS.map(([, name], i) => '<button type="button" class="cta-sw" data-c="' + i + '" aria-pressed="' + (i === cur) + '" aria-label="' + name + ' line" data-tip="Makes ' + (s ? 'the selected line ' : 'the line you draw ') + name.toLowerCase() + '"><i aria-hidden="true"></i></button>').join('') + '</span>' +
-        (s ? '<button type="button" class="' + cls + '" data-line="delete" data-tip="Deletes the selected line from this chart">🗑 Delete line</button>'
-          : '<button type="button" class="' + cls + '" data-line="cancel" data-tip="Stops drawing without adding a line">Cancel</button>') +
-        (L.length > (s ? 1 : 0) ? '<button type="button" class="' + cls + '" data-line="all" data-tip="Deletes every line drawn on this chart">🧹 Delete all ' + L.length + '</button>' : '');
+      const cur = s ? s.c : STORE.color, cls = esc(opt.btnClass || '') + ' cta-btn', word = s && s.p ? 'drawing' : 'line', rubbing = drawing && !s && tool === 'erase';
+      const hint = s ? (s.p ? 'Drawing selected. Pick a colour, or delete it.' : 'Line selected. Drag an end to move it.')
+        : rubbing ? 'Tap or drag over a drawing to erase it.' : tool === 'line' ? 'Tap two points, or press and drag.' : L.length ? 'Drag to draw. Tap a drawing to edit it.' : 'Drag on the chart to draw.';
+      edit.innerHTML = '<span class="cta-hint">' + hint + '</span>' +
+        (drawing ? '<span class="cta-tools" role="group" aria-label="Drawing tool">' + TOOLS.map(([k, label, tip]) => '<button type="button" class="' + cls + (k === tool ? ' is-on' : '') + '" data-tool="' + k + '" aria-pressed="' + (k === tool) + '" data-tip="' + tip + '">' + label + '</button>').join('') + '</span>' : '') +
+        (rubbing ? '' : '<span class="cta-sws" role="group" aria-label="Colour">' + COLOURS.map(([, name], i) => '<button type="button" class="cta-sw" data-c="' + i + '" aria-pressed="' + (i === cur) + '" aria-label="' + name + ' line" data-tip="Makes ' + (s ? 'the selected line ' : 'the line you draw ') + name.toLowerCase() + '"><i aria-hidden="true"></i></button>').join('') + '</span>') +
+        (s ? '<button type="button" class="' + cls + '" data-line="delete" data-tip="Deletes the selected ' + word + ' from this chart">🗑 Delete ' + word + '</button>'
+          : past.length ? '<button type="button" class="' + cls + '" data-line="undo" data-tip="Takes back your last change, an erase included">↩️ Undo</button>' : '') +
+        (drawing ? '<button type="button" class="' + cls + '" data-line="done" data-tip="Stops drawing and keeps what you drew">✅ Done</button>' : '') +
+        (L.length > (s ? 1 : 0) ? '<button type="button" class="' + cls + '" data-line="all" data-tip="Deletes everything you drew on this chart">🧹 Delete all ' + L.length + '</button>' : '');
     }
     function mode() {
       const d = bar.querySelector('[data-draw]'); if (d) { d.setAttribute('aria-pressed', String(drawing)); d.classList.toggle('is-on', drawing); }
@@ -156,53 +201,90 @@
     }
     const toDraw = () => { const d = bar.querySelector('[data-draw]'); if (d) d.focus(); };
     function finish() {
-      const k = lkey(), l = pend; pend = null;
+      const l = pend; pend = null;
       // two taps on one spot are not a line: drawing goes on
       if (l && geo) { const p = toPx(l); if (Math.hypot(p[2] - p[0], p[3] - p[1]) < 6) { opt.redraw(); return; } }
       drawing = false;
-      if (k && l) { const arr = STORE.charts[k] || (STORE.charts[k] = []); if (arr.length >= MAX_LINES) arr.shift(); arr.push({ a: l.a, b: l.b, c: STORE.color }); sel = arr.length - 1; persist(); }
+      if (l) { const i = add({ a: l.a, b: l.b, c: STORE.color }); sel = i == null ? null : i; }
       mode();
     }
     function remove(all) {
       const k = lkey(); if (!k || !STORE.charts[k]) return;
-      if (all) delete STORE.charts[k]; else if (sel != null) STORE.charts[k].splice(sel, 1);
+      if (!all && sel == null) return;
+      snap(); if (all) delete STORE.charts[k]; else STORE.charts[k].splice(sel, 1);
       sel = null; grab = null; persist(); mode();
     }
     edit.addEventListener('click', (e) => {
-      const sw = e.target.closest('[data-c]'), act = e.target.closest('[data-line]');
+      const sw = e.target.closest('[data-c]'), act = e.target.closest('[data-line]'), tl = e.target.closest('[data-tool]');
+      if (tl) {
+        tool = tl.dataset.tool; pend = null; sel = null;
+        if (tool !== 'erase') { STORE.tool = tool; persist(); }
+        mode(); const b = edit.querySelector('[data-tool="' + tool + '"]'); if (b) b.focus();
+        return;
+      }
       if (sw) {
         // a colour: for the selected line, and for the next one drawn
         const i = Number(sw.dataset.c), s = sel != null ? lines()[sel] : null;
         if (!COLOURS[i]) return;
+        if (s && s.c !== i) snap();
         STORE.color = i; if (s) s.c = i; persist();
         for (const b of edit.querySelectorAll('[data-c]')) b.setAttribute('aria-pressed', String(b === sw));
         opt.redraw(); return;
       }
       if (!act) return;
       const what = act.dataset.line;
-      if (what === 'cancel') { drawing = false; pend = null; mode(); toDraw(); }
+      if (what === 'done') { drawing = false; pend = null; sel = null; mode(); toDraw(); }
       else if (what === 'delete') { remove(false); toDraw(); }
+      else if (what === 'undo') { undo(); const b = edit.querySelector('[data-line="undo"]'); if (b) b.focus(); else toDraw(); }
       // every line at once asks twice
       else if (what === 'all') { if (sure && Date.now() - sure < 5000) { remove(true); toDraw(); } else { sure = Date.now(); act.textContent = 'Sure? Tap again to delete all ' + lines().length; } }
     });
+    // a freehand stroke, its corners rounded: through the middles of its points
+    function trace(ctx, q) {
+      ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]);
+      for (let i = 1; i < q.length - 1; i++) ctx.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2);
+      ctx.lineTo(q[q.length - 1][0], q[q.length - 1][1]); ctx.stroke();
+    }
     function drawLines(ctx, g) {
       const L = lines(); if (!L.length && !pend) return;
-      ctx.save(); ctx.beginPath(); ctx.rect(g.left, g.top, g.right - g.left, g.bottom - g.top); ctx.clip(); ctx.lineCap = 'round';
+      ctx.save(); ctx.beginPath(); ctx.rect(g.left, g.top, g.right - g.left, g.bottom - g.top); ctx.clip(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       L.forEach((l, i) => {
-        const p = toPx(l), picked = i === sel;
+        const picked = i === sel;
+        if (l.p) {   // freehand: the selected one glows
+          const q = ptsPx(l.p); ctx.strokeStyle = COLOURS[l.c][0];
+          if (picked) { ctx.globalAlpha = 0.35; ctx.lineWidth = 11; trace(ctx, q); ctx.globalAlpha = 1; }
+          ctx.lineWidth = 2.5; trace(ctx, q); return;
+        }
+        const p = toPx(l);
         ctx.strokeStyle = COLOURS[l.c][0]; ctx.lineWidth = picked ? 3 : 2; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.stroke();
         // the selected line shows its two ends, which can be dragged
         if (picked) for (const [hx, hy] of [[p[0], p[1]], [p[2], p[3]]]) { ctx.beginPath(); ctx.arc(hx, hy, 6, 0, Math.PI * 2); ctx.fillStyle = '#020301'; ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); }
       });
-      if (pend) {
+      if (pend && pend.s) { ctx.strokeStyle = COLOURS[STORE.color][0]; ctx.lineWidth = 2.5; trace(ctx, ptsPx(pend.s.map((q) => [q[2], q[3]]))); }
+      else if (pend) {
         const p = toPx(pend), col = COLOURS[STORE.color][0];
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[2], p[3]); ctx.stroke(); ctx.setLineDash([]);
         ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
     }
+    // the freehand stroke being made: one point of it, as [x, y, time, price], kept inside the chart
+    function dab(x, y) {
+      const g = geo, px = clamp(x, g.left, g.right), py = clamp(y, g.top, g.bottom), q = pend.s[pend.s.length - 1];
+      if (q && Math.hypot(px - q[0], py - q[1]) < 1.5) return;
+      if (pend.s.length < 4000) pend.s.push([px, py, Math.round(g.tAt(px)), Number(g.pAt(py).toPrecision(10))]);
+      pend.far = Math.max(pend.far, Math.hypot(px - pend.s[0][0], py - pend.s[0][1]));
+    }
+    // the eraser, all along the way from where it last was: a quick flick leaves nothing out
+    function rubAt(x, y) {
+      const k = lkey(), L = lines(), n = Math.max(1, Math.ceil(Math.hypot(x - rub.x, y - rub.y) / 8)); let left = L;
+      for (let i = 1; i <= n && left.length; i++) { const px = rub.x + (x - rub.x) * i / n, py = rub.y + (y - rub.y) * i / n; left = left.filter((l) => offBy(l, px, py) > 12); }
+      rub.x = x; rub.y = y;
+      if (left.length !== L.length) { if (!rub.cut) { rub.cut = true; snap(); } STORE.charts[k] = left; sel = null; opt.redraw(); }
+    }
     /* A press, a move or a lift on the chart, in the chart's own pixels. True means the line layer used it, and the chart's
-       own dragging and hover stay out of it. Drawing: press and drag, or tap once and tap again. Otherwise: a press on a line
+       own dragging and hover stay out of it. Freehand: drag, and lift to keep the stroke; a tap picks the drawing under it. Eraser:
+       whatever is tapped or dragged over goes. Straight line: press and drag, or tap once and tap again. Otherwise: a press on a line
        selects it, a press on a selected line's end drags that end, and a press anywhere else lets the line go. */
     function pointer(kind, x, y) {
       const g = geo; if (!g || !g.tAt || !g.pAt) return false;
@@ -211,25 +293,37 @@
         if (drawing) {
           if (!inPlot) return false;
           held = true;
+          if (tool === 'erase') { rub = { x, y, cut: false }; rubAt(x, y); return true; }
+          if (tool === 'free') { pend = { s: [], far: 0 }; dab(x, y); opt.redraw(); return true; }
           if (pend && pend.tapped) { pend.b = at(); finish(); return true; }
           pend = { a: at(), b: at(), x0: x, y0: y, tapped: false, down: true };
           opt.redraw(); return true;
         }
         const L = lines();
-        if (sel != null && L[sel]) { const p = toPx(L[sel]), end = Math.hypot(x - p[0], y - p[1]) <= 14 ? 'a' : Math.hypot(x - p[2], y - p[3]) <= 14 ? 'b' : null; if (end) { grab = { i: sel, end }; held = true; return true; } }
-        let hit = -1, best = 10;
-        if (inPlot) L.forEach((l, i) => { const p = toPx(l), d = segDist(x, y, p[0], p[1], p[2], p[3]); if (d <= best) { best = d; hit = i; } });
+        if (sel != null && L[sel] && !L[sel].p) { const p = toPx(L[sel]), end = Math.hypot(x - p[0], y - p[1]) <= 14 ? 'a' : Math.hypot(x - p[2], y - p[3]) <= 14 ? 'b' : null; if (end) { snap(); grab = { i: sel, end }; held = true; return true; } }
+        const hit = inPlot ? hitAt(x, y, 10) : -1;
         if (hit >= 0) { sel = hit; held = true; mode(); return true; }
         if (sel != null) { sel = null; mode(); }
         return false;
       }
       if (kind === 'move') {
         if (grab) { const l = lines()[grab.i]; if (l) { l[grab.end] = at(); opt.redraw(); } return true; }
+        if (rub) { rubAt(x, y); return true; }
+        if (pend && pend.s) { dab(x, y); opt.redraw(); return true; }
         if (drawing && pend) { pend.b = at(); opt.redraw(); return true; }
         return drawing;
       }
       const was = held; held = false;
       if (grab) { grab = null; persist(); return true; }
+      if (rub) { if (kind === 'up') rubAt(x, y); rub = null; persist(); if (!lines().length) tool = STORE.tool; mode(); return true; }   // nothing left to erase: back to the pen
+      if (pend && pend.s) {
+        if (kind === 'up') dab(x, y);
+        const st = pend; pend = null;
+        if (kind === 'cancel') { opt.redraw(); return true; }
+        if (st.far < 6) { const i = hitAt(x, y, 12); sel = i >= 0 ? i : null; }   // a tap, not a stroke
+        else { add({ p: thin(st.s).map((q) => [q[2], q[3]]), c: STORE.color }); sel = null; }
+        mode(); return true;   // still drawing: the next stroke can start at once
+      }
       if (drawing && pend && pend.down) {
         pend.down = false;
         if (kind === 'cancel') { pend = null; opt.redraw(); return true; }
@@ -241,8 +335,15 @@
     // heard before the chart's own listeners, so a press the line layer uses never also starts a drag of the chart
     const onPtr = (e) => {
       if (dead || (e.type === 'pointerdown' && e.pointerType === 'mouse' && e.button !== 0)) return;
+      // one finger draws: a second one landing while it does is left out, so a stroke is never cut short or joined to it
+      if (e.type === 'pointerdown' && e.isPrimary !== false) pid = null;
+      if (pid != null && e.pointerId !== pid) { e.stopImmediatePropagation(); return; }
       const r = cvs.getBoundingClientRect(), kind = e.type === 'pointerdown' ? 'down' : e.type === 'pointermove' ? 'move' : e.type === 'pointercancel' ? 'cancel' : 'up';
-      if (!pointer(kind, e.clientX - r.left, e.clientY - r.top)) return;
+      // the points between two frames too, so a quick stroke keeps its curve
+      if (kind === 'move' && pend && pend.s && geo && e.getCoalescedEvents) for (const c of e.getCoalescedEvents()) dab(c.clientX - r.left, c.clientY - r.top);
+      const used = pointer(kind, e.clientX - r.left, e.clientY - r.top);
+      pid = kind === 'down' ? (used ? e.pointerId : null) : kind === 'move' ? pid : null;
+      if (!used) return;
       e.stopImmediatePropagation();
       if (kind === 'down') { try { cvs.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); }
       if (opt.quiet) opt.quiet();
@@ -253,6 +354,7 @@
       const t = e.target, typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
       if (e.key === 'Escape') { drawing = false; pend = null; sel = null; mode(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && sel != null && !typing) { e.preventDefault(); remove(false); }
+      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && String(e.key).toLowerCase() === 'z' && !pend && !grab && !rub && !typing && past.length) { e.preventDefault(); undo(); }
     };
     const PTR = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'];
     if (cvs) { for (const t of PTR) cvs.addEventListener(t, onPtr, true); cvs.addEventListener('dblclick', onDbl, true); }
@@ -372,13 +474,13 @@
     }
     function refresh() {
       // another market on this chart: its own lines, and nothing left selected or half drawn
-      if (lkey() !== lastKey) { lastKey = lkey(); if (drawing || pend || sel != null) { drawing = false; pend = null; sel = null; grab = null; mode(); } }
+      if (lkey() !== lastKey) { lastKey = lkey(); past = []; if (drawing || pend || sel != null) { drawing = false; pend = null; sel = null; grab = null; rub = null; mode(); } }
       if (dataQ !== opt.query()) { data = null; dataQ = null; }
       render(); if (any()) ask();
     }
 
     bar.addEventListener('click', (e) => {
-      if (e.target.closest('[data-draw]')) { drawing = !drawing; pend = null; if (drawing) sel = null; mode(); return; }
+      if (e.target.closest('[data-draw]')) { drawing = !drawing; pend = null; sel = null; rub = null; tool = STORE.tool; mode(); if (drawing && edit.scrollIntoView) edit.scrollIntoView({ block: 'nearest' }); return; }
       const b = e.target.closest('[data-ta]'); if (!b) return;
       on[b.dataset.ta] = !on[b.dataset.ta]; gate = null; save(on); press();
       if (!any()) { clearTimeout(timer); timer = null; asked++; }
@@ -481,5 +583,5 @@
     return { draw, tipAt, refresh, stop, on: () => ({ patterns: on.patterns, signals: on.signals }) };
   }
 
-  window.ChartTA = { attach, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, COLOURS, MAX_LINES, MAX_CHARTS, KEY: LKEY } };
+  window.ChartTA = { attach, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, thin, TOOLS, COLOURS, MAX_LINES, MAX_CHARTS, MAX_PTS, KEY: LKEY } };
 })();

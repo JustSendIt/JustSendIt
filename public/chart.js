@@ -1330,7 +1330,7 @@
         return;
       }
       const mk = e.target.closest('.oc-mk');
-      if (!mk || mk.dataset.ta) return;   // the analysis switches are ChartTA's own
+      if (!mk || !mk.dataset.mk) return;   // the chart tools (patterns, drawing, alerts, indicators) wear the same look and are their own scripts'
       const k = mk.dataset.mk;
       if (k === '__clean') {
         // one press for "just the price", and the same press to bring it all back

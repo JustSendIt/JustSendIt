@@ -124,8 +124,8 @@
       answer: 'Signal alerts are for verified Send members. Press 🔔 Alerts under any price chart, pick green dots, red dots or both, and press Set alert on this chart. When a new signal dot lands on a finished candle, one line shows in your bell. You can keep ten alerts and delete any with one tap. Alerts stay on the site, and an alert only says a dot landed. Not advice.'
     },
     'draw lines': {
-      keywords: ['draw', 'draw line', 'draw lines', 'drawing', 'trend line', 'trendline', 'trend lines', 'delete line', 'line colour', 'line color'],
-      answer: 'You can draw your own lines on any price chart. Press ✏️ Draw under the chart and tap two points, or press and drag. Pick one of six colours while you draw. Tap a line later to recolour it, drag its ends or delete it, and Delete all clears the chart. It is open to everyone, and your lines stay on your device.'
+      keywords: ['draw', 'draw line', 'draw lines', 'drawing', 'freehand', 'free hand', 'eraser', 'erase', 'trend line', 'trendline', 'trend lines', 'delete line', 'line colour', 'line color'],
+      answer: 'You can draw on any price chart. Press ✏️ Draw under the chart and drag to draw freehand, or pick Line and tap two points. Pick one of six colours. Tap a drawing to recolour or delete it, the Eraser rubs out what you drag over, Undo takes back your last change, and Delete all clears the chart. It is open to everyone, and your drawings stay on your device.'
     },
     'chart patterns': {
       keywords: ['chart pattern', 'chart patterns', 'patterns', 'signals', 'buy signal', 'sell signal', 'green dot', 'red dot', 'technical analysis', 'head and shoulders', 'double top', 'double bottom', 'triangle', 'wedge', 'support and resistance'],
