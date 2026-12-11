@@ -23185,6 +23185,7 @@ function keyFiles() {
   return { files: [...new Set(out.map((f) => path.resolve(f)))].filter((f) => f !== live), blocked };
 }
 const keyFileName = (f) => f.startsWith(path.resolve(BACKUP_DIR) + path.sep) ? path.relative(path.resolve(BACKUP_DIR), f) : f.replace(require('node:os').homedir(), '~');
+const KEY_REST_FROM_MS = 50, KEY_REST_MAX_MS = 5000;   // a copy that held the server this long is followed by a rest (twice its time, 5 s at most)
 let keyMaintQueued = 0;   // passes running or waiting for the key lock (keyTick starts no check while one is)
 async function keyMaintenance(why) {
   if (!KEY_OWNER) return null;
@@ -23201,10 +23202,16 @@ async function keyMaintenance(why) {
       // 3. every copy
       const { files, blocked } = keyFiles();
       rep.blocked = blocked.map((b) => ({ path: keyFileName(b.path), why: b.why }));
+      /* A copy is checked in one go, and nothing else runs while it is (about a second a copy on the live site, 42 copies:
+         the speed watch's first profile, 2026-12-11, found every page waiting 3 to 5 seconds for 45 seconds after a start).
+         So the pass rests after each copy for twice as long as the copy took: visitors are answered in between, and the
+         pass still checks every copy. Small copies (tests) take no rest. */
       for (const f of files) {
+        const tf = Date.now();
         const r = KEYLIB.rekeyFile(f, KEYS, { toEpoch: KEYS.epoch, crashAt: KEY_TEST_CRASH });
         rep.files.push({ file: keyFileName(f), status: r.status, why: r.why, kids: r.kids, unreadable: r.unreadable || 0, unreadableKids: r.unreadableKids || null, epoch: r.epoch });
-        await new Promise((res) => setImmediate(res));
+        const took = Date.now() - tf;
+        await new Promise((res) => (took >= KEY_REST_FROM_MS ? setTimeout(res, Math.min(KEY_REST_MAX_MS, took * 2)) : setImmediate(res)));
       }
       // 4. the live database, by trial decryption (what actually opens, not what the prefix says)
       const live = KEYLIB.trialCensus(db, KEYS);
