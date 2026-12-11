@@ -177,22 +177,27 @@ try {
     check('flat highs over rising lows: an ascending triangle, leaning up', at && at.kind === 'ascending-triangle' && at.bias === 'up' && at.state === 'forming', at && at.kind + ':' + at.state);
     const dtri = TA.analyse(flip(tri, 220), {}).patterns.find((p) => /triangle|wedge|channel/.test(p.kind));
     check('  ...flat lows under falling highs: a descending triangle', dtri && dtri.kind === 'descending-triangle' && dtri.bias === 'down', dtri && dtri.kind);
-    /* a wedge and its heart line (owner, 2026-12-11: "show the heart line on wedge signals") */
+    /* a wedge and its heart line (owner, 2026-12-11: "show the heart line on wedge signals"), then every shape that has
+       two sides ("Show the heart lines on all signals that have one") */
     const wcs = mk(path2(108, [[99, 20], [112, 7], [104, 5], [115, 7], [109, 5], [118, 7], [114, 5], [121, 7], [119, 5], [121, 4]]));
     const rw = TA.analyse(wcs, {}).patterns.find((p) => /wedge/.test(p.kind)), fw = TA.analyse(flip(wcs, 220), {}).patterns.find((p) => /wedge/.test(p.kind));
     check('highs and lows rising but squeezing together: a rising wedge, and upside down a falling one', rw && rw.kind === 'rising-wedge' && rw.bias === 'down' && fw && fw.kind === 'falling-wedge' && fw.bias === 'up', rw && rw.kind + ' ' + (fw && fw.kind));
     const middle = (p) => [0, 1].every((k) => p.heart[k][0] === p.lines[0][k][0] && near(p.heart[k][1], (p.lines[0][k][1] + p.lines[1][k][1]) / 2, 1e-9));
     check('  ...each carries its heart line: halfway between its two sides at both ends, and says so', rw.heart && fw.heart && middle(rw) && middle(fw) && rw.lines.length === 2 && /The dashed heart line is halfway between the two sides\./.test(rw.what));
-    check('  ...and no other shape does', [ch, fc, at, dtri].every((p) => p.heart === null && !/heart line/.test(p.what)));
+    check('  ...and so does every other shape with two sides: a channel and a triangle, halfway between them and saying so', [ch, fc, at, dtri].every((p) => p.heart && middle(p) && /The dashed heart line is halfway between the two sides\./.test(p.what)));
+    const rg = TA.analyse(mk(zig(6, 8, 10, 8, 10)), {}).patterns.find((p) => /channel|wedge|triangle|range/.test(p.kind));
+    check('  ...a sideways range too', rg && rg.kind === 'range' && rg.heart && middle(rg), rg && rg.kind);
+    check('  ...a shape with no two sides has none: a double top or bottom, a head and shoulders', [top, bot, h, ih].every((p) => !p.heart && !/heart line/.test(p.what)));
     const long = []; for (const c of wcs) for (let q = 0; q < 2; q++) { const o = q ? (c[1] + c[4]) / 2 : c[1], e = q ? c[4] : (c[1] + c[4]) / 2; long.push([T0 + long.length * MIN, o, Math.max(o, e) + 0.1, Math.min(o, e) - 0.1, e, 10]); }
     const ww = TA.widePatterns(long, 2, MIN).patterns.find((p) => /wedge/.test(p.kind));
     check('  ...the wider view’s wedge too', ww && ww.heart && middle(ww), ww && ww.kind);
     const CTA = PUB('chartta.js');
     check('  ...drawn dashed and pale over a dark edge, named, with a pointer card that gives its price', /if \(p\.heart\) \{/.test(CTA) && /ctx\.strokeStyle = HEART; ctx\.setLineDash\(\[8, 5\]\)/.test(CTA) && /'♥ heart line'/.test(CTA) && /Halfway between its two sides: ' \+ esc\(fmt\(v1\)\)/.test(CTA));
-    check('  ...and every guide says what it is', ['about.html', 'whitepaper.html', 'llms.txt', 'sendy.js'].map(PUB).concat(readFileSync(path.join(ROOT, 'README.md'), 'utf8')).every((d) => /heart line/.test(d) && /halfway between/.test(d)));
+    check('  ...and every guide says what it is and which shapes have one', ['about.html', 'whitepaper.html', 'llms.txt', 'sendy.js'].map(PUB).concat(readFileSync(path.join(ROOT, 'README.md'), 'utf8')).every((d) => /heart line/.test(d) && /halfway between/.test(d) && /two sides/.test(d) && /flag/.test(d) && !/A wedge also (gets|shows|carries)/.test(d)));
     const flat = Array.from({ length: 60 }, (_, i) => 100 + (i % 2 ? 0.1 : -0.1));
     const fl = TA.analyse(mk(flat.concat(line(100, 108, 8), line(108, 107.5, 10)), 0.05), {}).patterns.find((p) => /flag/.test(p.kind));
     check('a fast move then a tight drift against it: a bull flag, with its pole', fl && fl.kind === 'bull-flag' && fl.bias === 'up' && fl.lines.length === 3 && /pole/.test(fl.what), fl && fl.kind);
+    check('  ...its band has a heart line too: halfway between the band’s two sides at both ends, not along the pole', fl && fl.heart && [0, 1].every((k) => fl.heart[k][0] === fl.lines[1][k][0] && near(fl.heart[k][1], (fl.lines[1][k][1] + fl.lines[2][k][1]) / 2, 1e-9)) && /heart line is halfway between the band’s two sides/.test(fl.what), fl && fl.heart);
     const noise = TA.analyse(walk(300, 11), {});
     check('every pattern says what it is, which way the textbook reads it and where its lines go', noise.patterns.every((p) => p.name && p.what.length > 30 && ['up', 'down', 'none'].includes(p.bias) && p.lines.every((l) => l.length === 2 && l[0].length === 2)));
     check('support and resistance are prices where three or more swings turned, four at most', noise.levels.length <= 4 && noise.levels.every((l) => l.touches >= 3 && (l.kind === 'support') === (l.p <= noise.now.close)), JSON.stringify(noise.levels));
@@ -253,7 +258,7 @@ try {
     const boss = mkUser('__ta_admin', true, 987654), adm = await api(q, { cookie: boss.cookie });
     check('  ...the admin alone is answered the dots, with what has been learned from them (nothing scored yet: a count of none, never 0%)', adm.status === 200 && adm.j && !adm.j.signalsSoon && adm.j.learned && adm.j.learned.preview === true && adm.j.learned.record.all.n === 0 && adm.j.learned.record.all.pct === null && adm.j.learned.gate.ready === false && adm.j.learned.gate.need === 30, adm.text.slice(0, 160));
     const st = await api('/api/predict/state'), st2 = await api('/api/predict/state', { cookie: fan.cookie }), st3 = await api('/api/predict/state', { cookie: boss.cookie });
-    check('  ...and the page is told who it is: “soon” for a visitor and a member, “admin” for the admin', st.j && st.j.signals === 'soon' && st.j.lean === 'soon' && st2.j.signals === 'soon' && st2.j.lean === 'soon' && st3.j.signals === 'admin' && st3.j.lean === 'admin' && /no-store/.test(st3.headers.get('cache-control') || ''), [st.j, st2.j, st3.j]);
+    check('  ...and the page is told who it is: signals “soon” for a visitor and a member, “admin” for the admin; the Quantum lean open to all', st.j && st.j.signals === 'soon' && st.j.lean === 'open' && st2.j.signals === 'soon' && st2.j.lean === 'open' && st3.j.signals === 'admin' && st3.j.lean === 'open' && /no-store/.test(st3.headers.get('cache-control') || ''), [st.j, st2.j, st3.j]);
     check('  ...with the notice, and never kept by a cache', yes.j && /Not financial advice/.test(yes.j.note) && /no-store/.test(yes.headers.get('cache-control') || ''), yes.headers.get('cache-control'));
     db.prepare('UPDATE users SET holder_verified_at = NULL WHERE id = ?').run(fan.id);
     const lost = await api(q, { cookie: fan.cookie });
@@ -400,7 +405,8 @@ try {
       [ABOUT, WP, README, LLMS, SENDY].every((d) => /[Dd]raw/.test(d) && /[Ff]reehand/.test(d) && /[Ee]raser/.test(d) && /six colours/.test(d) && /delete/i.test(d) && /(on|to) (your|the|the visitor(&rsquo;|')s own) device|kept on the device/.test(d)));
   }
   /* ═══ 8. words keep off the candles (owner, 2026-12-09: "make sure no words from pattern are right over the current candles
-     on a chart") ═══ */
+     on a chart"; 2026-12-11: "no text should cover the view of any candles on the chart so the chart candles are clearly
+     visible at all times") ═══ */
   {
     const CT = PUB('chartta.js'), FC = PUB('fastchart.js'), OC = PUB('chart.js');
     const win = {}; vm.runInNewContext(CT, { window: win, localStorage: { getItem: () => null, setItem() {} }, document: {} });
@@ -417,12 +423,16 @@ try {
     p = place(500, 150, 80, 8, G(tall));
     check('  ...and with no room either way it steps left, away from the newest candles, until it is clear of them', p.x + 80 + 3 <= 300 && !over(p, 80, 8, tall(p.x - 3, p.x + 83)), JSON.stringify(p));
     p = place(500, 150, 80, 8, G(() => [2, 298]));
-    check('  ...a chart full of candles from top to bottom still gets its name, at the top and as far left as the steps go', p.y === 9 && p.x < 200, JSON.stringify(p));
+    check('  ...a chart full of candles from top to bottom gets no words at all: the placer says so, and nothing is drawn on a candle', p.off === true, JSON.stringify(p));
+    p = place(300, 150, 80, 8, G((x0) => (x0 < 350 ? [2, 298] : null)));
+    check('  ...with candles all the way to its left and empty chart to its right (time to come), it steps right into the room', !p.off && p.x >= 353 && p.y === 150, JSON.stringify(p));
     const lvl = (x0, x1) => (x0 < 100 ? [140, 170] : null);
     p = place(4, 150, 90, 8, G(lvl), true);
     check('a level’s label stays on its line and steps along it, off the candles', p.y === 150 && p.x >= 100 && p.x + 90 <= 330, JSON.stringify(p));
     p = place(4, 150, 90, 8, G(() => [140, 170]), true);
-    check('  ...never past the older half of the chart: with candles all along, it keeps its place at the left', p.x === 4 && p.y === 150, JSON.stringify(p));
+    check('  ...never past the older half of the chart: with candles all along its line, it goes just above or below them', p.x === 4 && !p.off && !over(p, 90, 8, [140, 170]) && Math.abs(p.y - 150) <= 40, JSON.stringify(p));
+    p = place(4, 150, 90, 8, G(() => [2, 298]), true);
+    check('  ...and with candles from top to bottom it is not drawn', p.off === true, JSON.stringify(p));
     p = place(590, 500, 80, 8, G(() => null));
     check('a label is always inside the plot', p.x === 600 - 80 - 2 && p.y === 300 - 8 - 1);
     {
@@ -450,7 +460,15 @@ try {
       check('three level labels a few pixels apart never sit on each other: each goes just above or below the ones there', put.every((r, n) => put.every((o, m) => m === n || !hitRect(r, 90, 8, o))) && put[0].y === 150 && put.every((r) => Math.abs(r.y - 150) <= 30), JSON.stringify(put.map((r) => [r.x, r.y])));
     }
     check('the overlay remembers each label it draws for the next one to avoid, afresh every drawing', /placed\.push\(\{ x, y, w, hh \}\);/.test(CT) && /hits = \[\]; placed = \[\]; geo = g;/.test(CT));
-    check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ pad \* 2, at = placeLabel\(x, y, w, hh, g, along, placed\); x = at\.x; y = at\.y;/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
+    check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ pad \* 2, at = placeLabel\(x, y, w, hh, g, along, placed\);/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
+    check('  ...and one with nowhere clear is left off: no words, no pointer card where the words would have been', /if \(at\.off\) return \{ x: x \+ w \/ 2, y, w, off: true \};/.test(CT) && /if \(!hl\.off\) hits\.push\(/.test(CT) && /if \(!lb\.off\) hits\.push\(/.test(CT) && /return \{ x: xx, y: top, off: true \};/.test(CT) && /return \{ x, y, off: true \};/.test(CT));
+    {
+      /* the live chart's own words: 'now', 'later · Reset for now', the lean's tags, and the pointer's card */
+      const words = (FC.match(/ctx\.fillText\(/g) || []).length;
+      check('the live chart writes inside the plot only where the placer or its own check says no candle is: “now”, the pan note and the lean’s tags', words === 6 && /if \(nx \+ wn < plotW && clearOf\(nx, nx \+ wn, yn, hn\)\) \{ ctx\.fillStyle = '#b6beac'; ctx\.fillText\('now', nx, yn\);/.test(FC) && /if \(clearOf\(xx, xx \+ wt, yy, ht\)\) at = \{ x: xx, y: yy \};/.test(FC) && /if \(at\) \{ ctx\.fillStyle = '#ffb340'; ctx\.fillText\(text, at\.x, at\.y\);/.test(FC) && /if \(at\.off\) continue;/.test(FC) && /const taken = ta && ta\.placed \? ta\.placed\(\)\.slice\(\) : \[\];/.test(FC), words);
+      check('  ...the other three are the price scale, the time scale and the price tag: all outside the plot', /ctx\.fillText\(px\(p\), w - 6, yy\);/.test(FC) && /xx, plotH \+ FOOT \/ 2\);/.test(FC) && /ctx\.fillText\(px\(lp\), w - 6, yl\);/.test(FC));
+      check('the pointer’s card never covers a candle: beside the pointer where that is clear, else the nearest clear spot, else narrower, else its words go under the chart', /function seat\(mx, my\)/.test(FC) && /function putTip\(mx, my\)/.test(FC) && /tip\.style\.maxWidth = '15rem';/.test(FC) && /read\.innerHTML = tip\.innerHTML\.replace\(\/<br>\/g, ' · '\); read\.hidden = false; tip\.hidden = true;/.test(FC) && /'<p class="lm-note fc-read" hidden><\/p>'/.test(FC));
+    }
     check('both charts say where the price runs, so the placer can ask', /span: \(x0, x1\) => \{ const ln = style === 'line' \|\| cw < 2\.4;/.test(FC) && /const t = y\(ln \? c\[4\] : c\[2\]\), u = y\(ln \? c\[4\] : c\[3\]\);/.test(FC) && /span: \(x0, x1\) => \{\s*let a = Infinity, b = -Infinity; const see = /.test(OC));
   }
 } catch (e) {

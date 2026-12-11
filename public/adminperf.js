@@ -19,7 +19,7 @@
 
   function leanHTML(L) {
     const g = L.gate, o = L.overall;
-    const head = (g.ready ? '✔ Open to visitors. ' : 'Yours alone for now: everyone else sees “Coming soon”. ') + g.why + (!g.ready && g.first && !g.time ? ' The ' + g.need + ' days are up about ' + when(g.opens) + '; it opens then only if the record beats chance.' : '') +
+    const head = 'Shown to everyone, at 1m, 5m, 15m, 1h and 1d, with this record beside it. ' + (g.ready ? '✔ Its 30-day test is passed: ' : 'On test: ') + g.why + (!g.ready && g.first && !g.time ? ' The ' + g.need + ' days are up about ' + when(g.opens) + '; the test passes then only if the record beats chance.' : '') +
       (g.scored ? ' With luck allowed for it is right at least ' + pct(g.lower) + ' of the time, and has to beat ' + pct(g.floor) + ' over ' + num(g.minScored) + ' guesses or more.' : '');
     const rec = (r) => (r.n ? r.right + ' of ' + r.n + ' (' + pct(r.pct) + ')' : '—');
     return '<h3 class="adm-h3">Quantum lean 🔮</h3><p class="modal-note">' + esc(head) + ' Live record, every market: ' + esc(rec(o)) + (o.n ? '; the candle closed up ' + esc(pct(o.upPct)) + ' of the time' : '') + '. About half is what a coin scores.</p>' +

@@ -17942,8 +17942,9 @@ if (LIQ_ON) LIQ.start();
    The chart store, the keeper and Quantum lean (owner, 2026-12-11; lib/chartstore.js, lib/predict.js). The settled candles of
    1m and wider are kept in chart_candles (each venue's own and the average's). The keeper reads the venues' candles again a
    few seconds after each candle closes, watched or not (CHART_KEEP=0 switches it off; it never runs under test), so a chart
-   is answered from memory and, after a restart, from the store. Quantum lean guesses the next close of the average at 15m
-   and 1h, keeps every guess and its result, and answers nobody but an admin until it has 30 days of live record. ----- */
+   is answered from memory and, after a restart, from the store. Quantum lean guesses the close of the candle being made, of
+   the average, at 1m, 5m, 15m, 1h and 1d, and keeps every guess and its result. It is shown to everyone (owner, 2026-12-11:
+   "make the quantum lean for all users on all time durations of the chart"), with its live record and its 30-day test. ----- */
 const LIVE_ON = process.env.LIVE_CHART === '1' || (LIQ_ON && process.env.LIVE_CHART !== '0');
 const CHARTS = require('./lib/chartstore.js').createChartStore({ db, now, log: (m) => console.warn(m) });
 const PREDICT = require('./lib/predict.js').createPredictor({ db, now, store: CHARTS, send, bad, log: (m) => console.log(m) });
@@ -18167,12 +18168,12 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/liquidity/')) return LIQ.api(req, res, p, url, send, bad);
       /* ---- Market Data's live chart and the Send Fear & Greed Index (public; lib/livechart.js, lib/feargreed.js) ---- */
       if (p.startsWith('/api/live/')) return LIVE.api(req, res, p, url);
-      /* ---- Quantum lean and the learning signals (lib/predict.js): "Coming soon" and nothing else to anyone but an admin,
-         until each has 30 days of live record that beats chance ---- */
+      /* ---- Quantum lean and the learning signals (lib/predict.js). The lean is answered to everyone, with its record and
+         its test. /state says who is shown the signals: an admin alone until they have 30 days of live record that beats chance ---- */
       if ((p === '/api/predict' || p === '/api/predict/state') && req.method === 'GET') {
         if (!rateLimit('predict:' + clientIp(req), 60, 6e4)) return bad(res, 'slow down', 429);
         if (p === '/api/predict/state') return send(res, 200, PREDICT.access(isAdmin(me)), { 'Cache-Control': 'private, no-store' });
-        return PREDICT.api(req, res, url, isAdmin(me));
+        return PREDICT.api(req, res, url);
       }
       if (p === '/api/feargreed') return FG.api(req, res, p, url, send, bad);
       /* ---- Market Data's News view (public; lib/news.js): stories with their sources, the level, the scheduled releases ---- */

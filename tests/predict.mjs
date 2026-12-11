@@ -3,11 +3,15 @@
    correct prediction based on actual live data, don't go live until it has at least 30 days of real live prediction data from
    SendRH api data", then "Don't make the signals live to users until it has 30 days of data being accurate and have it learn
    like the prediction model is going to learn and have the signals tied into the prediction model. Only make both features
-   available to the admin account for right now and show coming soon for all other users") =====
+   available to the admin account for right now and show coming soon for all other users", then "make the quantum lean for
+   all users on all time durations of the chart and allow users to toggle it on and off like patterns and signals and
+   indicators … move the chart over the right further into the future just showing a blank chart and the quantum lean
+   going as far as it into the future") =====
    The circuit's arithmetic against what it must be, the figures a guess reads (the price's and the dots'), the walks, then
    the whole thing over 31 days of made-up hours on a database in memory with a clock of its own: when a guess or a dot may
-   be written, how each is scored, that nothing is rewritten, that only an admin is shown anything before a gate opens, and
-   that a gate opens on 30 days of record that beats chance and on nothing less. Then the page, the words and the real
+   be written, how each is scored, that nothing is rewritten, that the lean is answered to everyone with its record and
+   its test beside it, that only an admin is shown the signals before their gate opens, and that a test passes (and the
+   signals' gate opens) on 30 days of record that beats chance and on nothing less. Then the five widths, minute to day. Then the page, the words and the real
    routes on the runner's throwaway server. Nothing leaves the machine. */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -172,9 +176,10 @@ try {
     await lean.tick();
     check('a mark is made once and never rewritten, whatever the kept candle says later', rows()[0].result === mark && rows()[0].close === c0[4]);
     db.prepare('UPDATE chart_candles SET c = ? WHERE series = ? AND tf = ? AND t = ?').run(c0[4], 'all:ETH', '1h', T0);
-    const V0 = lean.view('ETH', '1h', false), A0 = lean.view('ETH', '1h', true);
-    check('before a gate opens everyone but an admin is told “Coming soon” and nothing else: not a guess, not a count, not how far along it is', JSON.stringify(V0) === '{"ready":false,"soon":true,"note":"Coming soon."}' && JSON.stringify(lean.access(false)) === '{"lean":"soon","signals":"soon"}');
-    check('  ...and the admin alone is shown it, marked as a preview, with how far it is from opening', A0.ready === false && A0.preview === true && A0.record.n === 2 && A0.gate.ready === false && /Day \d+ of 30/.test(A0.gate.why) && A0.backtest.n === bt.n && JSON.stringify(lean.access(true)) === '{"lean":"admin","signals":"admin"}', A0.gate);
+    const V0 = lean.view('ETH', '1h');
+    check('the lean is answered to everyone from its first day, with its record and where its 30-day test stands (owner, 2026-12-11: “make the quantum lean for all users”)', V0.ready === true && V0.record.n === 2 && V0.backtest.n === bt.n && V0.test.passed === false && V0.test.need === 30 && /Day \d+ of 30/.test(V0.test.why) && !('preview' in V0) && !('gate' in V0) && !('soon' in V0), V0.test);
+    check('  ...this candle’s guess, and the ladder: every width’s guess for the candle it is making, each running to that candle’s close', V0.guess && V0.guess.tf === '1h' && V0.guess.t === T0 + 3 * HOUR && V0.guess.until === T0 + 4 * HOUR && V0.ladder.length === 1 && V0.ladder[0] === V0.guess, V0.ladder);
+    check('  ...the signals are still gated: an admin alone until their own 30 days', JSON.stringify(lean.access(false)) === '{"lean":"open","signals":"soon"}' && JSON.stringify(lean.access(true)) === '{"lean":"open","signals":"admin"}');
 
     // a flat candle, a candle the store never got, then on to day 31
     let flatAt = null, missAt = null, h = 4;
@@ -187,7 +192,7 @@ try {
       await lean.tick();
       if (h === 29 * 24 + 23) {   // the last hour of day 30 (29 days and 23 hours since the first scored guess)
         const g = lean.gate();
-        check('on day 30 it is still closed: 30 days must have passed since its first scored guess, however good the record', g.ready === false && g.time === false && g.accurate === true && g.need === 30 && g.days >= 29 && lean.view('ETH', '1h', false).soon === true && lean.admin().gate.days === g.days, g);
+        check('on day 30 its test has not passed: 30 days must have gone by since its first scored guess, however good the record', g.ready === false && g.time === false && g.accurate === true && g.need === 30 && g.days >= 29 && lean.view('ETH', '1h').test.passed === false && lean.view('ETH', '1h').ready === true && lean.admin().gate.days === g.days, g);
       }
     }
     r = rows();
@@ -195,13 +200,21 @@ try {
     check('a flat candle is marked flat and counted neither way', fr && fr.result === 'flat', fr);
     check('a candle the store never got is marked missed once six hours have passed: never guessed at', mr && mr.result === 'missed' && mr.close === null && P.GRACE === 6 * HOUR, mr);
     check('  ...and the candle after it gets no guess (the close it would be measured from was never kept); the one after that does', !after && r.some((x) => x.t === missAt + 2 * HOUR));
-    const g = lean.gate(), V = lean.view('ETH', '1h', false);
+    const g = lean.gate(), V = lean.view('ETH', '1h');
     const counted = r.filter((x) => x.result === 'right' || x.result === 'wrong'), right = counted.filter((x) => x.result === 'right').length;
-    check('after 30 days of live, scored guesses that beat chance, it opens to everyone', g.ready === true && g.time === true && g.accurate === true && g.days >= 30 && T - g.first >= 30 * DAY && g.lower > g.floor && g.scored === counted.length && V.ready === true && !V.preview && !V.gate && lean.access(false).lean === 'open', g);
+    check('after 30 days of live, scored guesses that beat chance, its test is passed and every answer says so', g.ready === true && g.time === true && g.accurate === true && g.days >= 30 && T - g.first >= 30 * DAY && g.lower > g.floor && g.scored === counted.length && V.ready === true && V.test.passed === true && /beats chance/.test(V.test.why) && lean.access(false).lean === 'open', g);
+    {
+      // the record is counted once from the log and kept in step: it is what the log says, and a restart reads the same
+      const sql = db.prepare("SELECT SUM(result = 'right') r, SUM(result = 'wrong') w, SUM(result = 'flat') f, SUM(result = 'missed') x, SUM(result IS NULL) o, COUNT(DISTINCT CASE WHEN result IN ('right', 'wrong') THEN t / 86400000 END) d FROM predict_log").get();
+      const o = lean.admin().overall, again = mk(db, store), o2 = again.admin().overall;
+      check('the record kept in step as guesses are scored is exactly what the log says, and a restart counts the same', o.right === sql.r && o.wrong === sql.w && o.flat === sql.f && o.missed === sql.x && o.open === sql.o && g.days === sql.d && JSON.stringify(o2) === JSON.stringify(o) && again.gate().days === g.days && again.gate().first === g.first && again.gate().scored === g.scored, [o, sql]);
+      const plan = db.prepare("EXPLAIN QUERY PLAN SELECT t, made_at, p_up, ref, x FROM predict_log INDEXED BY predict_open WHERE sym = ? AND tf = ? AND result IS NULL AND t <= ? ORDER BY t").all('ETH', '1h', T).map((x) => x.detail).join(' | ');
+      check('  ...and a tick reads only the guesses still waiting (an index on those), never the whole log', /predict_open/.test(plan) && (LIB.match(/FROM predict_log INDEXED BY predict_open WHERE/g) || []).length === 3 && db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type = 'index' AND name = 'predict_open'").get().n === 1, plan);
+    }
     check('  ...it learned the pattern as it went: well over half right, live', right / counted.length > 0.6, right / counted.length);
     check('  ...with its whole record: right and wrong counted, flat and missed set aside, and how often the candle simply closed up', V.record.right === right && V.record.n === counted.length && V.record.wrong === counted.length - right && V.record.flat === 1 && V.record.missed === 1 && near(V.record.pct, (right / counted.length) * 100, 1e-9) && V.record.upPct > 40 && V.record.upPct < 60 && V.record.since === r[0].made_at, V.record);
     check('  ...the guess for the candle being made, the back-test, and the words', V.guess && V.guess.t === T0 + (h - 1) * HOUR && V.guess.until === V.guess.t + HOUR && (V.guess.lean === 'up') === (V.guess.pUp >= 0.5) && V.backtest.n === bt.n && V.backtest.right === bt.right && /Not advice/.test(V.note) && /no quantum computer/.test(V.note) && /no better than a coin/.test(V.note), V.guess);
-    check('  ...the other markets, with nothing kept, have no model, no guess and an empty record: null, never 0%', lean.view('BTC', '1h', false).record.n === 0 && lean.view('BTC', '1h', false).record.pct === null && lean.view('BTC', '1h', false).guess === null && lean.view('BTC', '1h', false).backtest === null);
+    check('  ...the other markets, with nothing kept, have no model, no guess and an empty record: null, never 0%', lean.view('BTC', '1h').record.n === 0 && lean.view('BTC', '1h').record.pct === null && lean.view('BTC', '1h').guess === null && lean.view('BTC', '1h').ladder.length === 0 && lean.view('BTC', '1h').backtest === null);
 
     /* the dots, written down and scored live beside the lean */
     const S = sigs(), byT = new Map(r.map((x) => [x.t, x])), cAt = new Map(all.map((c) => [c[0], c]));
@@ -215,7 +228,7 @@ try {
     check('  ...and the scorer took one step of learning from each scored dot', sc1.steps === sbt.n + scored.length, [sc1.steps, sbt.n, scored.length]);
     const sgt = lean.sigGate(), adm = lean.admin();
     check('the signals’ own gate is still closed: its 30 days run from the first scored dot', sgt.ready === false && sgt.scored === scored.length && sgt.need === 30 && JSON.stringify(lean.access(false)) === '{"lean":"open","signals":"soon"}' && lean.access(true).signals === 'admin', sgt);
-    check('the admin sees every model, made or not, both gates, and the dots’ record: all, kept, and the ones the lean agreed with', adm.models.length === 6 && adm.models.filter((m) => m.made).length === 1 && adm.gate.ready === true && adm.overall.n === counted.length && adm.models.find((m) => m.sym === 'ETH' && m.tf === '1h').steps > bt.n + 600
+    check('the admin sees every model (three coins, five widths), made or not, the lean’s test, the signals’ gate, and the dots’ record: all, kept, and the ones the lean agreed with', adm.models.length === 15 && adm.models.filter((m) => m.made).length === 1 && adm.gate.ready === true && adm.overall.n === counted.length && adm.models.find((m) => m.sym === 'ETH' && m.tf === '1h').steps > bt.n + 600
       && adm.signals.record.all.n === scored.length && adm.signals.record.kept.n <= scored.length && adm.signals.record.agree.n <= scored.length && adm.signals.scorer.made === true && adm.signals.last.length === 8 && adm.signals.gate.ready === false, adm.signals.record);
     /* laid over a chart's dots (GET /api/ta) */
     const body = { signals: liveDots.slice(-12).map((d) => ({ t: d.t, dir: d.dir })) }, other = { signals: [{ t: S[S.length - 1].t, dir: 'up' }] };
@@ -224,15 +237,40 @@ try {
     check('on the average’s chart of a market it follows, each dot written down live carries the scorer’s chance, whether it was kept, how it came out and whether the lean agreed', dressed.length > 3 && dressed.every((d) => { const w = logged.get(d.t); return d.chance === w.p_ok && d.kept === (w.p_ok >= 0.5) && d.live === w.result && d.lean === (w.p_up == null ? null : (w.p_up >= 0.5) === (d.dir === 'up') ? 'agrees' : 'disagrees'); }) && body.learned.tracked === true && body.learned.preview === true && body.learned.record.all.n === scored.length && /Not advice/.test(body.learned.note), dressed.length);
     check('  ...on any other chart the dots are left as they are, with the record beside them', other.signals[0].chance === undefined && other.learned.tracked === false && other.learned.record.all.n === scored.length);
     T += 20 * MIN; lean._fresh();
-    check('once its first quarter is over a candle with no guess says so', lean.view('ETH', '1h', false).guess !== null || /first quarter/.test(lean.view('ETH', '1h', false).why));
+    check('a candle with no guess says so, and why', lean.view('ETH', '1h').guess !== null || /only early in a candle/.test(lean.view('ETH', '1h').why));
     const res = {}, bad = {}, bad2 = {};
-    lean.api({}, res, new URL('http://x/api/predict?sym=eth&tf=1h'), false); lean.api({}, bad, new URL('http://x/api/predict?sym=DOGE'), false); lean.api({}, bad2, new URL('http://x/api/predict?sym=ETH&tf=1m'), false);
-    check('the route answers for a market and width it guesses, kept by no cache, and refuses the rest', res.code === 200 && res.body.ready === true && /private/.test(res.h['Cache-Control']) && /no-store/.test(res.h['Cache-Control']) && bad.code === 400 && bad2.code === 400 && /15m, 1h/.test(bad2.body.error));
+    lean.api({}, res, new URL('http://x/api/predict?sym=eth&tf=1h'), false); lean.api({}, bad, new URL('http://x/api/predict?sym=DOGE'), false); lean.api({}, bad2, new URL('http://x/api/predict?sym=ETH&tf=1s'), false);
+    check('the route answers for a market and width it guesses, kept by no cache, and refuses the rest', res.code === 200 && res.body.ready === true && /private/.test(res.h['Cache-Control']) && /no-store/.test(res.h['Cache-Control']) && bad.code === 400 && bad2.code === 400 && /1m, 5m, 15m, 1h, 1d/.test(bad2.body.error));
     check('a model’s angles are kept as numbers and read back whole after a restart', (() => { const again = mk(db, store); const a = again.admin().models.find((m) => m.sym === 'ETH' && m.tf === '1h'); return a.made && a.steps === adm.models.find((m) => m.sym === 'ETH' && m.tf === '1h').steps && again.admin().signals.scorer.steps === sc1.steps; })());
     db.prepare("UPDATE predict_model SET params = REPLACE(params, '\"v\":2', '\"v\":1') WHERE key = 'ETH:1h'").run();
     check('  ...and a model taught on other figures (an older version) is not read back: it is made again', mk(db, store).admin().models.find((m) => m.sym === 'ETH' && m.tf === '1h').made === false);
     const cols = db.prepare("SELECT name FROM pragma_table_info('predict_log')").all().map((x) => x.name).join(), scols = db.prepare("SELECT name FROM pragma_table_info('signal_log')").all().map((x) => x.name).join();
     check('the records hold a market, a candle, a chance and a result: nothing about any visitor', cols === 'sym,tf,t,made_at,p_up,ref,x,close,result,scored_at' && scols === 'sym,tf,t,dir,n,rules,made_at,ref,p_ok,p_up,base,close,result,scored_at', cols + ' | ' + scols);
+  }
+
+  /* ═══ 3a. the five widths: a minute to a day, each with its own model, and the ladder they make ═══ */
+  {
+    const D0 = Date.UTC(2026, 11, 20, 0, 0, 0); let T = D0;
+    const db = new DatabaseSync(':memory:'), store = CS.createChartStore({ db, now: () => T });
+    const lean = P.createPredictor({ db, now: () => T, store, pause: async () => {}, send() {}, bad() {} });
+    // candles of any width ending at `end` (the opening time of the one after the last)
+    const made = (ms, n, seed, end) => { const r = rng(seed), out = []; let p = 50; for (let i = 0; i < n; i++) { const o = p; p = p * (1 + (r() - 0.5) * 0.004); out.push([end - (n - i) * ms, o, Math.max(o, p) * 1.0004, Math.min(o, p) * 0.9996, p, 5 + r() * 5]); } return out; };
+    check('the lean guesses every width the chart store keeps; the dots are written down at two', JSON.stringify(P.TFS) === '["1m","5m","15m","1h","1d"]' && P.TFS.every((tf) => CS.TF_MS[tf] === P.TF_MS[tf]) && JSON.stringify(P.SIG_TFS) === '["15m","1h"]');
+    const m1 = made(MIN, 200, 5, D0 + MIN), m5 = made(5 * MIN, 200, 6, D0), d1 = made(DAY, 200, 7, D0);
+    store.put('all:BTC', '5m', m5); store.put('all:BTC', '1d', d1); store.put('all:BTC', '1m', m1.filter((c) => c[0] + MIN <= D0));
+    T = D0 + 20e3; await lean.tick();   // 20 seconds into a new minute, a new five minutes and a new day
+    const rows = () => db.prepare('SELECT tf, t, made_at, p_up, ref, result FROM predict_log ORDER BY tf, t').all();
+    let r = rows();
+    check('a minute, five minutes and a day each get their own model and their own guess for the candle being made', db.prepare('SELECT COUNT(*) n FROM predict_model').get().n === 3 && r.length === 3 && r.map((x) => x.tf).join() === '1d,1m,5m' && r.every((x) => x.t === D0 && x.made_at === T && x.result === null) && r.find((x) => x.tf === '1d').ref === d1[d1.length - 1][4], r);
+    const V = lean.view('BTC', '5m'), far = V.ladder[V.ladder.length - 1];
+    check('the ladder is every width’s guess, narrowest first, each to its own candle’s close: the day’s reaches furthest', V.ladder.map((x) => x.tf).join() === '1m,5m,1d' && V.ladder.every((x) => x.until === x.t + P.TF_MS[x.tf] && (x.lean === 'up') === (x.pUp >= 0.5)) && V.guess === V.ladder[1] && far.until === D0 + DAY && lean.view('BTC', '1m').guess.tf === '1m', V.ladder);
+    T = D0 + MIN + 40e3; store.put('all:BTC', '1m', m1); await lean.tick(); r = rows();
+    check('a minute’s guess has the first half of its candle (its candles reach the store some seconds in), and no longer', P.EARLY_OF['1m'] === 0.5 && r.filter((x) => x.tf === '1m').length === 1, r.length);
+    lean._fresh(); const V2 = lean.view('BTC', '1m');
+    check('  ...and a guess whose candle is over leaves the ladder; the longer ones stay on it', V2.guess === null && V2.ladder.map((x) => x.tf).join() === '5m,1d');
+    T = D0 + 3 * MIN; await lean.tick(); r = rows();
+    check('  ...then it is scored like any other, and counted on its own width', (r.find((x) => x.tf === '1m').result === 'right' || r.find((x) => x.tf === '1m').result === 'wrong') && lean.view('BTC', '1m').record.n === 1 && lean.view('BTC', '5m').record.n === 0 && lean.view('BTC', '1m').overall.n === 1);
+    check('no dot is written down at a width the signals are not scored on', db.prepare('SELECT COUNT(*) n FROM signal_log').get().n === 0 && /dotted: !sig/.test(LIB) && /if \(sig\) for \(const g of db\.prepare\('SELECT t, dir, rules, ref, p_up FROM signal_log/.test(LIB));
   }
 
   /* ═══ 3b. what opens a gate, and what does not (records written by hand) ═══ */
@@ -270,26 +308,32 @@ try {
   /* ═══ 4. the code, the page, the words, the real routes ═══ */
   {
     const code = LIB.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    check('thirty days is in the code, not in a setting: no environment switch can open it early', /const NEED_DAYS = 30;/.test(LIB) && P.NEED_DAYS === 30 && !/process\.env/.test(LIB) && /if \(mode === 'soon'\) return \{ ready: false, soon: true, note: SOON \};/.test(LIB) && /const modeOf = \(g, isAdmin\) => \(g\.ready \? 'open' : isAdmin \? 'admin' : 'soon'\);/.test(LIB));
-    check('the gates count live records that were scored: 30 days of them, and a share right that beats chance with luck allowed for', /WHERE result IN \('right', 'wrong'\)/.test(LIB) && /t - first >= NEED_DAYS \* DAY && days >= NEED_DAYS, accurate = n >= MIN_LEAN && lo > floor/.test(LIB) && /time = !!first && t - first >= NEED_DAYS \* DAY, accurate = s\.kept\.n >= MIN_SIG && lo > floor/.test(LIB));
+    check('thirty days is in the code, not in a setting: no environment switch can pass a test or open the signals early', /const NEED_DAYS = 30;/.test(LIB) && P.NEED_DAYS === 30 && !/process\.env/.test(LIB) && /const modeOf = \(g, isAdmin\) => \(g\.ready \? 'open' : isAdmin \? 'admin' : 'soon'\);/.test(LIB) && /const access = \(isAdmin\) => \(\{ lean: 'open', signals: modeOf\(sigGate\(\), isAdmin\) \}\);/.test(LIB) && /test: \{ passed: g\.ready, days: g\.days, need: g\.need, why: g\.why \}/.test(LIB));
+    check('the gates count live records that were scored: 30 days of them, and a share right that beats chance with luck allowed for', /WHERE result IN \('right', 'wrong'\)/.test(LIB) && /t - first >= NEED_DAYS \* DAY && nd >= NEED_DAYS, accurate = n >= MIN_LEAN && lo > floor/.test(LIB) && /time = !!first && t - first >= NEED_DAYS \* DAY, accurate = s\.kept\.n >= MIN_SIG && lo > floor/.test(LIB));
     check('it reads this site’s own average, as the chart store kept it, and the dots of lib/ta.js on those candles: nothing from outside', /const series = \(sym\) => 'all:' \+ sym;/.test(LIB) && !/fetch\(|https?:\/\//.test(code) && (code.match(/require\(/g) || []).length === 1 && /const TA = require\('\.\/ta\.js'\);/.test(code));
     check('it never says buy or sell, never promises, and says what it is', !/\b(buy|sell|guarantee|proven|profit)\b/i.test(code) && /no quantum computer/.test(LIB) && /close\s+to a coin flip/.test(LIB));
     check('the server gives the model the chart store and runs it where the keeper runs', /const PREDICT = require\('\.\/lib\/predict\.js'\)\.createPredictor\(\{ db, now, store: CHARTS, send, bad,/.test(SRC) && /onKept: \(\) => \{ PREDICT\.tick\(\)\.catch\(\(\) => \{\}\); \}/.test(SRC));
-    check('  ...the route asks who is asking: the admin, or everyone else', /if \(\(p === '\/api\/predict' \|\| p === '\/api\/predict\/state'\) && req\.method === 'GET'\) \{\n\s+if \(!rateLimit\('predict:' \+ clientIp\(req\), 60, 6e4\)\) return bad\(res, 'slow down', 429\);/.test(SRC) && /return PREDICT\.api\(req, res, url, isAdmin\(me\)\);/.test(SRC) && /return send\(res, 200, PREDICT\.access\(isAdmin\(me\)\), \{ 'Cache-Control': 'private, no-store' \}\);/.test(SRC));
+    check('  ...the lean’s route answers everyone the same; who is asking decides only the signals', /if \(\(p === '\/api\/predict' \|\| p === '\/api\/predict\/state'\) && req\.method === 'GET'\) \{\n\s+if \(!rateLimit\('predict:' \+ clientIp\(req\), 60, 6e4\)\) return bad\(res, 'slow down', 429\);/.test(SRC) && /return PREDICT\.api\(req, res, url\);/.test(SRC) && /return send\(res, 200, PREDICT\.access\(isAdmin\(me\)\), \{ 'Cache-Control': 'private, no-store' \}\);/.test(SRC));
     check('  ...no bell line about a dot goes to anyone who may not see the dots', /mayUse: \(u\) => !restrictionOf\(u\) && !needsHolderProof\(u\) && signalsFor\(u\) !== 'soon', soon: \(u\) => signalsFor\(u\) === 'soon'/.test(SRC));
     const FC = PUB('fastchart.js'), CT = PUB('chartta.js');
-    check('the chart draws a lean only from an answer that says it is open or an admin’s preview, for the average at the widths it guesses', /lean = j && \(j\.ready \|\| j\.preview\) \? j : null;/.test(FC) && /want = venue === ALL && LEAN_TFS\.includes\(tf\);/.test(FC) && /const LEAN_TFS = \['15m', '1h'\];/.test(FC) && /'<p class="lm-note fc-lean" hidden><\/p>'/.test(FC));
-    check('  ...everyone else reads “Coming soon” under the chart, and the chart asks no more', /el\.hidden = !soon; el\.textContent = soon \? '⚛️ Quantum lean · Coming soon' : '';/.test(FC) && /if \(soon\) return;/.test(FC) && /if \(j && j\.soon\) \{ soon = true; lean = null; sayLean\(\); drawSoon\(\); return; \}/.test(FC) && /if \(!dead && a && a\.lean === 'soon'\) \{ soon = true;/.test(FC));
-    check('  ...an admin’s preview is marked as one, and says everyone else sees “Coming soon”', /\(L\.preview \? ADMIN : ''\) \+ 'Quantum lean · '/.test(FC) && /const ADMIN = '👑 Admin preview · ', ELSE = ' Everyone else sees “Coming soon”\.';/.test(FC) && /Everyone else sees “Coming soon”\./.test(FC));
-    check('  ...an admin is shown it under every live chart: where the model does not guess (another venue or width), the line gives its two guesses for the coin', /let soon = false, mine = false, also = null;/.test(FC) && /if \(mine\) return askAlso\(\);/.test(FC) && /else if \(!dead && a && a\.lean === 'admin'\) \{ mine = true; askLean\(\); \}/.test(FC) && /const LEAN_SYMS = \['BTC', 'ETH', 'SOL'\];/.test(FC) && JSON.stringify(P.SYMS) === '["BTC","ETH","SOL"]' && /if \(!L && also\) \{ el\.hidden = false; el\.textContent = also; return; \}/.test(FC) && /const ok = got\.filter\(\(j\) => j && \(j\.ready \|\| j\.preview\)\);/.test(FC) && /if \(lean \|\| also\) askLean\(\);/.test(FC));
-    check('  ...and when shown it says the live record, how often candles closed up, the back-test and the note beside the guess', /' · live record ' \+/.test(FC) && /candles closed up/.test(FC) && /' · back-test '/.test(FC) && /L\.note \|\| 'Not advice\.'/.test(FC));
+    check('the chart has a Quantum lean switch with its other tools, on until switched off and kept on this device', /const LEAN_BTN = '<button type="button" class="lm-range cta-btn" data-lean aria-pressed="true" data-tip="[^"]{8,}">⚛️ Quantum lean<\/button>';/.test(FC) && /let leanOn = true; try \{ leanOn = localStorage\.getItem\(LEAN_KEY\) !== '0'; \} catch \{\}/.test(FC) && /else if \('lean' in b\.dataset\) \{/.test(FC) && /localStorage\.setItem\(LEAN_KEY, leanOn \? '1' : '0'\)/.test(FC) && /leanBtn\(\);   \/\/ the tools' row was written afresh/.test(FC) && /b\.setAttribute\('aria-pressed', String\(leanOn\)\)/.test(FC));
+    check('  ...switched off it asks nothing, draws nothing and says nothing', /if \(!leanOn \|\| dead\) return;/.test(FC) && /if \(leanOn && lean && place\) \{/.test(FC) && /el\.hidden = !text;/.test(FC) && /else \{ lean = null; leanWhy = ''; if \(tEnd != null\) setEnd\(tEnd\); \}/.test(FC));
+    check('  ...it is on every width of the chart: the model’s five, and the minute’s lean on a chart of seconds', /const LEAN_TFS = \['1m', '5m', '15m', '1h', '1d'\];/.test(FC) && JSON.stringify(P.TFS) === '["1m","5m","15m","1h","1d"]' && /const LEAN_OF = \{ '1s': '1m', '5s': '1m' \};/.test(FC) && /const leanTf = \(\) => LEAN_OF\[tf\] \|\| tf;/.test(FC) && /fetch\('\/api\/predict\?sym=' \+ sym \+ '&tf=' \+ w,/.test(FC) && JSON.stringify(P.SYMS) === '["BTC","ETH","SOL"]');
+    check('  ...on any venue, and one venue’s chart says the guess is for the average of all venues', !/venue === ALL && LEAN_TFS/.test(FC) && /\(venue === ALL \? '' : ' \(guessed on the average of all venues\)'\)/.test(FC));
+    check('  ...under the chart: the guess, the live record, where the 30-day test stands, and that it is a guess', /' · live record ' \+/.test(FC) && /\(T\.passed \? '' : 'On test: '\) \+ \(T\.why \|\| ''\)/.test(FC) && /A model’s guess, often no better than a coin\. Not advice\./.test(FC) && /'<p class="lm-note fc-lean" hidden><\/p>'/.test(FC) && !/Coming soon/.test(FC));
+    check('  ...only a guess whose candle is still being made is drawn or said, and a failed read keeps the last answer', /const liveG = \(G\) => \(G && G\.until > nowS\(\) \? G : null\);/.test(FC) && /if \(!\(G\.until > tNow\) \|\| !\(ahead \|\| G\.tf === own\)\) continue;/.test(FC) && /if \(j && j\.ready && Array\.isArray\(j\.ladder\)\) \{ lean = j; leanWhy = ''; \}/.test(FC));
+    check('dragged ahead of now, every width’s guess runs from now to its own candle’s close, with an arrowhead the way it leans', /const x0 = ahead \? xn : Math\.max\(0, x\(G\.t\)\), x1 = ahead \? Math\.min\(plotW, xe\) : plotW;/.test(FC) && /if \(ahead && xe <= plotW\) \{ const a = Math\.max\(4, fs \* 0\.42\), d = up \? -1 : 1;/.test(FC) && /\(ahead && xe > plotW \? ' →' : ''\)/.test(FC));
+    check('  ...and the chart can be dragged as far ahead as the lean reaches: its furthest candle’s close', /function reach\(\) \{ let far = edge\(\) \+ span \* AHEAD; if \(leanOn && lean\) \{ const t = nowS\(\); for \(const G of lean\.ladder \|\| \[\]\) if \(G\.until > t && G\.until \+ span \* 0\.15 > far\) far = G\.until \+ span \* 0\.15; \} return far; \}/.test(FC));
+    check('  ...a close it is measured from that is off the price scale is drawn dotted along the edge, and its tag says the price', /off = G\.ref >= hi \? 1 : G\.ref <= lo \? -1 : 0;/.test(FC) && /\(off \? \(up \? ' · above ' : ' · below '\) \+ px\(G\.ref\) : ''\)/.test(FC) && /ctx\.setLineDash\(off \? \[1, 5\] : \[4, 4\]\);/.test(FC));
     check('the Signals switch is off and reads “Coming soon” until the server says who this is; an admin’s is marked as a preview', /let sigMode = 'soon';/.test(CT) && /on\.signals = false;   \/\/ off until the server says/.test(CT) && /sigMode === 'admin' \? ' · admin preview' : ''/.test(CT) && /if \(j\.signalsSoon && sigMode !== 'soon'\) \{ sigMode = 'soon'; gateSignals\(\); \}/.test(CT));
     check('  ...a visitor’s own saved choice is left as it was for the day the signals open', /save\(sigMode === 'soon' \? \{ patterns: on\.patterns, signals: pref\(\)\.signals \} : on\)/.test(CT) && /else on\.signals = pref\(\)\.signals;/.test(CT));
     check('  ...and what the dots have done live is said beside them: kept dots, all dots, the ones the lean agreed with, the back-test', /Dots the scorer kept: /.test(CT) && /All dots: /.test(CT) && /Dots the Quantum lean agreed with: /.test(CT) && /if \(s\.kept === false\) ctx\.globalAlpha = 0\.45;/.test(CT) && /The scorer gave it /.test(CT));
     const r = await fetch(BASE + '/api/predict?sym=ETH&tf=1h'), j = await r.json();
-    check('the real route tells a visitor “Coming soon” and nothing else', r.status === 200 && JSON.stringify(j) === '{"ready":false,"soon":true,"note":"Coming soon."}' && /no-store/.test(r.headers.get('cache-control') || ''), j);
-    const b1 = await fetch(BASE + '/api/predict?sym=DOGE'), b2 = await fetch(BASE + '/api/predict?sym=ETH&tf=1d'), b3 = await fetch(BASE + '/api/predict', { method: 'POST', headers: { Origin: BASE } });
-    check('  ...it refuses a market or width it does not guess, and anything but a read', b1.status === 400 && b2.status === 400 && b3.status !== 200, [b1.status, b2.status, b3.status]);
+    const vs = await (await fetch(BASE + '/api/predict/state')).json();
+    check('the real route answers a visitor: no guess yet on the test server, an empty record (null, never 0%), an empty ladder, and a test not passed', r.status === 200 && j.ready === true && j.guess === null && Array.isArray(j.ladder) && j.ladder.length === 0 && j.record.n === 0 && j.record.pct === null && j.backtest === null && j.test.passed === false && j.test.why === 'No scored guess yet.' && !('gate' in j) && !('preview' in j) && /Not advice/.test(j.note) && /no-store/.test(r.headers.get('cache-control') || ''), j);
+    check('  ...and tells a visitor the lean is open and the signals are not yet', JSON.stringify(vs) === '{"lean":"open","signals":"soon"}', vs);
+    const b1 = await fetch(BASE + '/api/predict?sym=DOGE'), b2 = await fetch(BASE + '/api/predict?sym=ETH&tf=1s'), b3 = await fetch(BASE + '/api/predict', { method: 'POST', headers: { Origin: BASE } }), b4 = await fetch(BASE + '/api/predict?sym=SOL&tf=1d'), b5 = await fetch(BASE + '/api/predict?sym=BTC&tf=1m');
+    check('  ...it answers every width from a minute to a day, refuses a market or width it does not guess, and anything but a read', b1.status === 400 && b2.status === 400 && b3.status !== 200 && b4.status === 200 && b5.status === 200, [b1.status, b2.status, b3.status, b4.status, b5.status]);
     // the admin (user 987654 on the runner's server): a row made for this check and taken away after it
     const adb = new DatabaseSync(DB_PATH); adb.exec('PRAGMA busy_timeout = 5000');
     const name = '__pr_admin__', raw = 'tok_' + name + '_' + randomBytes(8).toString('hex'), ck = { Cookie: 'sid=' + raw + '; jsi_age=18' };
@@ -298,18 +342,18 @@ try {
       adb.prepare('INSERT INTO users (id, username, created_at, avatar, holder_verified_at, holder_state, auto_named) VALUES (?,?,?,?,?,?,0)').run(987654, name, Date.now(), '🧪', Date.now(), 'ok');
       adb.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, hashed) VALUES (?,?,?,?,1)').run(createHash('sha256').update(raw).digest('hex'), 987654, Date.now(), Date.now() + 864e5);
       const ar = await fetch(BASE + '/api/predict?sym=ETH&tf=1h', { headers: ck }), aj = await ar.json(), st = await (await fetch(BASE + '/api/predict/state', { headers: ck })).json(), pf = await (await fetch(BASE + '/api/admin/perf', { headers: ck })).json();
-      check('  ...the admin is answered a preview: no guess yet on the test server, an empty record (null, never 0%), and the gate', ar.status === 200 && aj.preview === true && aj.ready === false && aj.guess === null && aj.record.n === 0 && aj.record.pct === null && aj.backtest === null && aj.gate.ready === false && aj.gate.why === 'No scored guess yet.' && st.lean === 'admin' && st.signals === 'admin', aj.gate);
+      check('  ...the admin is answered the same lean as everyone; only the signals are the admin’s alone for now', ar.status === 200 && aj.ready === true && !('preview' in aj) && !('gate' in aj) && JSON.stringify(Object.keys(aj).sort()) === JSON.stringify(Object.keys(j).sort()) && st.lean === 'open' && st.signals === 'admin' && pf.lean.gate.why === 'No scored guess yet.' && pf.lean.models.length === 15, st);
       check('  ...and the admin page’s figures carry the signals’ gate and record beside the lean’s', pf.lean && pf.lean.signals && pf.lean.signals.gate.ready === false && pf.lean.signals.gate.why === 'No scored dot yet.' && pf.lean.signals.record.all.n === 0 && pf.lean.signals.record.kept.pct === null && pf.lean.signals.scorer.made === false);
     } finally {
       try { adb.prepare('DELETE FROM sessions WHERE user_id = ?').run(987654); adb.prepare('DELETE FROM users WHERE id = ?').run(987654); } catch { /* nothing to take away */ }
       adb.close();
     }
     const AP = PUB('adminperf.js');
-    check('the admin page draws both: who is shown each, why it is not open yet, and the dots’ record', /Yours alone for now: everyone else sees “Coming soon”\. /.test(AP) && /Learning signals 🚦/.test(AP) && /Dots the scorer kept/.test(AP) && /sigHTML\(d\.lean\.signals\)/.test(AP));
+    check('the admin page draws both: who is shown each, where the lean’s test stands, and the dots’ record', /Shown to everyone, at 1m, 5m, 15m, 1h and 1d, with this record beside it\. /.test(AP) && /'✔ Its 30-day test is passed: ' : 'On test: '/.test(AP) && /Learning signals 🚦/.test(AP) && /Dots the scorer kept/.test(AP) && /sigHTML\(d\.lean\.signals\)/.test(AP));
     const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8'), WP = PUB('whitepaper.html'), AB = PUB('about.html'), LL = PUB('llms.txt'), SY = PUB('sendy.js');
-    check('the README says how it works, what the back-test is, and the gate', /Quantum lean/.test(README) && /lib\/predict\.js/.test(README) && /parameter[-‑]shift/.test(README) && /no quantum computer/i.test(README) && /30 days/.test(README) && /predict_log/.test(README) && /signal_log/.test(README) && /\/api\/predict/.test(README) && /Coming soon/.test(README) && /beats chance/.test(README));
+    check('the README says how it works, what the back-test is, the lean’s test and the signals’ gate', /toggle it on and off/.test(README) && /1m, 5m, 15m, 1h and 1d/.test(README) && /Quantum lean/.test(README) && /lib\/predict\.js/.test(README) && /parameter[-‑]shift/.test(README) && /no quantum computer/i.test(README) && /30 days/.test(README) && /predict_log/.test(README) && /signal_log/.test(README) && /\/api\/predict/.test(README) && /Coming soon/.test(README) && /beats chance/.test(README));
     for (const [name, text] of [['the About page', AB], ['the White Paper', WP], ['llms.txt', LL], ['Sendy', SY]])
-      check(name + ' says the lean and the signals are in testing, “Coming soon” to everyone but the admin until 30 days of accurate live record, and that there is no quantum computer', /Quantum lean/.test(text) && /30 days/.test(text) && /no quantum computer/i.test(text) && /[Cc]oming soon/.test(text) && /[Ss]ignals/.test(text));
+      check(name + ' says the lean is shown to everyone on test (a switch on the chart, every width), the signals are “Coming soon” until 30 days of accurate live record, and that there is no quantum computer', /Quantum lean/.test(text) && /30 days/.test(text) && /no quantum computer/i.test(text) && /[Cc]oming soon/.test(text) && /[Ss]ignals/.test(text) && /on test/i.test(text) && /switch/i.test(text) && /1m, 5m, 15m, 1h and 1d/.test(text));
     check('none of the words call it proven, promise a result or tell anyone to buy', [README, WP, AB, LL].every((t) => { const m = t.match(/Quantum lean[\s\S]{0,700}/g) || []; return m.length > 0 && m.every((x) => !/\bproven\b|guarantee|\bwill (rise|fall|go up|go down)\b|\bbuy now\b/i.test(x)); }));
   }
 } catch (e) {

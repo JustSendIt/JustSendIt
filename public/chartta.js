@@ -35,9 +35,9 @@
   const colour = (bias) => (bias === 'up' ? UP : bias === 'down' ? DOWN : FLAT);
   const ALERT_TIP = 'For verified members: a line in your bell when a new signal dot lands on this chart';
   const SOON_TIP = 'Coming soon: signals are in testing and open after 30 days of accurate live record';
-  /* Who is shown the signals and the Quantum lean (lib/predict.js): 'open', 'admin' (in testing: the admin alone) or 'soon'.
-     Asked once a page. Until the answer, and whenever it cannot be read, it is 'soon': nothing is offered here that the
-     server would refuse. */
+  /* Who is shown the signals (lib/predict.js): 'open', 'admin' (in testing: the admin alone) or 'soon'. The Quantum lean
+     is open to everyone (public/fastchart.js has its switch). Asked once a page. Until the answer, and whenever it cannot
+     be read, it is 'soon': nothing is offered here that the server would refuse. */
   let ACCESS = null;
   const SOON = { lean: 'soon', signals: 'soon' };
   const access = () => ACCESS || (ACCESS = fetch('/api/predict/state', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => (j && typeof j.signals === 'string' && typeof j.lean === 'string' ? j : SOON)).catch(() => SOON));
@@ -109,9 +109,12 @@
      chart"). A label w wide and 2·hh tall is wanted with its left edge at x and its middle at y. g.span(x0, x1) is the chart's
      own answer to "where does the price run between these two pixels": [top, bottom] in pixels, or null for nowhere. A
      pattern's name moves above the price under it, or below when there is no room above, and steps to the left (away from
-     the newest candles) until one of the two fits. A level's label stays on its line and steps along it instead, inside the
-     older half of the chart; with no room along it and a label already there, it sits just above or below that label. A
-     pattern's name with no room anywhere goes to the top of the furthest step, clear of the newest candles.
+     the newest candles) until one of the two fits, then to the right. A level's label stays on its line and steps along it
+     instead, inside the older half of the chart; with no room along it, it sits just above or below, as near its line as
+     is clear of the candles and of every label.
+     No words are ever drawn on a candle (owner, 2026-12-11: "no text should cover the view of any candles on the chart"):
+     with no clear place anywhere the answer carries `off: true` and the caller draws nothing. The name is still in the
+     list under the chart.
      `taken` is the labels already drawn ({ x, y, w, hh } each): a label keeps off those the same way, so no two overlap. */
   /* A label wider than the chart it is on (a long pattern name on a phone) is shortened to fit and ends in "…": the chart's
      edge never cuts a word in half. The full name is in the list under the chart and answers a tap or a pointer. */
@@ -127,32 +130,39 @@
     const onPrice = (xx, yy) => { const b = g.span(xx - 3, xx + w + 3); return b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1] ? b : null; };
     const onLabel = (xx, yy) => { for (const r of taken || []) if (xx < r.x + r.w + 4 && xx + w + 4 > r.x && yy + hh + 3 > r.y - r.hh && yy - hh - 3 < r.y + r.hh) return [r.y - r.hh, r.y + r.hh]; return null; };
     const under = (xx, yy) => onPrice(xx, yy) || onLabel(xx, yy);
+    // at this x: where it was wanted, else over or under whatever is there, wherever that spot is itself clear (of the candles and of every label already there)
+    const fitAt = (xx) => {
+      const b = under(xx, y); if (!b) return y;
+      const tried = [b];
+      for (let n = 0; n < 4; n++) {
+        const lo2 = Math.min(...tried.map((t) => t[0])) - hh - 4, hi2 = Math.max(...tried.map((t) => t[1])) + hh + 4;
+        const a1 = lo2 >= top ? under(xx, lo2) : true, a2 = hi2 <= bot ? under(xx, hi2) : true;
+        if (!a1) return lo2; if (!a2) return hi2;
+        if (a1 !== true) tried.push(a1); if (a2 !== true) tried.push(a2); if (a1 === true && a2 === true) break;
+      }
+      return null;
+    };
     let xx = x;
     for (let k = 0; k < 10; k++) {
       xx = clamp(along ? x + k * (w + 8) : x - k * w * 0.6, lo, Math.max(lo, hi));
       if (along && k && xx + w > g.left + (g.right - g.left) * 0.55) break;
-      const b = under(xx, y);
-      if (!b) return { x: xx, y };
-      if (along) continue;
-      // over it, or under it, wherever that spot is itself clear (of the candles and of every label already there)
-      let spot = null; const tried = [b];
-      for (let n = 0; n < 4 && !spot; n++) {
-        const lo2 = Math.min(...tried.map((t) => t[0])) - hh - 4, hi2 = Math.max(...tried.map((t) => t[1])) + hh + 4;
-        const a1 = lo2 >= top ? under(xx, lo2) : true, a2 = hi2 <= bot ? under(xx, hi2) : true;
-        if (!a1) spot = lo2; else if (!a2) spot = hi2; else { if (a1 !== true) tried.push(a1); if (a2 !== true) tried.push(a2); if (a1 === true && a2 === true) break; }
-      }
+      if (along) { if (!under(xx, y)) return { x: xx, y }; continue; }
+      const spot = fitAt(xx);
       if (spot != null) return { x: xx, y: spot };
       if (xx <= lo) break;
     }
-    if (!along) return { x: xx, y: top };
-    if (!onLabel(x, y)) return { x, y };   // candles all along its line: it keeps its place at the older end
-    /* A level with no room along its line and another label already at its place (zoomed out, several levels sit a few
-       pixels apart): it goes just above or below the labels there, as near its own line as it can, off the candles if it can. */
-    for (let n = 1; n <= 10; n++) {
-      const c = [y - n * (hh + 2), y + n * (hh + 2)].filter((yy) => yy >= top && yy <= bot && !onLabel(x, yy));
-      if (c.length) { const free = c.find((yy) => !onPrice(x, yy)); return { x, y: free != null ? free : c[0] }; }
+    if (!along) {
+      // no room to the left: the same steps to the right, before giving up
+      for (let k = 1; k < 10; k++) { const xr = clamp(x + k * w * 0.6, lo, Math.max(lo, hi)), spot = fitAt(xr); if (spot != null) return { x: xr, y: spot }; if (xr >= hi) break; }
+      return { x: xx, y: top, off: true };   // candles wherever it could go: no words are drawn
     }
-    return { x, y };
+    /* A level with no room along its line (candles all along it, or zoomed out with several levels a few pixels apart):
+       just above or below, as near its own line as is clear of the candles and of the labels there. */
+    for (let n = 0; n <= 14; n++) {
+      const c = (n ? [y - n * (hh + 2), y + n * (hh + 2)] : [y]).filter((yy) => yy >= top && yy <= bot && !onLabel(x, yy) && !onPrice(x, yy));
+      if (c.length) return { x, y: c[0] };
+    }
+    return { x, y, off: true };
   }
 
   function attach(opt) {
@@ -520,6 +530,7 @@
       ctx.font = '800 ' + n + 'px Rubik, system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       text = fitText(ctx, text, g.right - g.left - 4 - pad * 2);
       const w = ctx.measureText(text).width + pad * 2, at = placeLabel(x, y, w, hh, g, along, placed); x = at.x; y = at.y;   // never over the candles, never over another label
+      if (at.off) return { x: x + w / 2, y, w, off: true };   // nowhere clear of the candles: the words are left off the chart
       placed.push({ x, y, w, hh });
       ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y - hh, w, hh * 2, 5); else ctx.rect(x, y - hh, w, hh * 2);
       ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(2,3,1,0.92)'; ctx.stroke();
@@ -556,7 +567,7 @@
           ctx.lineWidth = 2; if (p.path) ctx.setLineDash([4, 4]);
           for (const [a, b] of p.lines) { ctx.beginPath(); ctx.moveTo(g.x(a[0]), g.y(a[1])); ctx.lineTo(g.x(b[0]), g.y(b[1])); ctx.stroke(); }
           ctx.setLineDash([]);
-          // a wedge's heart line, halfway between its two sides: pale and dashed, on a dark edge so it reads over the candles
+          // the heart line of a shape with two sides (a range, triangle, wedge, channel or a flag's band), halfway between them: pale and dashed, on a dark edge so it reads over the candles
           if (p.heart) {
             const [[ta0, v0], [tb0, v1]] = p.heart, hx0 = g.x(ta0), hy0 = g.y(v0), hx1 = g.x(tb0), hy1 = g.y(v1);
             ctx.beginPath(); ctx.moveTo(hx0, hy0); ctx.lineTo(hx1, hy1);
@@ -565,12 +576,12 @@
             const tip = '<b>Heart line</b> · ' + esc(p.name) + '<br>Halfway between its two sides: ' + esc(fmt(v1)) + ' at the newest candle.<br><i>A best estimate from maths. Not advice.</i>';
             // it answers a pointer all along the part that is on screen
             const a = Math.max(hx0, g.left), b = Math.min(hx1, g.right); for (let x = a; x <= b; x += 16) hits.push({ x, y: hy0 + ((hy1 - hy0) * (x - hx0)) / Math.max(1, hx1 - hx0), r: 10, html: tip });
-            if (b - a > 130) { const lx = a + 6, hl = label(ctx, '♥ heart line', lx, hy0 + ((hy1 - hy0) * (lx - hx0)) / Math.max(1, hx1 - hx0), HEART, g); hits.push({ x: hl.x, y: hl.y, r: Math.max(14, hl.w / 2), html: tip }); }
+            if (b - a > 130) { const lx = a + 6, hl = label(ctx, '♥ heart line', lx, hy0 + ((hy1 - hy0) * (lx - hx0)) / Math.max(1, hx1 - hx0), HEART, g); if (!hl.off) hits.push({ x: hl.x, y: hl.y, r: Math.max(14, hl.w / 2), html: tip }); }
           }
           // the name sits at the top of the shape's newest end, and answers a pointer with what the shape is
           const ends = p.lines.map((l) => l[1]).concat(p.path ? [p.path[p.path.length - 1]] : []), top = ends.reduce((m, e) => (g.y(e[1]) < g.y(m[1]) ? e : m), ends[0]);
           const lb = label(ctx, ARROW[p.bias] + p.name + (p.state === 'forming' ? '' : ' ✓'), g.x(top[0]) - 90, g.y(top[1]) - 14, col, g);
-          hits.push({ x: lb.x, y: lb.y, r: Math.max(14, lb.w / 2), html: '<b>' + esc(p.name) + '</b> · ' + LEAN[p.bias] + ' · ' + (STATE[p.state] || esc(p.state)) + '<br>' + esc(p.what) + '<br><i>A best estimate from maths. Not advice.</i>' });
+          if (!lb.off) hits.push({ x: lb.x, y: lb.y, r: Math.max(14, lb.w / 2), html: '<b>' + esc(p.name) + '</b> · ' + LEAN[p.bias] + ' · ' + (STATE[p.state] || esc(p.state)) + '<br>' + esc(p.what) + '<br><i>A best estimate from maths. Not advice.</i>' });
         }
         for (const m of data.marks) {
           const x = g.x(m.t), up = m.dir === 'up', y = g.y(g.useClose ? m.close : m.p) + (up ? 8 : -8); if (x < g.left || x > g.right) continue;
@@ -631,7 +642,7 @@
     gateSignals();
     if (any()) ask();
     access().then((a) => { if (dead || a.signals === sigMode) return; sigMode = a.signals; gateSignals(); if (any() && !data) ask(); });
-    return { draw, tipAt, refresh, stop, on: () => ({ patterns: on.patterns, signals: on.signals }) };
+    return { draw, tipAt, refresh, stop, placed: () => placed, on: () => ({ patterns: on.patterns, signals: on.signals }) };
   }
 
   window.ChartTA = { attach, access, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, thin, TOOLS, COLOURS, MAX_LINES, MAX_CHARTS, MAX_PTS, KEY: LKEY } };
