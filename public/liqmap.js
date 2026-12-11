@@ -5,7 +5,8 @@
    adjustable"): the fine levels near the price and, past them, the wide band in rows ten levels tall. Both scales
    move: drag the chart through time, drag the price scale or the time scale to stretch it, pinch, or use the buttons;
    a double-click on a scale fits it again.
-   LiqMap.mount(box, { sym, lines }) draws one; .set({ sym, lines }) changes it; .stop() ends its polling. */
+   LiqMap.mount(box, { sym, lines, balls }) draws one; .set({ sym, lines }) changes it; .stop() ends its polling. With `balls`
+   the long or short balls (public/liqpage.js) sit on the price line. */
 (function () {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const big = (n) => n == null || !Number.isFinite(n) ? '—' : '$' + (Math.abs(n) >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.abs(n) >= 1e3 ? (n / 1e3).toFixed(0) + 'K' : n.toFixed(0));
@@ -33,6 +34,7 @@
     let span = SPAN_0, tEnd = null;            // the time shown; tEnd null = the chart follows the newest column
     let yMode = 'fit', yLo = 0, yHi = 0;       // fit = every fine level on screen · wide = the wide band too · own = set by hand
     let loaded = { from: Infinity, every: 1 }, wide = 10, wideLut = null, busy = false, again = false, wantT = null, drawT = null, drawnAt = 0;
+    const withBalls = !!(opt && opt.balls && window.LiqBalls);
     box.classList.add('lm');
     box.innerHTML =
       '<div class="lm-bar"><div class="lm-ranges" role="group" aria-label="Time shown">' + SPANS.map(([n, m, words]) => '<button type="button" class="lm-range" data-min="' + m + '" aria-pressed="' + (m * MIN === span) + '" data-tip="Shows the last ' + words + ' of resting orders">' + n + '</button>').join('') + '</div>' +
@@ -41,6 +43,7 @@
         '<button type="button" class="lm-range" data-y="out" data-tip="Squeezes the price scale: more prices on screen">Price −</button>' +
         '<button type="button" class="lm-range" data-y="fit" aria-pressed="true" data-tip="Fits every detailed price level collected">Fit</button>' +
         '<button type="button" class="lm-range" data-y="wide" aria-pressed="false" data-tip="Shows everything collected, far from the price">Wide</button>' +
+        (withBalls ? '<button type="button" class="lm-range" data-balls aria-pressed="' + LiqBalls.isOn() + '" data-tip="Shows along the price if more accounts are long or short">Balls</button>' : '') +
         '<button type="button" class="lm-range" data-y="reset" data-tip="Back to the newest orders: four hours, fitted">Reset</button>' +
       '</div></div>' +
       '<p class="lm-legend"><span class="lm-key lm-key-bid"></span>Waiting to buy <span class="lm-key lm-key-ask"></span>Waiting to sell <span class="lm-key lm-key-px"></span>Price</p>' +
@@ -159,6 +162,8 @@
       // the price (broken where the collecting was)
       ctx.lineWidth = 2; ctx.strokeStyle = '#f2f6ec'; ctx.lineJoin = 'round'; ctx.beginPath();
       cs.forEach(({ c, from }, i) => { if (i && from === cs[i - 1].c.at) ctx.lineTo(x(c.at), y(c.mid)); else { ctx.moveTo(x(from), y(c.mid)); ctx.lineTo(x(c.at), y(c.mid)); } }); ctx.stroke();
+      // the long or short balls, on that line (where it is broken there is none)
+      if (balls) { const now = newest(); balls.draw(ctx, { W, right: plotW, bottom: plotH, fs, at: (t) => { const k = cs.find((q) => t > q.from && t <= q.c.at); return k && { x: x(t), y: y(k.c.mid) }; }, live: now <= W.t1 ? { x: x(now), y: y(cur.mid) } : null }); }
       // lines a caller asks for (a position's entry, its liquidation price, its triggers)
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle';
       for (const l of lines) { if (!(l.price > lo && l.price < hi)) continue; const yy = y(l.price); ctx.setLineDash([6, 5]); ctx.strokeStyle = l.color || '#ffb340'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]); ctx.textAlign = 'left'; ctx.fillStyle = l.color || '#ffb340'; ctx.fillText(l.label || '', 6, yy - Math.round(fs * 0.75)); }
@@ -211,7 +216,8 @@
           body = inside ? '<span class="lm-bid">Buy ' + big(dec(c.wb[j])) + '</span> · <span class="lm-ask">Sell ' + big(dec(c.wa[j])) + '</span><br><i>the row ' + px((c.wlo + j) * ws) + ' to ' + px((c.wlo + j + 1) * ws) + ' · ' + c.wn + ' of ' + c.venues + ' venues reach past the fine levels</i>' : '<i>past what is collected</i>';
         } else body = '<i>not collected this far out then</i>';
       }
-      tip.innerHTML = '<b>' + px(price) + '</b> · ' + esc(clock(t)) + '<br>' + body;
+      const ball = balls && balls.tipAt(mx, my);
+      tip.innerHTML = ball ? ball.html : '<b>' + px(price) + '</b> · ' + esc(clock(t)) + '<br>' + body;
       tip.hidden = false; tip.style.left = Math.max(4, Math.min(L.plotW - 190, mx + 12)) + 'px'; tip.style.top = Math.max(4, Math.min(L.plotH - 84, my - 70)) + 'px';
       drawSoon();
     }
@@ -281,6 +287,7 @@
     scaleDrag(axY, true); scaleDrag(axX, false);
     box.querySelector('.lm-bar').addEventListener('click', (e) => {
       const b = e.target.closest('.lm-range'); if (!b) return;
+      if (balls && b.hasAttribute('data-balls')) { LiqBalls.setOn(!LiqBalls.isOn()); b.setAttribute('aria-pressed', String(LiqBalls.isOn())); balls.flip(); return; }
       if (b.dataset.min) { span = Number(b.dataset.min) * MIN; tEnd = null; moved(); return; }
       const L = layout, mark = view && view.mark, at = L && mark > L.lo && mark < L.hi ? mark : null;
       if (b.dataset.y === 'in') zoomP(1 / 1.6, at); else if (b.dataset.y === 'out') zoomP(1.6, at);
@@ -331,13 +338,14 @@
       clearTimeout(wantT);
       wantT = setTimeout(() => { const end = tEnd == null ? Date.now() : tEnd, t0 = end - span; if (t0 < loaded.from - 30e3 || everyFor(t0 - span * 0.5) < loaded.every) load(true); }, 260);
     }
+    const balls = withBalls ? LiqBalls.attach({ sym: () => sym, per: () => '5m', redraw: () => drawSoon() }) : null;   // five minutes apart, as far back as the map goes
     const ro = 'ResizeObserver' in window ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(stage);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (last || 0) > 15e3) load(false); });
     load(true); timer = setInterval(() => load(false), 20e3);
     return {
-      set(o) { if (o.lines) lines = o.lines; if (o.sym && o.sym !== sym) { sym = o.sym; cols = []; view = null; tEnd = null; if (yMode === 'own') yMode = 'fit'; draw(); load(true); } else draw(); },   // another market's prices are another scale
+      set(o) { if (o.lines) lines = o.lines; if (o.sym && o.sym !== sym) { sym = o.sym; cols = []; view = null; tEnd = null; if (yMode === 'own') yMode = 'fit'; draw(); load(true); if (balls) balls.refresh(); } else draw(); },   // another market's prices are another scale
       refresh: () => load(false),
-      stop() { dead = true; clearInterval(timer); clearTimeout(wantT); clearTimeout(drawT); if (ro) ro.disconnect(); },
+      stop() { dead = true; if (balls) balls.stop(); clearInterval(timer); clearTimeout(wantT); clearTimeout(drawT); if (ro) ro.disconnect(); },
     };
   }
   window.LiqMap = { mount };

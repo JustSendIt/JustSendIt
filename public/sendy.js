@@ -108,8 +108,8 @@
       answer: 'News (the 📰 tab on /market) lists crypto and market news from free public feeds: central banks and regulators first, then news outlets, a hacks list and a headline index. Every story ends with Sources and proof: who published it, what kind of source each is, its own time and a link to the original. A headline is its publisher\'s own, and this site does not check the claim itself. The news level (calm, watch, high) says how much is going on. It is not a forecast and not advice.'
     },
     'long or short': {
-      keywords: ['long or short', 'longs and shorts', 'long short', 'more long', 'more short', 'green ball', 'red ball', 'balls', 'open interest', 'leverage ball'],
-      answer: 'Above the Liquidity Map on /market there is one ball for each of BTC, ETH and SOL. Green means more accounts are long than short, red means more are short, and a bigger ball means more dollars in leveraged positions (open interest). The long and short count is OKX accounts only. Tap a ball to see that coin on the map. Not advice.'
+      keywords: ['long or short', 'longs and shorts', 'long short', 'more long', 'more short', 'green ball', 'red ball', 'balls', 'liquidity balls', 'balls on the chart', 'open interest', 'leverage ball'],
+      answer: 'Above the Liquidity Map on /market there is one ball for each of BTC, ETH and SOL. Green means more accounts are long than short, red means more are short, and a bigger ball means more dollars in leveraged positions (open interest). The long and short count is OKX accounts only. Tap a ball to see that coin on the map. The same balls also sit along the price on the live chart and the map, each showing that moment\'s own reading: point at one for its figures, or press Liquidity balls to hide them. Not advice.'
     },
     'indicators': {
       keywords: ['indicator', 'indicators', 'rsi', 'macd', 'bollinger', 'bollinger bands', 'moving average', 'ema', 'sma', 'vwap', 'ichimoku', 'stochastic', 'atr', 'adx', 'supertrend', 'parabolic sar', 'obv'],
