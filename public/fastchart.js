@@ -28,6 +28,7 @@
   const AHEAD = 0.85;                  // how much of the screen can be time to come, with the chart dragged ahead of now
   const SEEN = new Map(), SEEN_MS = 2 * MIN;   // "sym|venue|tf" → { at, candles }: a chart read a moment ago is drawn at once
   const LEAN_TFS = ['15m', '1h'];      // the widths the model guesses (lib/predict.js)
+  const LEAN_SYMS = ['BTC', 'ETH', 'SOL'];   // and the coins
   // the read chartwarm.js began in the page's head, if it is this chart's and still fresh: taken once
   const takeWarm = (key) => { const w = window.__fcWarm; if (!w || w.key !== key || Date.now() - w.at > 5000) return null; window.__fcWarm = null; return w.p; };
   const UP = '#c6f000', DOWN = '#ff5d5d', INK = '#f2f6ec';
@@ -328,24 +329,30 @@
     }
     /* ----- the model's lean (lib/predict.js): asked for the average at the widths it guesses. Until it has 30 days of live
        record that beats chance, only an admin is shown it (marked as a preview) and everyone else reads "Coming soon";
-       then this chart asks no more than twice a minute. ----- */
-    let soon = false;
+       then this chart asks no more than twice a minute. An admin is shown it under EVERY live chart (owner 2026-12-11:
+       "show the quantum lean just to the admin account"): on a chart the model does not guess (another venue or width),
+       the line gives its two guesses for the coin instead. ----- */
+    let soon = false, mine = false, also = null;   // mine: this is an admin; also: the admin's line on a chart the model does not guess
+    const ADMIN = '👑 Admin preview · ', ELSE = ' Everyone else sees “Coming soon”.';
+    const leanWord = (g) => (g ? (g.lean === 'up' ? '▲ ' : '▼ ') + Math.round((g.lean === 'up' ? g.pUp : 1 - g.pUp) * 100) + '%' : 'no guess yet');
     function sayLean() {
       const el = $('.fc-lean'), L = lean;
+      if (!L && also) { el.hidden = false; el.textContent = also; return; }
       if (!L) { el.hidden = !soon; el.textContent = soon ? '⚛️ Quantum lean · Coming soon' : ''; return; }
       const pct = (v) => (v == null ? '—' : v.toFixed(1) + '%'), day = (t) => { try { return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }); } catch { return ''; } };
       const g = L.guess, r = L.record || {}, o = L.overall || {}, b = L.backtest;
-      el.textContent = (L.preview ? '👑 Admin preview · ' : '') + 'Quantum lean · ' + (g ? (g.lean === 'up' ? '▲ ' : '▼ ') + Math.round((g.lean === 'up' ? g.pUp : 1 - g.pUp) * 100) + '% this ' + L.tf + ' candle closes ' + (g.lean === 'up' ? 'above ' : 'below ') + px(g.ref) : 'no guess for this candle') +
+      el.textContent = (L.preview ? ADMIN : '') + 'Quantum lean · ' + (g ? (g.lean === 'up' ? '▲ ' : '▼ ') + Math.round((g.lean === 'up' ? g.pUp : 1 - g.pUp) * 100) + '% this ' + L.tf + ' candle closes ' + (g.lean === 'up' ? 'above ' : 'below ') + px(g.ref) : 'no guess for this candle') +
         ' · live record ' + (r.n ? r.right + ' of ' + r.n + ' right (' + pct(r.pct) + ')' + (r.since ? ' since ' + day(r.since) : '') + ', candles closed up ' + pct(r.upPct) : 'none scored yet') +
         (o.n ? ' · all markets ' + o.right + ' of ' + o.n + ' (' + pct(o.pct) + ')' : '') +
         (b && b.n ? ' · back-test ' + b.right + ' of ' + b.n + ' (' + pct(b.pct) + ')' : '') + ' · ' + (L.note || 'Not advice.') +
-        (L.preview ? ' Everyone else sees “Coming soon”. ' + ((L.gate && L.gate.why) || '') : '');
+        (L.preview ? ELSE + ' ' + ((L.gate && L.gate.why) || '') : '');
       el.hidden = false;
     }
     async function askLean() {
       if (soon) return;   // told once: nothing more is asked, and "Coming soon" stays under every chart
       const key = sym + '|' + tf, want = venue === ALL && LEAN_TFS.includes(tf);
-      if (!want) { if (lean) { lean = null; sayLean(); drawSoon(); } leanKey = ''; return; }
+      if (!want) { if (lean) { lean = null; sayLean(); drawSoon(); } if (mine) return askAlso(); leanKey = ''; return; }
+      if (also) { also = null; sayLean(); }
       if (leanKey === key && (lean === null || Date.now() - leanAt < 30e3)) return;   // not open: asked once a chart; open: twice a minute
       leanKey = key; leanAt = Date.now();
       if (lean && (lean.sym !== sym || lean.tf !== tf)) { lean = null; sayLean(); }   // another chart's lean is not this one's
@@ -354,8 +361,21 @@
       if (j && j.soon) { soon = true; lean = null; sayLean(); drawSoon(); return; }
       lean = j && (j.ready || j.preview) ? j : null; sayLean(); drawSoon();
     }
+    // an admin, on a chart the model does not guess: its guesses for this coin (the average, 15m and 1h), in words, twice a minute
+    async function askAlso() {
+      const key = 'also|' + sym;
+      if (!LEAN_SYMS.includes(sym)) { if (leanKey !== key) { leanKey = key; also = ADMIN + 'Quantum lean guesses ' + LEAN_SYMS.join(', ') + ' only: nothing for ' + sym + '.' + ELSE; sayLean(); } return; }
+      if (leanKey === key && Date.now() - leanAt < 30e3) return;
+      if (leanKey !== key && also) { also = null; sayLean(); }   // another coin's guesses are not this one's
+      leanKey = key; leanAt = Date.now();
+      const got = await Promise.all(LEAN_TFS.map(async (w) => { try { const r = await fetch('/api/predict?sym=' + sym + '&tf=' + w, { credentials: 'same-origin' }); return r.ok ? await r.json() : null; } catch { return null; } }));
+      if (dead || leanKey !== key) return;
+      const ok = got.filter((j) => j && (j.ready || j.preview));
+      also = ok.length ? ADMIN + 'Quantum lean · ' + sym + ' on All venues: ' + ok.map((j) => j.tf + ' ' + leanWord(j.guess)).join(' · ') + '. Open All venues at ' + LEAN_TFS.join(' or ') + ' for the tag on the chart and its record. ' + ((ok[0].note) || 'Not advice.') + ELSE : null;
+      sayLean();
+    }
     // who is shown it is asked once a page (public/chartta.js keeps the answer), so "Coming soon" shows at any venue and width
-    withTA((TA) => { if (TA.access) TA.access().then((a) => { if (!dead && a && a.lean === 'soon') { soon = true; lean = null; sayLean(); } }); });
+    withTA((TA) => { if (TA.access) TA.access().then((a) => { if (!dead && a && a.lean === 'soon') { soon = true; lean = null; sayLean(); } else if (!dead && a && a.lean === 'admin') { mine = true; askLean(); } }); });
     function listen(mine) {
       if (es) { try { es.close(); } catch {} es = null; }
       if (dead || document.hidden || !('EventSource' in window)) return;
@@ -425,7 +445,7 @@
     // a hidden tab lets its stream go and reads the chart again when it is looked at
     const vis = () => { if (dead) return; if (document.hidden) { if (es) { try { es.close(); } catch {} es = null; } } else load(false); };
     document.addEventListener('visibilitychange', vis);
-    factT = setInterval(() => { facts(); if (tEnd == null || ahead) drawSoon(); if (lean) askLean(); }, 1000);
+    factT = setInterval(() => { facts(); if (tEnd == null || ahead) drawSoon(); if (lean || also) askLean(); }, 1000);
     load(false);
     return api;
   }
