@@ -13163,7 +13163,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
 /communities — communities (holders-only walls, proposals) and Send Squads
-/arcade — the Arcade, the site's game hub on three tabs (All games, Send Arcade, Sendy Universe): eleven games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator — and Send Chess, chess against another player for the same Send Power each: a decided game goes to the player who takes it less the Arcade's 1%, a draw goes back); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); on the Sendy Universe tab a banner to Sendy.GG and the Sendy.GG games (Sendy Universe's sports, each on its own game server at sendy.gg: Send Golf, Send Soccer, Send Football, Send Hoops (basketball), Send Slugger (baseball), Send Hockey, Send Tennis, Send Volley and Send Bowling; parties by code or NPCs, free, no Send Power); every game in the Arcade is in beta testing
+/arcade — the Arcade, the site's game hub on three tabs (All games, Send Arcade, Sendy Universe): eleven games played with Send Power only (Rocket Ride, Just Spin It, Dice, Mines, Plinko, Blackjack, Roulette, Keno, Coinflip, Send Poker — SendArcade's games, 1% of every play stays with the Arcade, results from the server's random number generator — and Send Chess, chess against another player for the same Send Power each: a decided game goes to the player who takes it less the Arcade's 1%, a draw goes back); a good send adds Send Power, a miss takes it away, so levels and the leaderboard move with them; no coin, wallet or money; signed out, visitors play free with 1,000 free Send Power, and up to 10,000 of it becomes real once they sign up and verify their $SEND holdings (once per account); on the Sendy Universe tab a banner to Sendy.GG and the Sendy.GG games (Sendy Universe's sports, each on its own game server at sendy.gg: Send Golf, Send Soccer, Send Football, Send Hoops (basketball), Send Slugger (baseball), Send Hockey, Send Tennis, Send Volley, Send Bowling, Send Racing, Send Skiing and the Send Colosseum; parties by code or NPCs; players can play each other for nothing, for Send Power (10 to 1,000 each: whoever takes the match gets it all, less the Arcade's 1%; a tie goes back) or for practice $SEND and ETH, which is play money); every game in the Arcade is in beta testing
 /sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
@@ -17862,6 +17862,8 @@ function healthCheck() {
    claims' sources (levelForXp, titleFor, effectiveMult, the Send ID) and the site's rules (the restriction, the reserved
    names, the rate-limit buckets). */
 const OIDC_LIB = require('./lib/oidc.js');
+const APP_PLAYS = require('./lib/appplays.js').createAppPlays({ db, now, log: (m) => console.log(m) });   // Send Power matches in an app (sendy.gg's sports)
+setInterval(() => APP_PLAYS.sweep(), 10 * 60e3).unref();
 const OIDC = OIDC_LIB.createOidc({
   db, now, encField, decField, hashToken, parseCookies, getUser, rateLimit, clientIp, send, bad, readBody, blockSanctioned, isAdmin,
   // how full a rate-limit bucket is, without counting this request (the token endpoint counts only what it refused)
@@ -17869,6 +17871,7 @@ const OIDC = OIDC_LIB.createOidc({
   ownershipRefusal: (me, b) => ownershipRefusal(me, b), verifyNeeds: (me) => verifyNeedsOf(me),
   origin: () => SITE_ORIGIN, escHtml: (v) => escHtml(v), assetVer: (f) => assetVer(f), secHeaders: SEC_HEADERS,
   levelForXp, titleFor, effectiveMult, restrictionOf, sendNoOf: (u) => sendNoOf(u),
+  plays: APP_PLAYS,   // POST /oauth/play: members of an app playing each other with Send Power
   appPost: (u, app, post) => appPost(u, app, post),   // POST /oauth/wall: the site's own rules for a picture post on the member's wall
   /* POST /oauth/wallet: the signature check of the site's own wallet sign-in (a key's, or a smart-contract account's), the
      account a wallet is on (the one it made, or linked since), and whether that account has a second step this wallet is
@@ -19129,7 +19132,7 @@ const server = http.createServer(async (req, res) => {
           for (const sqid of memberOf) { try { db.prepare('UPDATE squads SET member_count = (SELECT COUNT(*) FROM squad_members WHERE squad_id = ? AND verified = 1) WHERE id = ?').run(sqid, sqid); } catch {} }
           try { db.prepare('DELETE FROM mutes WHERE user_id = ? OR muted_id = ?').run(uid, uid); } catch {}
           try { db.prepare('DELETE FROM follows WHERE follower_id = ? OR followee_id = ?').run(uid, uid); } catch {}
-          for (const q of ['DELETE FROM msg_keys WHERE user_id = ?', 'DELETE FROM rocket_wallets WHERE user_id = ?', 'DELETE FROM dm_blocks WHERE blocker_id = ?1 OR blocked_id = ?1', 'DELETE FROM arcade_plays WHERE user_id = ?', 'DELETE FROM arcade_open WHERE user_id = ?']) { try { db.prepare(q).run(uid); } catch {} }
+          for (const q of ['DELETE FROM msg_keys WHERE user_id = ?', 'DELETE FROM rocket_wallets WHERE user_id = ?', 'DELETE FROM dm_blocks WHERE blocker_id = ?1 OR blocked_id = ?1', 'DELETE FROM arcade_plays WHERE user_id = ?', 'DELETE FROM arcade_open WHERE user_id = ?', 'DELETE FROM app_plays WHERE user_id = ?']) { try { db.prepare(q).run(uid); } catch {} }
           try { BOTS.forget(uid); } catch {}   // paper bots and their trades
           try { PERPS.forget(uid); } catch {}   // Paper Perps positions
           try { TAA.forget(uid); } catch {}   // signal alerts
