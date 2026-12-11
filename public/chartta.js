@@ -537,6 +537,18 @@
       ctx.fillStyle = '#020301'; ctx.fillText(text, x + pad, y + 0.5);
       return { x: x + w / 2, y, w };
     }
+    // a straight line's price at time t (it runs on past its ends), and how far ahead of now `runs` carry on: the chart's right
+    // edge, or where two sides that close in meet. Null: nothing to carry on, or the right edge is not past the newest candle.
+    const along = (l, t) => l[0][1] + ((l[1][1] - l[0][1]) * (t - l[0][0])) / ((l[1][0] - l[0][0]) || 1);
+    function ahead(runs, g) {
+      if (!runs.length || !g.tAt) return null;
+      const end = Math.max(...runs.map((l) => l[1][0])); let far = g.tAt(g.right);
+      if (runs.length === 2) {
+        const [u, d] = runs, t0 = Math.max(u[0][0], d[0][0]), w0 = along(u, t0) - along(d, t0), w1 = along(u, end) - along(d, end);
+        if (end > t0 && Math.sign(w0) === Math.sign(w1) && Math.abs(w1) < Math.abs(w0)) far = Math.min(far, end + (w1 * (end - t0)) / (w0 - w1));   // where they meet
+      }
+      return far > end ? far : null;
+    }
     function draw(ctx, g) {
       hits = []; placed = []; geo = g;
       drawLines(ctx, g);
@@ -567,15 +579,29 @@
           ctx.lineWidth = 2; if (p.path) ctx.setLineDash([4, 4]);
           for (const [a, b] of p.lines) { ctx.beginPath(); ctx.moveTo(g.x(a[0]), g.y(a[1])); ctx.lineTo(g.x(b[0]), g.y(b[1])); ctx.stroke(); }
           ctx.setLineDash([]);
+          /* Ahead of now (owner, 2026-12-11: "extend the patterns into the full quantum lean future time frames"): the lines that
+             reach the newest candle (`runs`, from lib/ta.js) carry on, dashed and paler, across the time to come, out to the
+             chart's right edge (as far as it drags: the Quantum lean's furthest guess included). Two sides that close in stop
+             where they meet; past that point the shape is over. */
+          const runs = (p.runs || []).map((i) => p.lines[i]).filter(Boolean), far = ahead(runs, g);
+          if (far != null) {
+            if (runs.length === 2) { const [u, d] = runs; ctx.globalAlpha = 0.05; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(g.x(u[1][0]), g.y(u[1][1])); ctx.lineTo(g.x(far), g.y(along(u, far))); ctx.lineTo(g.x(far), g.y(along(d, far))); ctx.lineTo(g.x(d[1][0]), g.y(d[1][1])); ctx.closePath(); ctx.fill(); }
+            ctx.globalAlpha = 0.6; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]);
+            for (const l of runs) { ctx.beginPath(); ctx.moveTo(g.x(l[1][0]), g.y(l[1][1])); ctx.lineTo(g.x(far), g.y(along(l, far))); ctx.stroke(); }
+            ctx.setLineDash([]); ctx.globalAlpha = 1;
+          }
           // the heart line of a shape with two sides (a range, triangle, wedge, channel or a flag's band), halfway between them: pale and dashed, on a dark edge so it reads over the candles
           if (p.heart) {
             const [[ta0, v0], [tb0, v1]] = p.heart, hx0 = g.x(ta0), hy0 = g.y(v0), hx1 = g.x(tb0), hy1 = g.y(v1);
             ctx.beginPath(); ctx.moveTo(hx0, hy0); ctx.lineTo(hx1, hy1);
             ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,3,1,0.7)'; ctx.stroke();
             ctx.lineWidth = 2; ctx.strokeStyle = HEART; ctx.setLineDash([8, 5]); ctx.stroke(); ctx.setLineDash([]);
-            const tip = '<b>Heart line</b> · ' + esc(p.name) + '<br>Halfway between its two sides: ' + esc(fmt(v1)) + ' at the newest candle.<br><i>A best estimate from maths. Not advice.</i>';
-            // it answers a pointer all along the part that is on screen
-            const a = Math.max(hx0, g.left), b = Math.min(hx1, g.right); for (let x = a; x <= b; x += 16) hits.push({ x, y: hy0 + ((hy1 - hy0) * (x - hx0)) / Math.max(1, hx1 - hx0), r: 10, html: tip });
+            // its sides carry on ahead of now, and so does it: paler, as far as they go
+            const hx2 = far != null && tb0 < far ? g.x(far) : hx1;
+            if (hx2 > hx1) { const hy2 = g.y(along(p.heart, far)); ctx.beginPath(); ctx.moveTo(hx1, hy1); ctx.lineTo(hx2, hy2); ctx.globalAlpha = 0.6; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(2,3,1,0.7)'; ctx.stroke(); ctx.lineWidth = 1.5; ctx.strokeStyle = HEART; ctx.setLineDash([6, 6]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+            const tip = '<b>Heart line</b> · ' + esc(p.name) + '<br>Halfway between its two sides: ' + esc(fmt(v1)) + ' at the newest candle' + (hx2 > hx1 ? ', carried on ahead of now' : '') + '.<br><i>A best estimate from maths. Not advice.</i>';
+            // it answers a pointer all along the part that is on screen, the part ahead of now too
+            const a = Math.max(hx0, g.left), b = Math.min(hx2, g.right); for (let x = a; x <= b; x += 16) hits.push({ x, y: hy0 + ((hy1 - hy0) * (x - hx0)) / Math.max(1, hx1 - hx0), r: 10, html: tip });
             if (b - a > 130) { const lx = a + 6, hl = label(ctx, '♥ heart line', lx, hy0 + ((hy1 - hy0) * (lx - hx0)) / Math.max(1, hx1 - hx0), HEART, g); if (!hl.off) hits.push({ x: hl.x, y: hl.y, r: Math.max(14, hl.w / 2), html: tip }); }
           }
           // the name sits at the top of the shape's newest end, and answers a pointer with what the shape is

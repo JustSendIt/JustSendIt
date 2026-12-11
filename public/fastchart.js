@@ -34,8 +34,8 @@
   const SEEN = new Map(), SEEN_MS = 2 * MIN;   // "sym|venue|tf" → { at, candles }: a chart read a moment ago is drawn at once
   const LEAN_TFS = ['1m', '5m', '15m', '1h', '1d'];   // the widths the model guesses (lib/predict.js)
   const LEAN_OF = { '1s': '1m', '5s': '1m' };         // a chart of seconds shows the minute's lean: the model's narrowest
-  const LEAN_KEY = 'jsi:chart-lean';                   // the Quantum lean switch, kept on this device ('0': off)
-  const LEAN_BTN = '<button type="button" class="lm-range cta-btn" data-lean aria-pressed="true" data-tip="Shows a test model’s guess for where each candle closes. Not advice">⚛️ Quantum lean</button>';
+  const LEAN_KEY = 'jsi:chart-lean';                   // the Quantum lean switch, kept on this device ('1': on). Off until switched on (owner, 2026-12-11: "Make quantum lean off by default")
+  const LEAN_BTN = '<button type="button" class="lm-range cta-btn" data-lean aria-pressed="false" data-tip="Shows a test model’s guess for where each candle closes. Not advice">⚛️ Quantum lean</button>';
   // the read chartwarm.js began in the page's head, if it is this chart's and still fresh: taken once
   const takeWarm = (key) => { const w = window.__fcWarm; if (!w || w.key !== key || Date.now() - w.at > 5000) return null; window.__fcWarm = null; return w.p; };
   const UP = '#c6f000', DOWN = '#ff5d5d', INK = '#f2f6ec';
@@ -71,7 +71,7 @@
     let cs = [], meta = null, es = null, dead = false, layout = null, hover = null, gen = 0;
     let span = SHOWN * TF_MS[tf], tEnd = null, ahead = false, yMode = 'fit', yLo = 0, yHi = 0;
     let got = false, pend = null, lean = null, leanKey = '', leanAt = 0, leanWhy = '', leanHits = [];
-    let leanOn = true; try { leanOn = localStorage.getItem(LEAN_KEY) !== '0'; } catch {}
+    let leanOn = false; try { leanOn = localStorage.getItem(LEAN_KEY) === '1'; } catch {}
     let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, avgNow = null, opened = 0, state = 'loading', why = '';
     let drawT = null, drawnAt = 0, factT = null;
     box.classList.add('fc');

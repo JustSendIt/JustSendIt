@@ -198,6 +198,22 @@ try {
     const fl = TA.analyse(mk(flat.concat(line(100, 108, 8), line(108, 107.5, 10)), 0.05), {}).patterns.find((p) => /flag/.test(p.kind));
     check('a fast move then a tight drift against it: a bull flag, with its pole', fl && fl.kind === 'bull-flag' && fl.bias === 'up' && fl.lines.length === 3 && /pole/.test(fl.what), fl && fl.kind);
     check('  ...its band has a heart line too: halfway between the band’s two sides at both ends, not along the pole', fl && fl.heart && [0, 1].every((k) => fl.heart[k][0] === fl.lines[1][k][0] && near(fl.heart[k][1], (fl.lines[1][k][1] + fl.lines[2][k][1]) / 2, 1e-9)) && /heart line is halfway between the band’s two sides/.test(fl.what), fl && fl.heart);
+    /* ahead of now (owner, 2026-12-11: "extend the patterns into the full quantum lean future time frames"): the lines that
+       reach the newest candle are named in `runs`, and the chart carries them on to its right edge, or to where two sides meet */
+    const reach = (r, p) => p.runs.every((i) => p.lines[i] && p.lines[i][1][0] === r.now.at);
+    { const R = TA.analyse(wcs, {}); check('a shape’s two sides run on past the newest candle; its lines end there', JSON.stringify(rw.runs) === '[0,1]' && reach(R, rw), rw && JSON.stringify(rw.runs)); }
+    check('  ...every shape with two sides, the wider view’s too', [ch, fc, at, dtri, rg, fw, ww].every((p) => JSON.stringify(p.runs) === '[0,1]'));
+    check('  ...a flag’s band runs on, its pole does not', fl && JSON.stringify(fl.runs) === '[1,2]');
+    check('  ...a neckline not yet broken runs on; a broken one stops where it broke', forming && JSON.stringify(forming.runs) === '[0]' && [top, bot, h, ih].every((p) => JSON.stringify(p.runs) === '[]'), forming && JSON.stringify(forming.runs));
+    // the chart's own sums, taken from chartta.js and run here
+    const AH = (CTA.match(/    const along = [^\n]+\n    function ahead\(runs, g\) \{[\s\S]*?\n    \}\n/) || [''])[0];
+    const ahead = AH ? new Function(AH + '; return { along, ahead };')() : null;
+    const G = (right) => ({ right, tAt: (x) => x });
+    check('  ...out to the chart’s right edge for sides that do not meet', ahead && ahead.ahead([[[0, 10], [10, 12]], [[0, 0], [10, 2]]], G(50)) === 50 && near(ahead.along([[0, 10], [10, 12]], 50), 20, 1e-9));
+    check('  ...no further than where two sides that close in meet', ahead && near(ahead.ahead([[[0, 10], [10, 8]], [[0, 0], [10, 2]]], G(500)), 25, 1e-9) && near(ahead.ahead([[[0, 10], [10, 10]], [[0, 0], [10, 5]]], G(500)), 20, 1e-9));
+    check('  ...a shape widening apart runs to the edge, and nothing is drawn when the edge is not past the newest candle', ahead && ahead.ahead([[[0, 6], [10, 10]], [[0, 4], [10, 0]]], G(80)) === 80 && ahead.ahead([[[0, 10], [10, 12]]], G(10)) === null && ahead.ahead([], G(80)) === null);
+    check('  ...drawn dashed and paler, the band between them faintly tinted, the heart line with them', /const runs = \(p\.runs \|\| \[\]\)\.map\(\(i\) => p\.lines\[i\]\)\.filter\(Boolean\), far = ahead\(runs, g\);/.test(CTA) && /ctx\.globalAlpha = 0\.6; ctx\.lineWidth = 1\.5; ctx\.setLineDash\(\[6, 6\]\);/.test(CTA) && /ctx\.globalAlpha = 0\.05;/.test(CTA) && /const hx2 = far != null && tb0 < far \? g\.x\(far\) : hx1;/.test(CTA) && /const a = Math\.max\(hx0, g\.left\), b = Math\.min\(hx2, g\.right\);/.test(CTA));
+    check('  ...and every guide says the lines carry on ahead of now', ['about.html', 'whitepaper.html', 'llms.txt', 'sendy.js'].map(PUB).concat(readFileSync(path.join(ROOT, 'README.md'), 'utf8')).every((d) => /carr(y|ies) on ahead of now/.test(d)));
     const noise = TA.analyse(walk(300, 11), {});
     check('every pattern says what it is, which way the textbook reads it and where its lines go', noise.patterns.every((p) => p.name && p.what.length > 30 && ['up', 'down', 'none'].includes(p.bias) && p.lines.every((l) => l.length === 2 && l[0].length === 2)));
     check('support and resistance are prices where three or more swings turned, four at most', noise.levels.length <= 4 && noise.levels.every((l) => l.touches >= 3 && (l.kind === 'support') === (l.p <= noise.now.close)), JSON.stringify(noise.levels));
