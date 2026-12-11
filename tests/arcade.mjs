@@ -230,9 +230,11 @@ try {
   const sgg = (/<section class="sgg-games"[\s\S]*?<\/section>/.exec(ARC) || [''])[0], links = [...sgg.matchAll(/<a class="sgg-game" href="https:\/\/sendy\.gg\/(\w+)" target="_blank" rel="noopener" data-tip="[^"]{8,}">/g)].map((m) => m[1]);
   /* owner, 2026-12-04: "make racing like the other sports with it's own servers … Once done also add it as a playable sport on
      SendRH.com arcade page with the other sports" (Send Racing, sendy.gg/racing: game/meta/racing.mjs) */
-  check('under the Sendy.GG banner the Arcade lists the ten sendy.gg games with a game server of their own (Send Golf, the eight Send Sports pages and Send Racing), each a new-tab link with its Beta chip',
-    ARC.indexOf('id="arc-universe"') < ARC.indexOf('class="sgg-banner"') && ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling,racing'
-    && (sgg.match(/class="beta-chip">Beta</g) || []).length === 10 && /no Send Power involved/.test(sgg), links.join());
+  /* owner, 2026-12-11: "add the skiing option to the sports and to SendRH arcade under Sendy Universe" (Send Skiing,
+     sendy.gg/skiing: game/meta/skiing.mjs) */
+  check('under the Sendy.GG banner the Arcade lists the eleven sendy.gg games with a game server of their own (Send Golf, the eight Send Sports pages, Send Racing and Send Skiing), each a new-tab link with its Beta chip',
+    ARC.indexOf('id="arc-universe"') < ARC.indexOf('class="sgg-banner"') && ARC.indexOf('class="sgg-banner"') < ARC.indexOf('id="sgg-games"') && links.join() === 'golf,soccer,football,basketball,baseball,hockey,tennis,volleyball,bowling,racing,skiing'
+    && (sgg.match(/class="beta-chip">Beta</g) || []).length === 11 && /no Send Power involved/.test(sgg), links.join());
   /* owner, 2026-12-02: "have Sendy Universe games be a tab on the Send Arcade, make that the main game hub that shows all the games
      available to Send users" */
   const tabsHtml = (/<div class="arc-tabs" id="arc-tabs" role="tablist"[\s\S]*?<\/div>/.exec(ARC) || [''])[0], hub = (/<section class="arc-panel arc-hub" id="arc-hub"[\s\S]*?<\/section>/.exec(ARC) || [''])[0];
