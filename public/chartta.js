@@ -33,6 +33,14 @@
   const LEAN = { up: 'bullish (leans up)', down: 'bearish (leans down)', none: 'neutral (leans neither way)' };
   const ARROW = { up: '▲ ', down: '▼ ', none: '◆ ' };
   const colour = (bias) => (bias === 'up' ? UP : bias === 'down' ? DOWN : FLAT);
+  const ALERT_TIP = 'For verified members: a line in your bell when a new signal dot lands on this chart';
+  const SOON_TIP = 'Coming soon: signals are in testing and open after 30 days of accurate live record';
+  /* Who is shown the signals and the Quantum lean (lib/predict.js): 'open', 'admin' (in testing: the admin alone) or 'soon'.
+     Asked once a page. Until the answer, and whenever it cannot be read, it is 'soon': nothing is offered here that the
+     server would refuse. */
+  let ACCESS = null;
+  const SOON = { lean: 'soon', signals: 'soon' };
+  const access = () => ACCESS || (ACCESS = fetch('/api/predict/state', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((j) => (j && typeof j.signals === 'string' && typeof j.lean === 'string' ? j : SOON)).catch(() => SOON));
   const pref = () => { try { const r = JSON.parse(localStorage.getItem(KEY) || 'null'); return { patterns: !!(r && r.patterns), signals: !!(r && r.signals) }; } catch { return { patterns: false, signals: false }; } };
   const save = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch {} };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -149,10 +157,12 @@
 
   function attach(opt) {
     const bar = opt.bar, box = opt.box, fmt = opt.fmt || ((p) => String(p));
+    let sigMode = 'soon';   // until the server says who this is
     let on = pref(), data = null, dataQ = null, gate = null, why = null, timer = null, dead = false, hits = [], placed = [], asked = 0, shown = null, wide = 1, wideT = null;
     bar.innerHTML = LAYERS.map(([k, label, tip]) => '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-ta="' + k + '" aria-pressed="false" data-tip="' + esc(tip) + '">' + label + '</button>').join('') +
       '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-draw aria-pressed="false" data-tip="Draws on the chart, freehand or straight. Tap a drawing to recolour or delete it">✏️ Draw</button>' +
-      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-alert aria-pressed="false" aria-expanded="false" data-tip="For verified members: a line in your bell when a new signal dot lands on this chart">🔔 Alerts</button>';
+      '<button type="button" class="' + esc(opt.btnClass || '') + ' cta-btn" data-alert aria-pressed="false" aria-expanded="false" data-tip="' + ALERT_TIP + '">🔔 Alerts</button>';
+    on.signals = false;   // off until the server says this visitor may see them; their own choice stays saved for then
     const any = () => on.patterns || on.signals;
     function press() { for (const b of bar.querySelectorAll('[data-ta]')) { const v = !!on[b.dataset.ta]; b.setAttribute('aria-pressed', String(v)); b.classList.toggle('is-on', v); } }
 
@@ -368,10 +378,21 @@
       const est = (x, way) => (x.pct == null || !x.est ? '' : ' ' + (x.est.ok ? 'Estimate for a new one: a ' + way + ' close ' + r.horizon + ' candles on, middle move ' + (x.est.med > 0 ? '+' : '') + x.est.med + '%. It can be wrong.' : esc(x.est.why)));
       const one = (cls, name, n, x, way, base) => '<span class="' + cls + '">● ' + name + '</span>: ' + n + ' on this chart. ' +
         (x.pct != null ? x.good + ' of ' + x.n + ' earlier ones were followed by a ' + way + ' close ' + r.horizon + ' candles later (' + x.pct + '%; any candle: ' + (base == null ? 'unknown' : base + '%') + ').' : esc(x.why || '')) + est(x, way);
-      return '<p class="cta-line">' + one('cta-up', 'Buy signals', ups, r.up, 'higher', r.base.upPct) + '</p>' +
+      return learnedHTML(d) + '<p class="cta-line">' + one('cta-up', 'Buy signals', ups, r.up, 'higher', r.base.upPct) + '</p>' +
         '<p class="cta-line">' + one('cta-down', 'Sell signals', downs, r.down, 'lower', r.base.downPct) + '</p>' +
         '<p class="cta-line cta-dim">A dot sits on the finished candle where ' + d.need + ' or more rules agree. ● Solid: the close went its way ' + r.horizon + ' candles later. ○ Hollow: it did not. A dashed ring: too new to count.</p>' +
         '<p class="cta-line cta-dim">The counts are this chart’s past only: a small sample, not a forecast. An estimate carries that past forward, and it can be wrong.</p>';
+    }
+    /* what the dots have done live, and what the scorer has learned from them (lib/predict.js): shown to an admin while
+       the signals are in testing, to members once they are open */
+    function learnedHTML(d) {
+      const L = d.learned; if (!L || !L.record) return '';
+      const part = (x) => (x && x.n ? x.right + ' of ' + x.n + ' held (' + x.pct.toFixed(1) + '%' + (x.basePct == null ? '' : '; any candle: ' + x.basePct.toFixed(1) + '%') + ')' : 'none scored yet');
+      const b = L.backtest;
+      return (L.preview ? '<p class="cta-line cta-dim">👑 Admin preview: everyone else sees “Coming soon”. ' + esc((L.gate && L.gate.why) || '') + '</p>' : '') +
+        '<p class="cta-line"><b>🧠 Learning signals</b>, scored live on ' + esc(L.markets) + '. Dots the scorer kept: ' + part(L.record.kept) + '. All dots: ' + part(L.record.all) + '. Dots the Quantum lean agreed with: ' + part(L.record.agree) + '.' +
+        (b && b.n ? ' Back-test: ' + b.keptRight + ' of ' + b.kept + ' kept dots held, ' + b.good + ' of ' + b.n + ' of all.' : '') + '</p>' +
+        '<p class="cta-line cta-dim">' + esc(L.note || '') + '</p>';
     }
     function patternsHTML(d) {
       const li = d.patterns.map((p) => '<li><b>' + esc(p.name) + '</b> · <span class="' + (p.bias === 'up' ? 'cta-up' : p.bias === 'down' ? 'cta-down' : 'cta-flat') + '">' + LEAN[p.bias] + '</span> · ' + (STATE[p.state] || esc(p.state)) + '. ' + esc(p.what) +
@@ -406,6 +427,7 @@
       let r = null, j = null;
       try { r = await fetch('/api/ta/alerts', { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined }); j = await r.json().catch(() => null); } catch {}
       if (dead) return null;
+      if (r && r.status === 403 && j && j.soon) { alGate = 'Coming soon. Signal alerts open with the signals.'; al = null; return null; }
       if (r && (r.status === 401 || (r.status === 403 && j && (j.needsProof || j.readOnly)))) {
         alGate = r.status === 401 ? 'Signal alerts are for verified Send members. <a href="/profile">Sign in</a> to use them.'
           : j.needsProof ? 'Signal alerts are for verified Send members. <a href="/profile">Verify on your dashboard</a>: a read-only wallet check.'
@@ -461,13 +483,14 @@
       try { r = await fetch('/api/ta?' + q + (on.patterns && wide > 1 ? '&wide=' + wide : ''), { credentials: 'same-origin' }); j = await r.json().catch(() => null); } catch {}
       if (dead || mine !== asked) return;
       if (r && (r.status === 401 || (r.status === 403 && j && (j.needsProof || j.readOnly)))) {
-        gate = r.status === 401 ? 'Patterns and signals are for verified Send members. <a href="/profile">Sign in</a> to use them.'
-          : j.needsProof ? 'Patterns and signals are for verified Send members. <a href="/profile">Verify on your dashboard</a>: a read-only wallet check.'
+        const what = sigMode === 'soon' ? 'Patterns are' : 'Patterns and signals are';
+        gate = r.status === 401 ? what + ' for verified Send members. <a href="/profile">Sign in</a> to use them.'
+          : j.needsProof ? what + ' for verified Send members. <a href="/profile">Verify on your dashboard</a>: a read-only wallet check.'
           : esc(j.error || 'Your account is in read-only mode.');
         on = { patterns: false, signals: false }; save(on); data = null; dataQ = null; press(); render(); opt.redraw();
         return;
       }
-      if (r && r.ok && j) { data = j; dataQ = q; why = null; }
+      if (r && r.ok && j) { data = j; dataQ = q; why = null; if (j.signalsSoon && sigMode !== 'soon') { sigMode = 'soon'; gateSignals(); } }
       else why = r && r.status === 429 ? 'Asked too often. Trying again shortly.' : 'The analysis could not be read just now. Trying again.';
       render(); opt.redraw();
       timer = setTimeout(ask, clamp(opt.every ? opt.every() : 60e3, 15e3, 300e3));
@@ -482,7 +505,7 @@
     bar.addEventListener('click', (e) => {
       if (e.target.closest('[data-draw]')) { drawing = !drawing; pend = null; sel = null; rub = null; tool = STORE.tool; mode(); if (drawing && edit.scrollIntoView) edit.scrollIntoView({ block: 'nearest' }); return; }
       const b = e.target.closest('[data-ta]'); if (!b) return;
-      on[b.dataset.ta] = !on[b.dataset.ta]; gate = null; save(on); press();
+      on[b.dataset.ta] = !on[b.dataset.ta]; gate = null; save(sigMode === 'soon' ? { patterns: on.patterns, signals: pref().signals } : on); press();   // while the signals are closed, the choice saved for them is left as it was
       if (!any()) { clearTimeout(timer); timer = null; asked++; }
       render(); opt.redraw();
       if (on[b.dataset.ta] && !data) ask();
@@ -571,15 +594,18 @@
             // its words sit at the line's end, or where the line leaves the chart: the middle move, and the count behind it
             label(ctx, 'est. ' + (e.med > 0 ? '+' : '') + e.med + '% · ' + e.good + ' of ' + e.n, x + (x1 - x) * k + 8, y + (y1 - y) * k, col, g);
           }
+          if (s.kept === false) ctx.globalAlpha = 0.45;   // written down live, and the scorer gave it less than half a chance: drawn faint
           ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(2,3,1,0.92)'; ctx.fill();   // a dark edge: a green dot reads on a green candle
           ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = miss ? '#020301' : col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke();
           // an arrow in the dot says its direction without the colour
           const a = r * 0.5, d = up ? -1 : 1; ctx.beginPath(); ctx.moveTo(x, y + d * a); ctx.lineTo(x + a, y - d * a * 0.8); ctx.lineTo(x - a, y - d * a * 0.8); ctx.closePath(); ctx.fillStyle = miss ? col : '#020301'; ctx.fill();
           if (fresh) { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.setLineDash([3, 3]); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+          ctx.globalAlpha = 1;
+          const learnt = s.chance == null ? '' : '<br>🧠 Written down live. The scorer gave it ' + Math.round(s.chance * 100) + '% to hold' + (s.kept ? ' (kept)' : ' (not kept: drawn faint)') + (s.lean ? '; the Quantum lean ' + s.lean : '') + '.';
           const way = up ? 'higher' : 'lower', word = up ? 'green' : 'red';
           const told = fresh ? 'Too new to count: fewer than ' + H + ' candles after it.' + (!e ? '' : e.ok ? ' Estimate: a ' + way + ' close ' + H + ' candles on. ' + e.good + ' of ' + e.n + ' earlier ' + word + ' dots on this chart were followed by one (' + e.pct + '%; any candle: ' + e.basePct + '%), and their middle move was ' + (e.med > 0 ? '+' : '') + e.med + '%. A small sample: it can be wrong.' : ' ' + esc(e.why))
             : H + ' candles later the close was ' + (s.after >= 0 ? '+' : '') + s.after + '%: ' + (miss ? 'not the dot’s way.' : 'the dot’s way.');
-          hits.push({ x, y, r: 12, html: '<b class="' + (up ? 'cta-up' : 'cta-down') + '">' + (up ? 'Buy signal' : 'Sell signal') + '</b> · ' + s.n + ' rules agree<br>' + s.rules.map((x) => '• ' + esc(x)).join('<br>') + '<br><i>' + told + ' A best estimate from maths. Not advice.</i>' });
+          hits.push({ x, y, r: 12, html: '<b class="' + (up ? 'cta-up' : 'cta-down') + '">' + (up ? 'Buy signal' : 'Sell signal') + '</b> · ' + s.n + ' rules agree<br>' + s.rules.map((x) => '• ' + esc(x)).join('<br>') + learnt + '<br><i>' + told + ' A best estimate from maths. Not advice.</i>' });
         }
       }
       ctx.restore();
@@ -588,11 +614,25 @@
     function tipAt(x, y) { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d <= h.r && d < bd) { bd = d; best = h; } } return best; }
     function stop() { dead = true; clearTimeout(timer); timer = null; clearTimeout(wideT); wideT = null; asked++; unwire(); }
 
+    /* the Signals switch and the Alerts button, by who this is: "Coming soon" and switched off (with the reason as a native
+       title too: nothing reaches a disabled button), marked for an admin while in testing, plain once open */
+    function gateSignals() {
+      const soon = sigMode === 'soon';
+      for (const [b, name, tip] of [[bar.querySelector('[data-ta="signals"]'), LAYERS[1][1], LAYERS[1][2]], [alBtn, '🔔 Alerts', ALERT_TIP]]) {
+        if (!b) continue;
+        b.disabled = soon; b.textContent = name + (soon ? ' · Coming soon' : sigMode === 'admin' ? ' · admin preview' : '');
+        b.dataset.tip = soon ? SOON_TIP : tip; if (soon) b.title = SOON_TIP; else b.removeAttribute('title');
+      }
+      if (soon) { if (on.signals) { on.signals = false; if (!any()) { clearTimeout(timer); timer = null; asked++; } } if (alOpen) { alOpen = false; alBtn.setAttribute('aria-pressed', 'false'); alBtn.setAttribute('aria-expanded', 'false'); alBtn.classList.remove('is-on'); } }
+      else on.signals = pref().signals;
+      press(); render(); opt.redraw();
+    }
     lastKey = lkey();
-    press(); render();
+    gateSignals();
     if (any()) ask();
+    access().then((a) => { if (dead || a.signals === sigMode) return; sigMode = a.signals; gateSignals(); if (any() && !data) ask(); });
     return { draw, tipAt, refresh, stop, on: () => ({ patterns: on.patterns, signals: on.signals }) };
   }
 
-  window.ChartTA = { attach, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, thin, TOOLS, COLOURS, MAX_LINES, MAX_CHARTS, MAX_PTS, KEY: LKEY } };
+  window.ChartTA = { attach, access, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, thin, TOOLS, COLOURS, MAX_LINES, MAX_CHARTS, MAX_PTS, KEY: LKEY } };
 })();

@@ -19,10 +19,10 @@ const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' 
 const sha = (t) => createHash('sha256').update(String(t)).digest('hex');
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
 const made = [];
-function mkUser(name, verified) {
+function mkUser(name, verified, id) {   // id: the admin account on the runner's server (987654)
   db.prepare('DELETE FROM users WHERE username = ?').run(name);
-  const cols = 'username, created_at, avatar, auto_named' + (verified ? ', holder_verified_at, holder_state' : '');
-  const vals = [name, Date.now(), '🧪', 0].concat(verified ? [Date.now(), 'ok'] : []);
+  const cols = (id ? 'id, ' : '') + 'username, created_at, avatar, auto_named' + (verified ? ', holder_verified_at, holder_state' : '');
+  const vals = (id ? [id] : []).concat([name, Date.now(), '🧪', 0], verified ? [Date.now(), 'ok'] : []);
   db.prepare('INSERT INTO users (' + cols + ') VALUES (' + vals.map(() => '?').join(',') + ')').run(...vals);
   const uid = db.prepare('SELECT id FROM users WHERE username = ?').get(name).id; made.push(uid);
   const raw = randomBytes(24).toString('hex');
@@ -193,12 +193,15 @@ try {
     check('a visitor who is not signed in is refused (401)', (await api('/api/ta/alerts')).status === 401);
     const no = await api('/api/ta/alerts', { cookie: fresh.cookie });
     check('a member who has not verified is refused with the way in (403 needsProof)', no.status === 403 && no.j && no.j.needsProof === true, no.status);
-    const yes = await api('/api/ta/alerts', { cookie: fanU.cookie });
-    check('a verified member gets their list', yes.status === 200 && Array.isArray(yes.j.alerts) && yes.j.alerts.length === 0 && yes.j.max === AL.MAX_USER, yes.status);
-    const bad = await api('/api/ta/alerts', { method: 'POST', cookie: fanU.cookie, body: { query: 'kind=live&sym=ETH&venue=coinbase&tf=1s' } });
-    check('  ...and a width that is not watched is refused there too, with nothing kept', bad.status === 400 && /1 minute or wider/.test(bad.j.error) && db.prepare('SELECT COUNT(*) n FROM ta_alerts WHERE user_id = ?').get(fanU.id).n === 0, bad.status);
-    const unk = await api('/api/ta/alerts', { method: 'POST', cookie: fanU.cookie, body: { query: 'kind=live&sym=NOPE&venue=coinbase&tf=1m' } });
-    check('  ...as is a market the site does not chart', unk.status === 400 && db.prepare('SELECT COUNT(*) n FROM ta_alerts WHERE user_id = ?').get(fanU.id).n === 0, unk.status + ' ' + unk.text.slice(0, 80));
+    const soon = await api('/api/ta/alerts', { cookie: fanU.cookie }), soonSet = await api('/api/ta/alerts', { method: 'POST', cookie: fanU.cookie, body: { query: 'kind=live&sym=ETH&venue=coinbase&tf=1m' } });
+    check('while the signals are in testing a verified member is told “Coming soon” (403, soon) and no alert is kept', soon.status === 403 && soon.j && soon.j.soon === true && /^Coming soon\./.test(soon.j.error) && soonSet.status === 403 && soonSet.j.soon === true && db.prepare('SELECT COUNT(*) n FROM ta_alerts WHERE user_id = ?').get(fanU.id).n === 0, soon.status + ' ' + soonSet.status);
+    const boss = mkUser('__taal_admin', true, 987654);
+    const yes = await api('/api/ta/alerts', { cookie: boss.cookie });
+    check('the admin gets their list', yes.status === 200 && Array.isArray(yes.j.alerts) && yes.j.alerts.length === 0 && yes.j.max === AL.MAX_USER, yes.status);
+    const bad = await api('/api/ta/alerts', { method: 'POST', cookie: boss.cookie, body: { query: 'kind=live&sym=ETH&venue=coinbase&tf=1s' } });
+    check('  ...and a width that is not watched is refused there too, with nothing kept', bad.status === 400 && /1 minute or wider/.test(bad.j.error) && db.prepare('SELECT COUNT(*) n FROM ta_alerts WHERE user_id = ?').get(boss.id).n === 0, bad.status);
+    const unk = await api('/api/ta/alerts', { method: 'POST', cookie: boss.cookie, body: { query: 'kind=live&sym=NOPE&venue=coinbase&tf=1m' } });
+    check('  ...as is a market the site does not chart', unk.status === 400 && db.prepare('SELECT COUNT(*) n FROM ta_alerts WHERE user_id = ?').get(boss.id).n === 0, unk.status + ' ' + unk.text.slice(0, 80));
   }
 
   /* ═══ 6. the wiring and the words ═══ */
@@ -209,7 +212,8 @@ try {
     check('the rounds run on a timer that never holds the server open, and a failed round is only logged', /setInterval\(\(\) => \{ TAA\.tick\(\)\.catch\(/.test(SRC) && /\}, 20000\)\.unref\(\);/.test(SRC));
     check('who may be told is asked again when a dot lands: not paused, and verified', /mayUse: \(u\) => !restrictionOf\(u\) && !needsHolderProof\(u\)/.test(SRC) && /may = !!\(u && mayUse\(u\)\)/.test(LIB));
     check('an alert goes to the bell and nowhere else', /notify\(al\.user_id, l\.icon, l\.text, 'alert', null, al\.href \|\| null\)/.test(LIB) && !/fetch\(|https?:\/\/|sendMail|smtp|webhook|web-?push|apns|telegram/i.test(said(LIB)));
-    check('the chart tools have the 🔔 switch, with a tip that says who it is for', /data-alert aria-pressed="false" aria-expanded="false" data-tip="For verified members: /.test(CT) && /🔔 Alerts<\/button>/.test(CT));
+    check('the chart tools have the 🔔 switch, with a tip that says who it is for', /const ALERT_TIP = 'For verified members: /.test(CT) && /data-alert aria-pressed="false" aria-expanded="false" data-tip="' \+ ALERT_TIP \+ '">🔔 Alerts<\/button>/.test(CT));
+    check('  ...switched off and marked “Coming soon”, with the reason as a native title, until the server says this visitor may use it', /b\.disabled = soon; b\.textContent = name \+ \(soon \? ' · Coming soon' :/.test(CT) && /if \(soon\) b\.title = SOON_TIP; else b\.removeAttribute\('title'\);/.test(CT) && /let sigMode = 'soon';/.test(CT));
     check('the panel says what an alert is, that it stays on the site and that it is not advice', /One line in your bell when a new dot lands on this chart, once its candle has finished\. In-site only\. Not advice\./.test(CT));
     check('the member picks the colour, sets it on the chart in front of them, and deletes any with one tap', /data-al-dir="' \+ k \+ '"/.test(CT) && /data-al-set/.test(CT) && /data-al-del="' \+ a\.id \+ '"/.test(CT) && /Deletes this alert for good/.test(CT));
     check('the page asks with the chart’s own question and never names the chart itself', /alCall\('POST', \{ query: q, dir: alDir, href: location\.pathname \+ location\.search/.test(CT));

@@ -17933,13 +17933,31 @@ if (LIQ_ON) LIQ.start();
 /* ----- Market Data's live chart and the Send Fear & Greed Index (owner, 2026-12-09; lib/livechart.js, lib/feargreed.js).
    The chart: one socket a venue (Coinbase, Kraken, Hyperliquid) to its public trade channel, under the site's own name, open only
    while someone is watching, and each trade sent on to the page as it prints; its candles are the venue's own, read through the
-   same paced, honest fetch. Nothing of it is stored. The index: six things the collectors already read, one number, one reading
-   an hour kept. Both run only where the collectors run (LIVE_CHART=0 switches the chart off alone, LIVE_CHART=1 on alone). ----- */
+   same paced, honest fetch. No trade is stored. The index: six things the collectors already read, one number, one reading
+   an hour kept. Both run only where the collectors run (LIVE_CHART=0 switches the chart off alone, LIVE_CHART=1 on alone).
+
+   The chart store, the keeper and Quantum lean (owner, 2026-12-11; lib/chartstore.js, lib/predict.js). The settled candles of
+   1m and wider are kept in chart_candles (each venue's own and the average's). The keeper reads the venues' candles again a
+   few seconds after each candle closes, watched or not (CHART_KEEP=0 switches it off; it never runs under test), so a chart
+   is answered from memory and, after a restart, from the store. Quantum lean guesses the next close of the average at 15m
+   and 1h, keeps every guess and its result, and answers nobody but an admin until it has 30 days of live record. ----- */
 const LIVE_ON = process.env.LIVE_CHART === '1' || (LIQ_ON && process.env.LIVE_CHART !== '0');
+const CHARTS = require('./lib/chartstore.js').createChartStore({ db, now, log: (m) => console.warn(m) });
+const PREDICT = require('./lib/predict.js').createPredictor({ db, now, store: CHARTS, send, bad, log: (m) => console.log(m) });
+const CHART_KEEP_ON = LIVE_ON && process.env.CHART_KEEP !== '0' && process.env.NODE_ENV !== 'test';
 const LIVE = require('./lib/livechart.js').createLiveChart({
   now, send, bad, rateLimit, clientIp, secHeaders: SEC_HEADERS, userAgent: HONEST_UA, log: (m) => console.warn(m), enabled: () => LIVE_ON,
+  store: CHARTS, onKept: () => { PREDICT.tick().catch(() => {}); },
   fetchJson: async (url, o) => { try { await outboundTake('live:' + new URL(url).hostname); } catch { return { ok: false, status: 0, data: null, reason: 'paced: too many requests to this venue' }; } return MKT_HTTP.fetchJson(url, o); },
 });
+if (CHART_KEEP_ON) {
+  setInterval(() => { LIVE.keep().catch(() => {}); }, 5e3).unref();
+  setInterval(() => { PREDICT.tick().catch(() => {}); }, 60e3).unref();   // also when no venue answered: a guess is still scored, or marked missed
+  setInterval(() => { try { CHARTS.prune(); } catch {} }, 6 * 3600e3).unref();
+}
+/* The speed watch (lib/perfwatch.js): how long the server's one thread was held, and a profile of the first three minutes
+   after a start. For the admin page (GET /api/admin/perf). BOOT_PROFILE=0 switches the profile off, BOOT_PROFILE=1 on. */
+const PERF = require('./lib/perfwatch.js').createPerfWatch({ now, log: (m) => console.log(m), profile: process.env.BOOT_PROFILE === '1' || (process.env.NODE_ENV === 'production' && process.env.BOOT_PROFILE !== '0') });
 const FG = require('./lib/feargreed.js').createFearGreed({
   db, now, log: (m) => console.warn(m), enabled: () => LIQ_ON,
   // a coin's daily closes: Coinbase's candles, else Kraken's (the index needs 92 of them)
@@ -18022,11 +18040,19 @@ const TA_READ = {
     return shape(d, avgWords(d) || 'this pool’s own swaps, read from the chain');
   },
 };
-const TA = require('./lib/ta.js').createTA({ send, bad, rateLimit, blockReadOnly, now, live: TA_READ.live, pair: TA_READ.pair });
+/* Who is shown the signal dots (owner, 2026-12-11): an admin while they are in testing, verified members once lib/predict.js
+   has opened them (30 days of live record that beats chance), "Coming soon" for everyone else. */
+const signalsFor = (u) => PREDICT.access(isAdmin(u)).signals;
+const TA = require('./lib/ta.js').createTA({ send, bad, rateLimit, blockReadOnly, now, live: TA_READ.live, pair: TA_READ.pair, signalsFor,
+  // what the scorer has learned, laid over the dots: dot by dot only on the average's chart of a market it follows
+  learned: (kind, q, body, me) => {
+    const own = kind === 'live' && String(q.get('venue') || 'coinbase').toLowerCase() === 'all';
+    PREDICT.dress(own ? String(q.get('sym') || 'ETH').toUpperCase() : null, own ? String(q.get('tf') || '1m') : null, body, isAdmin(me));
+  } });
 /* Signal alerts (owner, 2026-12-09): a verified member is told in their bell when a new dot lands on a chart they chose.
    In-site only. Who may be told is asked again each time a dot lands. */
 const TAA = require('./lib/taalerts.js').createAlerts({ db, now, send, bad, readBody, rateLimit, blockReadOnly, notify, notifyLink, analyse: require('./lib/ta.js').analyse, live: TA_READ.live, pair: TA_READ.pair,
-  mayUse: (u) => !restrictionOf(u) && !needsHolderProof(u), userById: (id) => db.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(id) });
+  mayUse: (u) => !restrictionOf(u) && !needsHolderProof(u) && signalsFor(u) !== 'soon', soon: (u) => signalsFor(u) === 'soon', userById: (id) => db.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(id) });
 setInterval(() => { TAA.tick().catch((e) => console.error('signal alerts', e && e.message)); }, 20000).unref();
 setInterval(() => { try { PERPS.tick(); } catch (e) { console.error('paper perps', e && e.message); } }, 2000).unref();
 // a member who loses access to apps loses it now, not at the next token use (which refuses them anyway)
@@ -18138,6 +18164,13 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/liquidity/')) return LIQ.api(req, res, p, url, send, bad);
       /* ---- Market Data's live chart and the Send Fear & Greed Index (public; lib/livechart.js, lib/feargreed.js) ---- */
       if (p.startsWith('/api/live/')) return LIVE.api(req, res, p, url);
+      /* ---- Quantum lean and the learning signals (lib/predict.js): "Coming soon" and nothing else to anyone but an admin,
+         until each has 30 days of live record that beats chance ---- */
+      if ((p === '/api/predict' || p === '/api/predict/state') && req.method === 'GET') {
+        if (!rateLimit('predict:' + clientIp(req), 60, 6e4)) return bad(res, 'slow down', 429);
+        if (p === '/api/predict/state') return send(res, 200, PREDICT.access(isAdmin(me)), { 'Cache-Control': 'private, no-store' });
+        return PREDICT.api(req, res, url, isAdmin(me));
+      }
       if (p === '/api/feargreed') return FG.api(req, res, p, url, send, bad);
       /* ---- Market Data's News view (public; lib/news.js): stories with their sources, the level, the scheduled releases ---- */
       if (p === '/api/news' || p === '/api/news/story') return NEWS.api(req, res, p, url, send, bad);
@@ -19030,6 +19063,12 @@ const server = http.createServer(async (req, res) => {
          alert" ... "instead put all that info logs in the admin section"): its last check and the Mac's load, swap and memory
          (data/watchdog.json, every minute) and its log of failed checks, restarts and recoveries (data/watchdog.log), newest
          first. Read from the files on each request: the watchdog runs outside this process and keeps writing while it hangs. */
+      /* Speed and charts: the holds and the boot profile (lib/perfwatch.js), what the chart store keeps, whether the keeper
+         runs, and Quantum lean's gate and every model's record. */
+      if (p === '/api/admin/perf' && req.method === 'GET') {
+        if (!isAdmin(me)) return bad(res, 'not found', 404);
+        return send(res, 200, Object.assign(PERF.view(), { keeper: CHART_KEEP_ON, charts: CHARTS.stats(), lean: PREDICT.admin() }), { 'Cache-Control': 'no-store' });
+      }
       if (p === '/api/admin/watchdog' && req.method === 'GET') {
         if (!isAdmin(me)) return bad(res, 'not found', 404);
         return send(res, 200, await watchdogView(), { 'Cache-Control': 'no-store' });
@@ -22911,7 +22950,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    /* The admin page and its scripts (admin.js, admincodes.js, adminrestore.js, adminanalytics.js, adminapps.js, adminwatch.js) are the admin account's alone (ADMIN_USER_IDS): anyone else gets the same 404 as a
+    /* The admin page and its scripts (admin.js, admincodes.js, adminrestore.js, adminanalytics.js, adminapps.js, adminwatch.js, adminperf.js) are the admin account's alone (ADMIN_USER_IDS): anyone else gets the same 404 as a
        page that does not exist — for every method and every spelling that reaches the file (case on a case-insensitive
        disk, //, /./, %2e), so the test is on the file the path RESOLVES to, before anything else serves it. Neither
        may be kept by the edge (private, no-store): a cached copy would reach everyone; a cached 404 would lock the
@@ -22920,7 +22959,7 @@ const server = http.createServer(async (req, res) => {
       // its address is /admin now (2026-10-15); /admin.html, /Admin, /admin/ and the rest are the same page to this gate
       const fpLc = path.normalize(path.join(PUBLIC_DIR, p)).toLowerCase().replace(/[\\/]+$/, ''), base = PUBLIC_DIR.toLowerCase() + path.sep;
       const isPage = fpLc === base + 'admin' || fpLc === base + 'admin.html';
-      const adminScript = ['admin.js', 'admincodes.js', 'adminrestore.js', 'adminanalytics.js', 'adminapps.js', 'adminwatch.js'].find((n) => fpLc === base + n);
+      const adminScript = ['admin.js', 'admincodes.js', 'adminrestore.js', 'adminanalytics.js', 'adminapps.js', 'adminwatch.js', 'adminperf.js'].find((n) => fpLc === base + n);
       if (isPage || adminScript) {
         if (!isAdmin(getUser(req)) || (req.method !== 'GET' && req.method !== 'HEAD')) return notFoundPage(res, { 'Cache-Control': 'private, no-store' });
         if (isPage && p !== '/admin') { res.writeHead(301, { Location: '/admin' + url.search, 'Cache-Control': 'private, no-store', 'Vary': 'Cookie', ...SEC_HEADERS }); return res.end(); }

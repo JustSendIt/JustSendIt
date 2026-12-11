@@ -7,7 +7,13 @@
    venues' candles averaged, on the average); from then on every trade the server hears is sent here within a twentieth of
    a second and folded into the candle being made. 1s and 5s candles are made from those trades alone, so they start when the server's feed did.
    Both scales move, the same way as the Liquidity Map: drag the chart through time, drag the price scale or the time scale to
-   stretch it, pinch, Ctrl or ⌘ with the wheel; a double-click on a scale fits it again.
+   stretch it, pinch, Ctrl or ⌘ with the wheel; a double-click on a scale fits it again. The chart can also be dragged
+   ahead of now (owner, 2026-12-11): the time to come is an empty band after a dashed "now" line, and the chart follows
+   the price again once now has caught up, or on Reset.
+   Speed (owner, 2026-12-11): the first read is begun in the page's head (chartwarm.js), the live feed opens beside the read
+   rather than after it, and a chart read a moment ago is drawn at once while its fresh answer is on the way.
+   Quantum lean (lib/predict.js): once its live record is open, the model's guess for the candle being made is a dashed
+   line at the last close with an arrow and its chance, and its whole record is said under the chart. Until then: nothing.
    FastChart.mount(box, { sym, venue, tf, onPrice }) draws one; .set({ sym, venue, tf }) changes it; .stop() ends it. */
 (function () {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,6 +25,11 @@
   const ALL = 'all', ALL_NAME = 'All venues';   // the average of the venues: the chart's first view
   const nameOf = (id) => (id === ALL ? ALL_NAME : (VENUES.find((v) => v[0] === id) || VENUES[0])[1]);
   const SHOWN = 120;                   // candles on screen at first
+  const AHEAD = 0.85;                  // how much of the screen can be time to come, with the chart dragged ahead of now
+  const SEEN = new Map(), SEEN_MS = 2 * MIN;   // "sym|venue|tf" → { at, candles }: a chart read a moment ago is drawn at once
+  const LEAN_TFS = ['15m', '1h'];      // the widths the model guesses (lib/predict.js)
+  // the read chartwarm.js began in the page's head, if it is this chart's and still fresh: taken once
+  const takeWarm = (key) => { const w = window.__fcWarm; if (!w || w.key !== key || Date.now() - w.at > 5000) return null; window.__fcWarm = null; return w.p; };
   const UP = '#c6f000', DOWN = '#ff5d5d', INK = '#f2f6ec';
   const VOL = 0.16;   // the share of the height the volume bars take
   /* The numbers on the chart follow the page's text (owner, 2026-12-09: "make sure the numbers on a chart are readable at
@@ -50,7 +61,8 @@
     opt = opt || {};
     let sym = opt.sym || 'ETH', venue = opt.venue || ALL, tf = opt.tf || '1m', style = 'candles';
     let cs = [], meta = null, es = null, dead = false, layout = null, hover = null, gen = 0;
-    let span = SHOWN * TF_MS[tf], tEnd = null, yMode = 'fit', yLo = 0, yHi = 0;
+    let span = SHOWN * TF_MS[tf], tEnd = null, ahead = false, yMode = 'fit', yLo = 0, yHi = 0;
+    let got = false, pend = null, lean = null, leanKey = '', leanAt = 0;
     let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, avgNow = null, opened = 0, state = 'loading', why = '';
     let drawT = null, drawnAt = 0, factT = null;
     box.classList.add('fc');
@@ -77,6 +89,7 @@
         '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools"></div></div>' +
       '<div class="cta-box" hidden></div>' +
       '<p class="sr-only fc-sr"></p>' +
+      '<p class="lm-note fc-lean" hidden></p>' +
       '<p class="lm-note fc-note"></p>';
     const $ = (q) => box.querySelector(q);
     const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), tip = $('.lm-tip'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
@@ -84,7 +97,9 @@
     const edge = () => (cs.length ? Math.max(nowS(), cs[cs.length - 1][0]) : nowS());   // the live edge: now, on the server's clock
 
     function win() {
-      const t1 = tEnd == null ? edge() + span * 0.04 : tEnd;   // a little room after the candle being made
+      const e = edge() + span * 0.04;                             // a little room after the candle being made
+      if (ahead && e >= tEnd) { tEnd = null; ahead = false; }     // dragged ahead, and now has caught up: follow the price again
+      const t1 = tEnd == null ? e : tEnd;
       return { t0: t1 - span, t1 };
     }
     function press() {
@@ -106,7 +121,7 @@
       const AXIS = Math.max(56, Math.ceil((ctx.measureText(px(top * 1.01).replace(/\d/g, '0')).width + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
       axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
       empty.hidden = seen.length > 0;
-      if (!seen.length) { empty.textContent = state === 'loading' ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); return; }
+      if (!seen.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); return; }
       let lo = Infinity, hi = -Infinity, vmax = 0;
       for (const c of seen) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2]; if (c[5] > vmax) vmax = c[5]; }
       if (yMode === 'own') { lo = yLo; hi = yHi; } else { const pad = Math.max((hi - lo) * 0.08, hi * 0.0004); lo -= pad; hi += pad; }
@@ -122,6 +137,13 @@
       ctx.font = FONT(600, fs); ctx.textAlign = 'center';
       for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.9 || xx > plotW - fs * 2.9) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
+      // dragged ahead: the time to come is a faint band, and a dashed line says where now is
+      if (ahead) {
+        const xn = Math.round(x(edge())) + 0.5;
+        ctx.fillStyle = 'rgba(242,246,236,0.04)'; ctx.fillRect(xn, 0, plotW - xn, plotH);
+        ctx.setLineDash([2, 4]); ctx.strokeStyle = 'rgba(242,246,236,0.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(xn, 0); ctx.lineTo(xn, plotH); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = FONT(600, fs); ctx.textAlign = 'left'; ctx.fillStyle = '#b6beac'; ctx.fillText('now', xn + 5, plotH - fs * 0.9);
+      }
       // volume, under the prices
       if (vmax > 0) for (const c of seen) { const bh = (c[5] / vmax) * (plotH * VOL - 4); if (bh <= 0) continue; ctx.fillStyle = c[4] >= c[1] ? 'rgba(198,240,0,0.38)' : 'rgba(255,93,93,0.38)'; ctx.fillRect(x(c[0]) + Math.max(0, cw * 0.15), plotH - bh, Math.max(1, cw * 0.7), bh); }
       if (style === 'line' || cw < 2.4) {   // a line, also when the candles would be thinner than a line
@@ -144,6 +166,15 @@
         lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) };
       // indicators first (public/indicators.js), then the patterns, dots and drawn lines over them
       if (ind) ind.draw(ctx, geo); if (ta) ta.draw(ctx, geo);
+      // the model's lean for the candle being made: a dashed line at the close it is measured from, an arrow and its chance
+      const G = lean && lean.guess, newest = cs[cs.length - 1];
+      if (G && newest && G.t === newest[0] && G.ref > lo && G.ref < hi) {
+        const up = G.lean === 'up', yy = Math.round(y(G.ref)) + 0.5, label = (up ? '▲ ' : '▼ ') + Math.round((up ? G.pUp : 1 - G.pUp) * 100) + '%';
+        ctx.font = FONT(800, fs);
+        const tx = Math.max(4, Math.min(x(G.t + m) + 6, plotW - 6 - ctx.measureText(label).width));
+        ctx.setLineDash([4, 4]); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x(G.t), yy); ctx.lineTo(plotW, yy); ctx.stroke(); ctx.setLineDash([]);
+        ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,3,1,0.85)'; ctx.strokeText(label, tx, yy + (up ? -fs : fs)); ctx.fillStyle = up ? UP : DOWN; ctx.fillText(label, tx, yy + (up ? -fs : fs));
+      }
       ctx.restore();
       // the last trade: a line across and its price on the scale
       const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
@@ -152,7 +183,7 @@
         ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(242,246,236,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(plotW, yl); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.textAlign = 'right'; ctx.fillText(px(lp), w - 6, yl);
       }
-      if (tEnd != null) { ctx.font = FONT(600, fs); ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText('earlier · Reset for now', plotW - 6, fs); }
+      if (tEnd != null) { ctx.font = FONT(600, fs); ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText(ahead ? 'later · Reset for now' : 'earlier · Reset for now', plotW - 6, fs); }
       if (hover && hover.x < plotW && hover.y < plotH) { ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1); }
       layout = { lo, hi, plotW, plotH, priceH, W, seen, axis: AXIS };
     }
@@ -206,7 +237,8 @@
     }
 
     /* ----- the scales (the same hands as the Liquidity Map) ----- */
-    function setEnd(t) { const e = edge() + span * 0.04, first = cs.length ? cs[0][0] : e - span; t = clamp(t, Math.min(e, first + span * 0.2), e); tEnd = t >= e - ms() * 0.5 ? null : t; }
+    // back to the oldest candle (a fifth of the screen kept) and ahead of now (AHEAD of the screen): within half a candle of now it follows the price
+    function setEnd(t) { const e = edge() + span * 0.04, first = cs.length ? cs[0][0] : e - span; t = clamp(t, Math.min(e, first + span * 0.2), edge() + span * AHEAD); if (Math.abs(t - e) <= ms() * 0.5) { tEnd = null; ahead = false; } else { tEnd = t; ahead = t > e; } }
     function moved() { hover = null; tip.hidden = true; drawSoon(); }
     function zoomT(f, at, from) {
       const W = from ? from.W : layout && layout.W; if (!W) return;
@@ -260,7 +292,7 @@
       el.addEventListener('pointerdown', (e) => { g = grab(); if (!g) return; at = isY ? e.clientY : e.clientX; try { el.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); });
       el.addEventListener('pointermove', (e) => { if (!g) return; const dd = (isY ? e.clientY : e.clientX) - at; if (isY) zoomP(Math.exp(dd / 140), null, g); else zoomT(Math.exp(-dd / 140), null, g); });
       const end = () => { g = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-      el.addEventListener('dblclick', () => { if (isY) yMode = 'fit'; else tEnd = null; moved(); });
+      el.addEventListener('dblclick', () => { if (isY) yMode = 'fit'; else { tEnd = null; ahead = false; } moved(); });
       el.addEventListener('wheel', (e) => { if (!layout) return; e.preventDefault(); const f = Math.exp(clamp(e.deltaY, -60, 60) / 120); if (isY) zoomP(f); else zoomT(f); }, { passive: false });
     }
     scaleDrag(axY, true); scaleDrag(axX, false);
@@ -269,7 +301,7 @@
       if (b.dataset.tf) api.set({ tf: b.dataset.tf });
       else if (b.dataset.venue) api.set({ venue: b.dataset.venue });
       else if (b.dataset.style) { style = b.dataset.style; press(); moved(); }
-      else if (b.dataset.act === 'reset') { span = SHOWN * ms(); tEnd = null; yMode = 'fit'; moved(); }
+      else if (b.dataset.act === 'reset') { span = SHOWN * ms(); tEnd = null; ahead = false; yMode = 'fit'; moved(); }
     };
     for (const bar of box.querySelectorAll('.lm-bar')) bar.addEventListener('click', onBar);
     let ta = null, ind = null;
@@ -283,13 +315,47 @@
     });
 
     /* ----- a trade heard: into the candle being made, or a new one ----- */
-    function fold(at, price, size) {
-      const m = ms(), t = Math.floor(at / m) * m, last = cs[cs.length - 1];
-      if (!last || t > last[0]) { cs.push([t, price, price, price, price, size]); if (cs.length > 1500) cs.splice(0, cs.length - 1500); }
+    function into(list, at, price, size) {
+      const m = ms(), t = Math.floor(at / m) * m, last = list[list.length - 1];
+      if (!last || t > last[0]) { list.push([t, price, price, price, price, size]); if (list.length > 1500) list.splice(0, list.length - 1500); }
       else if (t === last[0]) { if (price > last[2]) last[2] = price; if (price < last[3]) last[3] = price; last[4] = price; last[5] += size; }
-      else { for (let i = cs.length - 2; i >= Math.max(0, cs.length - 4); i--) if (cs[i][0] === t) { if (price > cs[i][2]) cs[i][2] = price; if (price < cs[i][3]) cs[i][3] = price; cs[i][5] += size; break; } }
+      else { for (let i = list.length - 2; i >= Math.max(0, list.length - 4); i--) if (list[i][0] === t) { if (price > list[i][2]) list[i][2] = price; if (price < list[i][3]) list[i][3] = price; list[i][5] += size; break; } }
+    }
+    function fold(at, price, size) {
+      if (got) into(cs, at, price, size);       // until the candles have been read, a trade only moves the price above the chart
+      if (pend) into(pend, at, price, size);    // trades heard while a read is on its way are folded onto its answer
       if (at >= lastAt) { prevPrice = lastPrice; lastPrice = price; lastAt = at; }
     }
+    /* ----- the model's lean (lib/predict.js): asked for the average at the widths it guesses. Until it has 30 days of live
+       record that beats chance, only an admin is shown it (marked as a preview) and everyone else reads "Coming soon";
+       then this chart asks no more than twice a minute. ----- */
+    let soon = false;
+    function sayLean() {
+      const el = $('.fc-lean'), L = lean;
+      if (!L) { el.hidden = !soon; el.textContent = soon ? '⚛️ Quantum lean · Coming soon' : ''; return; }
+      const pct = (v) => (v == null ? '—' : v.toFixed(1) + '%'), day = (t) => { try { return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }); } catch { return ''; } };
+      const g = L.guess, r = L.record || {}, o = L.overall || {}, b = L.backtest;
+      el.textContent = (L.preview ? '👑 Admin preview · ' : '') + 'Quantum lean · ' + (g ? (g.lean === 'up' ? '▲ ' : '▼ ') + Math.round((g.lean === 'up' ? g.pUp : 1 - g.pUp) * 100) + '% this ' + L.tf + ' candle closes ' + (g.lean === 'up' ? 'above ' : 'below ') + px(g.ref) : 'no guess for this candle') +
+        ' · live record ' + (r.n ? r.right + ' of ' + r.n + ' right (' + pct(r.pct) + ')' + (r.since ? ' since ' + day(r.since) : '') + ', candles closed up ' + pct(r.upPct) : 'none scored yet') +
+        (o.n ? ' · all markets ' + o.right + ' of ' + o.n + ' (' + pct(o.pct) + ')' : '') +
+        (b && b.n ? ' · back-test ' + b.right + ' of ' + b.n + ' (' + pct(b.pct) + ')' : '') + ' · ' + (L.note || 'Not advice.') +
+        (L.preview ? ' Everyone else sees “Coming soon”. ' + ((L.gate && L.gate.why) || '') : '');
+      el.hidden = false;
+    }
+    async function askLean() {
+      if (soon) return;   // told once: nothing more is asked, and "Coming soon" stays under every chart
+      const key = sym + '|' + tf, want = venue === ALL && LEAN_TFS.includes(tf);
+      if (!want) { if (lean) { lean = null; sayLean(); drawSoon(); } leanKey = ''; return; }
+      if (leanKey === key && (lean === null || Date.now() - leanAt < 30e3)) return;   // not open: asked once a chart; open: twice a minute
+      leanKey = key; leanAt = Date.now();
+      if (lean && (lean.sym !== sym || lean.tf !== tf)) { lean = null; sayLean(); }   // another chart's lean is not this one's
+      let j = null; try { const r = await fetch('/api/predict?sym=' + sym + '&tf=' + tf, { credentials: 'same-origin' }); j = r.ok ? await r.json() : null; } catch {}
+      if (dead || leanKey !== key) return;
+      if (j && j.soon) { soon = true; lean = null; sayLean(); drawSoon(); return; }
+      lean = j && (j.ready || j.preview) ? j : null; sayLean(); drawSoon();
+    }
+    // who is shown it is asked once a page (public/chartta.js keeps the answer), so "Coming soon" shows at any venue and width
+    withTA((TA) => { if (TA.access) TA.access().then((a) => { if (!dead && a && a.lean === 'soon') { soon = true; lean = null; sayLean(); } }); });
     function listen(mine) {
       if (es) { try { es.close(); } catch {} es = null; }
       if (dead || document.hidden || !('EventSource' in window)) return;
@@ -307,16 +373,27 @@
       es.onerror = () => { if (mine !== gen) return; if (es && es.readyState === 2) { state = 'down'; why = why || 'The live feed could not be opened. Trying again.'; setTimeout(() => { if (mine === gen && !dead) listen(mine); }, 5000); } facts(); };
     }
     async function load(quiet) {
-      const mine = quiet ? gen : ++gen;
-      if (!quiet) { state = 'loading'; why = ''; cs = []; lastPrice = prevPrice = null; lastAt = 0; heard = []; span = SHOWN * ms(); tEnd = null; yMode = 'fit'; press(); draw(); facts(); }
+      const mine = quiet ? gen : ++gen, key = sym + '|' + venue + '|' + tf;
+      if (!quiet) {
+        state = 'loading'; why = ''; cs = []; got = false; lastPrice = prevPrice = null; lastAt = 0; heard = []; span = SHOWN * ms(); tEnd = null; ahead = false; yMode = 'fit';
+        // the same chart read a moment ago is drawn at once, and replaced when the fresh answer lands
+        const c = SEEN.get(key); if (c && Date.now() - c.at < SEEN_MS && c.candles.length) { cs = c.candles.map((k) => k.slice()); got = true; }
+        press(); draw(); facts();
+        listen(mine);   // the live feed opens beside the read, not after it
+      }
+      pend = [];
       let j = null;
-      try { const r = await fetch('/api/live/candles?sym=' + sym + '&venue=' + venue + '&tf=' + tf, { credentials: 'same-origin' }); j = r.ok ? await r.json() : null; } catch {}
+      try { j = await (takeWarm(key) || fetch('/api/live/candles?sym=' + sym + '&venue=' + venue + '&tf=' + tf, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null))); } catch {}
       if (dead || mine !== gen) return;
+      const heardNow = pend || []; pend = null;
       if (j && Array.isArray(j.candles)) {
         meta = j; if (j.at) skew = j.at - Date.now();
         // trades that arrived while the candles were being read are kept: they are folded onto the answer
-        const late = cs.filter((c) => !j.candles.length || c[0] >= j.candles[j.candles.length - 1][0]);
-        cs = j.candles.map((c) => c.slice());
+        const late = heardNow.filter((c) => !j.candles.length || c[0] >= j.candles[j.candles.length - 1][0]);
+        cs = j.candles.map((c) => c.slice()); got = true;
+        SEEN.set(key, { at: Date.now(), candles: j.candles }); if (SEEN.size > 24) SEEN.delete(SEEN.keys().next().value);
+        // answered from what the server held while it reads the venue again: that read is asked for once, quietly
+        if (j.settling && !quiet) setTimeout(() => { if (mine === gen && !dead) load(true); }, 1500);
         for (const c of late) { const last = cs[cs.length - 1]; if (last && c[0] === last[0]) { last[2] = Math.max(last[2], c[2]); last[3] = Math.min(last[3], c[3]); last[4] = c[4]; last[5] = Math.max(last[5], c[5]); } else if (!last || c[0] > last[0]) cs.push(c); }
         why = j.why || ''; state = j.collecting === false ? 'down' : state === 'loading' ? 'ready' : state;
         if (lastPrice == null && cs.length) { lastPrice = cs[cs.length - 1][4]; prevPrice = cs.length > 1 ? cs[cs.length - 2][4] : null; }
@@ -332,7 +409,8 @@
       } else { state = 'down'; why = 'The chart could not be read. Trying again.'; setTimeout(() => { if (mine === gen && !dead) load(false); }, 8000); }
       draw(); facts();
       if (ta && !quiet) ta.refresh();
-      if (!quiet && state !== 'down') listen(mine);
+      if (state === 'down' && j && es) { try { es.close(); } catch {} es = null; }   // the collectors are off: there is no feed to wait on
+      if (!quiet) askLean();
     }
     const api = {
       set(o) {
@@ -347,7 +425,7 @@
     // a hidden tab lets its stream go and reads the chart again when it is looked at
     const vis = () => { if (dead) return; if (document.hidden) { if (es) { try { es.close(); } catch {} es = null; } } else load(false); };
     document.addEventListener('visibilitychange', vis);
-    factT = setInterval(() => { facts(); if (tEnd == null) drawSoon(); }, 1000);
+    factT = setInterval(() => { facts(); if (tEnd == null || ahead) drawSoon(); if (lean) askLean(); }, 1000);
     load(false);
     return api;
   }

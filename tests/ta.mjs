@@ -25,10 +25,10 @@ const near = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-9);
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
 const sha = (t) => createHash('sha256').update(String(t)).digest('hex');
 const made = [];
-function mkUser(name, verified) {
+function mkUser(name, verified, id) {   // id: the admin account on the runner's server (987654)
   db.prepare('DELETE FROM users WHERE username = ?').run(name);
-  const cols = 'username, created_at, avatar, auto_named' + (verified ? ', holder_verified_at, holder_state' : '');
-  const vals = [name, Date.now(), '🧪', 0].concat(verified ? [Date.now(), 'ok'] : []);
+  const cols = (id ? 'id, ' : '') + 'username, created_at, avatar, auto_named' + (verified ? ', holder_verified_at, holder_state' : '');
+  const vals = (id ? [id] : []).concat([name, Date.now(), '🧪', 0], verified ? [Date.now(), 'ok'] : []);
   db.prepare('INSERT INTO users (' + cols + ') VALUES (' + vals.map(() => '?').join(',') + ')').run(...vals);
   const uid = db.prepare('SELECT id FROM users WHERE username = ?').get(name).id; made.push(uid);
   const raw = randomBytes(24).toString('hex');
@@ -249,6 +249,11 @@ try {
     const yes = await api(q, { cookie: fan.cookie });
     check('a verified member is answered', yes.status === 200 && yes.j && Array.isArray(yes.j.signals) && Array.isArray(yes.j.patterns) && yes.j.kind === 'live' && yes.j.tf === '1s', yes.status + ' ' + yes.text.slice(0, 120));
     check('  ...with no candles heard yet it says so instead of inventing anything', yes.j && yes.j.ok === false && typeof yes.j.why === 'string' && yes.j.why.length > 10 && yes.j.signals.length === 0 && yes.j.record === null, yes.j && yes.j.why);
+    check('  ...and while the signals are in testing a member gets the patterns, no dots, and “Coming soon”', yes.j && yes.j.signalsSoon === true && /^Coming soon\./.test(yes.j.soon) && /30 days/.test(yes.j.soon) && !yes.j.learned && yes.j.signals.length === 0, yes.j && yes.j.soon);
+    const boss = mkUser('__ta_admin', true, 987654), adm = await api(q, { cookie: boss.cookie });
+    check('  ...the admin alone is answered the dots, with what has been learned from them (nothing scored yet: a count of none, never 0%)', adm.status === 200 && adm.j && !adm.j.signalsSoon && adm.j.learned && adm.j.learned.preview === true && adm.j.learned.record.all.n === 0 && adm.j.learned.record.all.pct === null && adm.j.learned.gate.ready === false && adm.j.learned.gate.need === 30, adm.text.slice(0, 160));
+    const st = await api('/api/predict/state'), st2 = await api('/api/predict/state', { cookie: fan.cookie }), st3 = await api('/api/predict/state', { cookie: boss.cookie });
+    check('  ...and the page is told who it is: “soon” for a visitor and a member, “admin” for the admin', st.j && st.j.signals === 'soon' && st.j.lean === 'soon' && st2.j.signals === 'soon' && st2.j.lean === 'soon' && st3.j.signals === 'admin' && st3.j.lean === 'admin' && /no-store/.test(st3.headers.get('cache-control') || ''), [st.j, st2.j, st3.j]);
     check('  ...with the notice, and never kept by a cache', yes.j && /Not financial advice/.test(yes.j.note) && /no-store/.test(yes.headers.get('cache-control') || ''), yes.headers.get('cache-control'));
     db.prepare('UPDATE users SET holder_verified_at = NULL WHERE id = ?').run(fan.id);
     const lost = await api(q, { cookie: fan.cookie });
@@ -274,7 +279,7 @@ try {
     const CT = PUB('chartta.js'), FC = PUB('fastchart.js'), OC = PUB('chart.js'), CSS = PUB('styles.css');
     const said = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     check('the route sits behind the sign-in check and the verified-member check, before anything is read', /if \(!me\) return bad\(res, 'sign in first', 401\);\s*\n\s*\/\/[^\n]*\n\s*if \(blockReadOnly\(res, me\)\) return;/.test(LIB) && LIB.indexOf('blockReadOnly(res, me)') < LIB.indexOf('await (kind ==='));
-    check('the server hands it the same gate as Paper Trading', /createTA\(\{ send, bad, rateLimit, blockReadOnly, now, live: TA_READ\.live, pair: TA_READ\.pair \}\)/.test(SRC) && /if \(p === '\/api\/ta'\) return TA\.api\(req, res, p, me, url\);/.test(SRC));
+    check('the server hands it the same gate as Paper Trading', /createTA\(\{ send, bad, rateLimit, blockReadOnly, now, live: TA_READ\.live, pair: TA_READ\.pair, signalsFor,/.test(SRC) && /const signalsFor = \(u\) => PREDICT\.access\(isAdmin\(u\)\)\.signals;/.test(SRC) && /if \(p === '\/api\/ta'\) return TA\.api\(req, res, p, me, url\);/.test(SRC));
     check('it reads no new source: the live chart’s candles, the pool chart’s, GeckoTerminal’s through the existing reader', /LIVE\.candles\(venue, sym, tf\)/.test(SRC) && /let d = await buildCandles\(pair, token, tf, hours\);\n[^\n]*POOLAVG\.chart\([^\n]*\n\s*return shape\(d, /.test(SRC) && /let d = await mc\(\)\.candles\(chain, pp\.addr, tf, hours, tq \? tq\.addr : undefined\);\n[^\n]*POOLAVG\.chart\([^\n]*\n\s*return shape\(d, /.test(SRC) && !/fetch\(|https?:\/\//.test(said(LIB)));
     check('both switches are off until someone turns them on, and remembered on the device', /patterns: !!\(r && r\.patterns\), signals: !!\(r && r\.signals\)/.test(CT) && /'jsi:chart-ta'/.test(CT) && /return \{ patterns: false, signals: false \}/.test(CT));
     check('each switch is a button with a tip that says who it is for', /data-ta="' \+ k \+ '" aria-pressed="false" data-tip="/.test(CT) && (CT.match(/Verified members: /g) || []).length === 2);
@@ -313,7 +318,7 @@ try {
     check('  ...and never more than ' + LN.MAX_LINES + ' lines a chart: the newest are kept', LN.MAX_LINES === 100 && LN.clean(Array.from({ length: 115 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 }))).length === LN.MAX_LINES && LN.clean(Array.from({ length: 115 }, (_, i) => ({ a: [i, 1], b: [i, 2], c: 0 })))[0].a[0] === 15 && LN.clean('nope').length === 0);
     check('a press counts as on a line by its distance to the line between the two ends, not to the endless line', near(LN.dist(5, 3, 0, 0, 10, 0), 3) && near(LN.dist(13, 4, 0, 0, 10, 0), 5) && near(LN.dist(2, 2, 2, 2, 2, 2), 0));
     check('Draw is a third switch for everyone, off until pressed', /data-draw aria-pressed="false" data-tip="Draws on the chart, freehand or straight\. Tap a drawing to recolour or delete it">✏️ Draw<\/button>/.test(CT) && !/Verified members: [^']*[Dd]raws a line/.test(CT));
-    check('the lines live on the device and nowhere else: one key, and no request carries them', LN.KEY === 'jsi:chart-lines' && /localStorage\.setItem\(LKEY, JSON\.stringify\(s\)\)/.test(CT) && (CT.match(/fetch\(/g) || []).length === 2 && /fetch\('\/api\/ta\?' \+ q \+ \(on\.patterns && wide > 1 \? '&wide=' \+ wide : ''\),/.test(CT)
+    check('the lines live on the device and nowhere else: one key, and no request carries them', LN.KEY === 'jsi:chart-lines' && /localStorage\.setItem\(LKEY, JSON\.stringify\(s\)\)/.test(CT) && (CT.match(/fetch\(/g) || []).length === 3 && /fetch\('\/api\/predict\/state', \{ credentials: 'same-origin' \}\)/.test(CT) && /fetch\('\/api\/ta\?' \+ q \+ \(on\.patterns && wide > 1 \? '&wide=' \+ wide : ''\),/.test(CT)
       // the only other request is a signal alert's, and it carries the chart's question, a colour and where the chart is: never a line
       && /fetch\('\/api\/ta\/alerts', \{ method,/.test(CT) && /alCall\('POST', \{ query: q, dir: alDir, href: location\.pathname \+ location\.search, name: opt\.name \? opt\.name\(\) : '' \}\)/.test(CT) && /alCall\('DELETE', \{ id: Number\(x\.dataset\.alDel\) \}\)/.test(CT) && /alCall\('GET'\)/.test(CT));
     check('while a line is being made or is selected the bar shows: the tools and six colours, then Undo or Delete, Done, and Delete all', /const L = lines\(\), s = sel != null \? L\[sel\] : null, show = drawing \|\| !!s;/.test(CT) && /data-line="delete"[^>]*>🗑 Delete ' \+ word \+ '</.test(CT) && /data-line="undo"[^>]*>↩️ Undo</.test(CT) && /data-line="done"[^>]*>✅ Done</.test(CT) && /data-line="all"[^>]*>🧹 Delete all /.test(CT));

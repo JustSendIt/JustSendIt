@@ -112,11 +112,11 @@ for (const f of [WJ, WL]) try { rmSync(f, { force: true }); } catch {}
 // 3. the admin page
 try {
   const A = PUB('admin.html');
-  const part = A.slice(A.indexOf('id="adm-watch"'), A.indexOf('<!-- daily active users'));
+  const part = A.slice(A.indexOf('id="adm-watch"'), A.indexOf('id="adm-perf"'));
   check('the admin page has the watchdog section (hidden until the admin is known), its script after auth.js, every button described, and the gate keeps adminwatch.js to the admin',
     /<section class="card adm-ov adm-watch" id="adm-watch" hidden aria-labelledby="adm-watch-h">/.test(A) && A.indexOf('src="auth.js"') < A.indexOf('src="adminwatch.js"')
     && [...part.matchAll(/<button[^>]*>/g)].length === 1 && [...part.matchAll(/<button[^>]*>/g)].every((x) => /data-tip="[^"]{8,}"/.test(x[0]))
-    && /'adminapps\.js', 'adminwatch\.js'\]\.find\(/.test(SRC) && /id="adm-watch-all" data-tip="/.test(PUB('adminwatch.js')));
+    && /'adminapps\.js', 'adminwatch\.js', 'adminperf\.js'\]\.find\(/.test(SRC) && /id="adm-watch-all" data-tip="/.test(PUB('adminwatch.js')));
 } catch (e) { check('the page checks ran', false, e && e.message); }
 
 for (const id of made) try { db.prepare('DELETE FROM users WHERE id = ?').run(id); } catch {}
