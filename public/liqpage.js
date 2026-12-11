@@ -39,14 +39,14 @@
         '<span class="lb-oi">' + (f ? big(m.openInterestUsd) + ' leveraged' : 'leverage: not read') + '</span></button>';
     }).join('');
   }
-  /* ----- the same balls along a chart's price -----
-     Owner, 2026-12-11: "Have the Liquidity balls also show on the chart line as well." The live chart (fastchart.js) and the
-     Liquidity Map (liqmap.js) each attach one of these. A ball sits on the price at a moment and is that moment's own reading
+  /* ----- the same balls on the map's price line -----
+     Owner, 2026-12-11: "Have the Liquidity balls also show on the chart line as well", then "only apply to the liquidity chart
+     feature": the Liquidity Map (liqmap.js), not the live chart. A ball sits on the price at a moment and is that moment's own reading
      from /api/liquidity/lean: OKX's accounts for the colour, OKX's open interest for the size, against the largest of the three
      coins. The newest reading rides the price now, with its share written over it. As many are drawn as fit without touching,
      on round times, so they hold still while the chart is dragged. Each carries an arrow: its colour is not the only sign.
-     attach({ sym, per, redraw }): .draw(ctx, g) with g = { W, right, bottom, fs, at(t) → {x, y} or null, live: {x, y} or null } */
-  const PER = { '5m': 5 * 60e3, '1h': 3600e3, '1d': 86400e3 }, STEPS = [1, 2, 3, 4, 6, 12, 24, 48, 96, 144, 288], KEY = 'jsi:chart-balls';
+     attach({ sym, redraw }): .draw(ctx, g) with g = { W, right, bottom, fs, at(t) → {x, y} or null, live: {x, y} or null } */
+  const PER = 5 * 60e3, STEPS = [1, 2, 3, 4, 6, 12, 24, 48, 96, 144, 288], KEY = 'jsi:map-balls';
   let shown = true; try { shown = localStorage.getItem(KEY) !== '0'; } catch {}
   const isOn = () => shown;
   function setOn(v) { shown = !!v; try { if (shown) localStorage.removeItem(KEY); else localStorage.setItem(KEY, '0'); } catch {} }
@@ -59,7 +59,7 @@
     const last = () => rows[rows.length - 1] || null;
     async function poll() {
       clearTimeout(timer); if (dead || !shown) return;
-      const k = o.sym() + '&per=' + o.per();
+      const k = o.sym();
       if (k !== key) { key = k; rows = []; hits = []; tries = 0; }
       if (!document.hidden) try {
         const r = await fetch('/api/liquidity/lean?sym=' + k + (rows.length ? '&since=' + (last()[0] - 1) : ''), { credentials: 'same-origin' }), j = r.ok ? await r.json() : null;
@@ -85,13 +85,13 @@
     }
     function draw(ctx, g) {
       hits = [];
-      const end = last(); if (!shown || !end || key !== o.sym() + '&per=' + o.per()) return;
-      const per = PER[o.per()], R = Math.max(16, Math.min(22, g.fs * 1.3)), wide = (oi) => { const f = size(oi, most); return Math.max(6, R * (f || MIN_F)); };   // never too small for its arrow
-      const room = Math.max(26, wide(end[2]) * 2.9), k = stride((per / (g.W.t1 - g.W.t0)) * g.right, room);
+      const end = last(); if (!shown || !end || key !== o.sym()) return;
+      const R = Math.max(16, Math.min(22, g.fs * 1.3)), wide = (oi) => { const f = size(oi, most); return Math.max(6, R * (f || MIN_F)); };   // never too small for its arrow
+      const room = Math.max(26, wide(end[2]) * 2.9), k = stride((PER / (g.W.t1 - g.W.t0)) * g.right, room);
       // the newest reading, on the price now: only while it is still a reading of now
-      const age = Date.now() - end[0], live = g.live && end && age < Math.max(3 * per, 3600e3) && lean(end[1]) ? { x: Math.min(g.live.x, g.right - wide(end[2]) - 3), y: g.live.y, r: wide(end[2]), row: end, live: true } : null;
+      const age = Date.now() - end[0], live = g.live && end && age < 3600e3 && lean(end[1]) ? { x: Math.min(g.live.x, g.right - wide(end[2]) - 3), y: g.live.y, r: wide(end[2]), row: end, live: true } : null;
       for (const row of rows) {
-        if (row[0] < g.W.t0 || row[0] > g.W.t1 || Math.floor(row[0] / per) % k) continue;
+        if (row[0] < g.W.t0 || row[0] > g.W.t1 || Math.floor(row[0] / PER) % k) continue;
         const at = g.at(row[0]); if (!at || !lean(row[1])) continue;
         if (at.x < 4 || at.x > g.right - 4 || (live && Math.abs(at.x - live.x) < room)) continue;
         hits.push({ x: at.x, y: at.y, r: wide(row[2]), row });
@@ -115,12 +115,11 @@
       for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d <= Math.max(h.r + 3, 12) && d < near) { best = h; near = d; } }
       if (!best) return null;
       const [t, pct, oi] = best.row, l = lean(pct), d = new Date(t), today = d.toDateString() === new Date().toDateString();
-      const when = o.per() === '1d' ? d.toLocaleDateString([], { month: 'short', day: 'numeric' }) : d.toLocaleString([], Object.assign(today ? {} : { month: 'short', day: 'numeric' }, { hour: 'numeric', minute: '2-digit' }));
+      const when = d.toLocaleString([], Object.assign(today ? {} : { month: 'short', day: 'numeric' }, { hour: 'numeric', minute: '2-digit' }));
       return { html: '<b>' + says(l) + '</b><br>' + esc(when) + ' · OKX accounts<br><i>' + (oi ? big(oi) + ' leveraged on OKX' : 'leverage: not read') + '</i>' };
     }
     poll();
-    return { draw, tipAt, refresh: () => { if (o.sym() + '&per=' + o.per() !== key || !timer) poll(); }, flip: () => { if (shown) poll(); else { clearTimeout(timer); timer = null; hits = []; } o.redraw(); },
-      says: () => { const e = last(), l = shown && e ? lean(e[1]) : null; return l ? ' ' + e[1].toFixed(1) + '% of OKX accounts are long.' : ''; }, stop: () => { dead = true; clearTimeout(timer); } };
+    return { draw, tipAt, refresh: () => { if (o.sym() !== key || !timer) poll(); }, flip: () => { if (shown) poll(); else { clearTimeout(timer); timer = null; hits = []; } o.redraw(); }, stop: () => { dead = true; clearTimeout(timer); } };
   }
   window.LiqBalls = { size, lean, html: ballsHtml, MIN_F, FULL_AT, attach, stride, isOn, setOn, KEY };
 

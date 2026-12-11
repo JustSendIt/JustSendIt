@@ -24,7 +24,7 @@
 (function () {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'jsi:chart-ta';
-  const UP = '#c6f000', DOWN = '#ff5d5d', FLAT = '#ffb340', LEVEL = '#38e8ff';
+  const UP = '#c6f000', DOWN = '#ff5d5d', FLAT = '#ffb340', LEVEL = '#38e8ff', HEART = '#f2f6ec';
   const NOTE_REST = 'Patterns and dots are a best estimate from maths on this chart’s own candles, using standard technical-analysis rules. They can be wrong and often are. Entertainment only.';
   const NOTE = 'Not financial advice. ' + NOTE_REST;
   const LAYERS = [['patterns', '📐 Patterns', 'Verified members: draws chart patterns, support and resistance on this chart'], ['signals', '🚦 Signals', 'Verified members: green and red dots where four or more rules agree']];
@@ -533,6 +533,17 @@
           ctx.lineWidth = 2; if (p.path) ctx.setLineDash([4, 4]);
           for (const [a, b] of p.lines) { ctx.beginPath(); ctx.moveTo(g.x(a[0]), g.y(a[1])); ctx.lineTo(g.x(b[0]), g.y(b[1])); ctx.stroke(); }
           ctx.setLineDash([]);
+          // a wedge's heart line, halfway between its two sides: pale and dashed, on a dark edge so it reads over the candles
+          if (p.heart) {
+            const [[ta0, v0], [tb0, v1]] = p.heart, hx0 = g.x(ta0), hy0 = g.y(v0), hx1 = g.x(tb0), hy1 = g.y(v1);
+            ctx.beginPath(); ctx.moveTo(hx0, hy0); ctx.lineTo(hx1, hy1);
+            ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,3,1,0.7)'; ctx.stroke();
+            ctx.lineWidth = 2; ctx.strokeStyle = HEART; ctx.setLineDash([8, 5]); ctx.stroke(); ctx.setLineDash([]);
+            const tip = '<b>Heart line</b> · ' + esc(p.name) + '<br>Halfway between its two sides: ' + esc(fmt(v1)) + ' at the newest candle.<br><i>A best estimate from maths. Not advice.</i>';
+            // it answers a pointer all along the part that is on screen
+            const a = Math.max(hx0, g.left), b = Math.min(hx1, g.right); for (let x = a; x <= b; x += 16) hits.push({ x, y: hy0 + ((hy1 - hy0) * (x - hx0)) / Math.max(1, hx1 - hx0), r: 10, html: tip });
+            if (b - a > 130) { const lx = a + 6, hl = label(ctx, '♥ heart line', lx, hy0 + ((hy1 - hy0) * (lx - hx0)) / Math.max(1, hx1 - hx0), HEART, g); hits.push({ x: hl.x, y: hl.y, r: Math.max(14, hl.w / 2), html: tip }); }
+          }
           // the name sits at the top of the shape's newest end, and answers a pointer with what the shape is
           const ends = p.lines.map((l) => l[1]).concat(p.path ? [p.path[p.path.length - 1]] : []), top = ends.reduce((m, e) => (g.y(e[1]) < g.y(m[1]) ? e : m), ends[0]);
           const lb = label(ctx, ARROW[p.bias] + p.name + (p.state === 'forming' ? '' : ' ✓'), g.x(top[0]) - 90, g.y(top[1]) - 14, col, g);

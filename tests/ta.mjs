@@ -177,6 +177,19 @@ try {
     check('flat highs over rising lows: an ascending triangle, leaning up', at && at.kind === 'ascending-triangle' && at.bias === 'up' && at.state === 'forming', at && at.kind + ':' + at.state);
     const dtri = TA.analyse(flip(tri, 220), {}).patterns.find((p) => /triangle|wedge|channel/.test(p.kind));
     check('  ...flat lows under falling highs: a descending triangle', dtri && dtri.kind === 'descending-triangle' && dtri.bias === 'down', dtri && dtri.kind);
+    /* a wedge and its heart line (owner, 2026-12-11: "show the heart line on wedge signals") */
+    const wcs = mk(path2(108, [[99, 20], [112, 7], [104, 5], [115, 7], [109, 5], [118, 7], [114, 5], [121, 7], [119, 5], [121, 4]]));
+    const rw = TA.analyse(wcs, {}).patterns.find((p) => /wedge/.test(p.kind)), fw = TA.analyse(flip(wcs, 220), {}).patterns.find((p) => /wedge/.test(p.kind));
+    check('highs and lows rising but squeezing together: a rising wedge, and upside down a falling one', rw && rw.kind === 'rising-wedge' && rw.bias === 'down' && fw && fw.kind === 'falling-wedge' && fw.bias === 'up', rw && rw.kind + ' ' + (fw && fw.kind));
+    const middle = (p) => [0, 1].every((k) => p.heart[k][0] === p.lines[0][k][0] && near(p.heart[k][1], (p.lines[0][k][1] + p.lines[1][k][1]) / 2, 1e-9));
+    check('  ...each carries its heart line: halfway between its two sides at both ends, and says so', rw.heart && fw.heart && middle(rw) && middle(fw) && rw.lines.length === 2 && /The dashed heart line is halfway between the two sides\./.test(rw.what));
+    check('  ...and no other shape does', [ch, fc, at, dtri].every((p) => p.heart === null && !/heart line/.test(p.what)));
+    const long = []; for (const c of wcs) for (let q = 0; q < 2; q++) { const o = q ? (c[1] + c[4]) / 2 : c[1], e = q ? c[4] : (c[1] + c[4]) / 2; long.push([T0 + long.length * MIN, o, Math.max(o, e) + 0.1, Math.min(o, e) - 0.1, e, 10]); }
+    const ww = TA.widePatterns(long, 2, MIN).patterns.find((p) => /wedge/.test(p.kind));
+    check('  ...the wider view’s wedge too', ww && ww.heart && middle(ww), ww && ww.kind);
+    const CTA = PUB('chartta.js');
+    check('  ...drawn dashed and pale over a dark edge, named, with a pointer card that gives its price', /if \(p\.heart\) \{/.test(CTA) && /ctx\.strokeStyle = HEART; ctx\.setLineDash\(\[8, 5\]\)/.test(CTA) && /'♥ heart line'/.test(CTA) && /Halfway between its two sides: ' \+ esc\(fmt\(v1\)\)/.test(CTA));
+    check('  ...and every guide says what it is', ['about.html', 'whitepaper.html', 'llms.txt', 'sendy.js'].map(PUB).concat(readFileSync(path.join(ROOT, 'README.md'), 'utf8')).every((d) => /heart line/.test(d) && /halfway between/.test(d)));
     const flat = Array.from({ length: 60 }, (_, i) => 100 + (i % 2 ? 0.1 : -0.1));
     const fl = TA.analyse(mk(flat.concat(line(100, 108, 8), line(108, 107.5, 10)), 0.05), {}).patterns.find((p) => /flag/.test(p.kind));
     check('a fast move then a tight drift against it: a bull flag, with its pole', fl && fl.kind === 'bull-flag' && fl.bias === 'up' && fl.lines.length === 3 && /pole/.test(fl.what), fl && fl.kind);

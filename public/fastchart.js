@@ -71,14 +71,12 @@
         '<div class="lm-ranges" role="group" aria-label="Chart">' +
           '<button type="button" class="lm-range" data-style="candles" aria-pressed="true" data-tip="Draws each stretch of time as a candle">Candles</button>' +
           '<button type="button" class="lm-range" data-style="line" aria-pressed="false" data-tip="Draws the closing prices as one line">Line</button>' +
-          (window.LiqBalls ? '<button type="button" class="lm-range" data-act="balls" aria-pressed="' + LiqBalls.isOn() + '" data-tip="Shows along the price if more accounts are long or short">Liquidity balls</button>' : '') +
           '<button type="button" class="lm-range" data-act="reset" data-tip="Back to the newest trades, fitted to the screen">Reset</button>' +
         '</div>' +
         // chart tools (public/chartta.js fills these): patterns and signal dots for verified members, and lines anyone can draw
         '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools"></div></div>' +
       '<div class="cta-box" hidden></div>' +
       '<p class="sr-only fc-sr"></p>' +
-      '<p class="lm-note fc-balls"' + (window.LiqBalls && LiqBalls.isOn() ? '' : ' hidden') + '>🟢 More OKX accounts long. 🔴 More short. Bigger ball: more dollars in leverage.</p>' +
       '<p class="lm-note fc-note"></p>';
     const $ = (q) => box.querySelector(q);
     const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), tip = $('.lm-tip'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
@@ -88,12 +86,6 @@
     function win() {
       const t1 = tEnd == null ? edge() + span * 0.04 : tEnd;   // a little room after the candle being made
       return { t0: t1 - span, t1 };
-    }
-    // the candle a moment falls in, or null: the candles are in order, so halve the search
-    function candleAt(t) {
-      let a = 0, b = cs.length - 1;
-      while (a < b) { const k = (a + b + 1) >> 1; if (cs[k][0] <= t) a = k; else b = k - 1; }
-      const c = cs[a]; return c && t >= c[0] && t < c[0] + ms() ? c : null;
     }
     function press() {
       for (const b of box.querySelectorAll('[data-tf]')) b.setAttribute('aria-pressed', String(b.dataset.tf === tf));
@@ -150,10 +142,8 @@
         // where the price runs between two pixels (highs to lows, or the closes on a line chart): a label keeps off it
         span: (x0, x1) => { const ln = style === 'line' || cw < 2.4; let a = Infinity, b = -Infinity; for (const c of seen) { const xa = x(c[0]); if (xa + cw < x0 || xa > x1) continue; const t = y(ln ? c[4] : c[2]), u = y(ln ? c[4] : c[3]); if (t < a) a = t; if (u > b) b = u; } return b >= a ? [a, b] : null; },
         lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) };
-      // indicators first (public/indicators.js), then the long or short balls on the price (public/liqpage.js), then the patterns, dots and drawn lines over them
-      if (ind) ind.draw(ctx, geo);
-      if (balls) { const e = cs[cs.length - 1]; balls.draw(ctx, { W, right: plotW, bottom: priceH, fs, at: (t) => { const c = candleAt(t); return c && { x: geo.x(c[0]), y: y(c[4]) }; }, live: e[0] < W.t1 ? { x: geo.x(e[0]), y: y(lastPrice != null ? lastPrice : e[4]) } : null }); }
-      if (ta) ta.draw(ctx, geo);
+      // indicators first (public/indicators.js), then the patterns, dots and drawn lines over them
+      if (ind) ind.draw(ctx, geo); if (ta) ta.draw(ctx, geo);
       ctx.restore();
       // the last trade: a line across and its price on the scale
       const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
@@ -195,7 +185,7 @@
         b.querySelector('.fc-v-sh').textContent = sh == null ? '' : ' ' + sh + '%';   // its share of the average right now
         b.querySelector('.fc-v-w').textContent = (up ? ', feed up' : ', feed down') + (sh == null ? ', not in the average just now' : ' of the average');
       }
-      $('.fc-sr').textContent = p == null ? '' : sym + (venue === ALL ? ', the average of all venues: ' : ' on ' + vn + ': ') + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.' + (balls ? balls.says() : '');
+      $('.fc-sr').textContent = p == null ? '' : sym + (venue === ALL ? ', the average of all venues: ' : ' on ' + vn + ': ') + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.';
       if (opt.onPrice) opt.onPrice({ sym, venue, price: p });   // null until one is read
     }
     function tell(e) {
@@ -204,7 +194,7 @@
       if (mx < 0 || mx > L.plotW || my < 0 || my > L.plotH) { hover = null; tip.hidden = true; drawSoon(); return; }
       hover = { x: mx, y: my };
       // a pattern's name, a candle mark or a dot under the pointer answers first
-      const th = (ta && ta.tipAt(mx, my)) || (balls && balls.tipAt(mx, my));
+      const th = ta && ta.tipAt(mx, my);
       tip.classList.toggle('cta-tip', !!th);
       if (th) { tip.innerHTML = th.html; tip.hidden = false; tip.style.left = '0px'; tip.style.top = '0px'; /* measured at the left edge: its width follows the room to its right */ tip.style.left = Math.max(4, Math.min(L.plotW + L.axis - tip.offsetWidth - 4, mx + 14)) + 'px'; tip.style.top = Math.max(4, Math.min(L.plotH - tip.offsetHeight - 4, my - 60)) + 'px'; drawSoon(); return; }
       const t = L.W.t0 + (mx / L.plotW) * (L.W.t1 - L.W.t0), m = ms(), c = L.seen.find((k) => t >= k[0] && t < k[0] + m);
@@ -279,13 +269,10 @@
       if (b.dataset.tf) api.set({ tf: b.dataset.tf });
       else if (b.dataset.venue) api.set({ venue: b.dataset.venue });
       else if (b.dataset.style) { style = b.dataset.style; press(); moved(); }
-      else if (b.dataset.act === 'balls') { LiqBalls.setOn(!LiqBalls.isOn()); b.setAttribute('aria-pressed', String(LiqBalls.isOn())); $('.fc-balls').hidden = !LiqBalls.isOn(); balls.flip(); }
       else if (b.dataset.act === 'reset') { span = SHOWN * ms(); tEnd = null; yMode = 'fit'; moved(); }
     };
     for (const bar of box.querySelectorAll('.lm-bar')) bar.addEventListener('click', onBar);
     let ta = null, ind = null;
-    // a reading every five minutes on the quick charts, hourly on the hours, daily on the days
-    const balls = window.LiqBalls ? LiqBalls.attach({ sym: () => sym, per: () => (ms() <= 15 * MIN ? '5m' : ms() <= 60 * MIN ? '1h' : '1d'), redraw: () => drawSoon() }) : null;
     withTA((TA) => {
       if (dead) return;
       ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), width: () => ms(), redraw: () => drawSoon(),
@@ -345,7 +332,6 @@
       } else { state = 'down'; why = 'The chart could not be read. Trying again.'; setTimeout(() => { if (mine === gen && !dead) load(false); }, 8000); }
       draw(); facts();
       if (ta && !quiet) ta.refresh();
-      if (balls && !quiet) balls.refresh();
       if (!quiet && state !== 'down') listen(mine);
     }
     const api = {
@@ -355,7 +341,7 @@
         if (sym + venue + tf !== was) load(false);
       },
       get: () => ({ sym, venue, tf }),
-      stop() { dead = true; gen++; if (ta) ta.stop(); if (ind) ind.stop(); if (balls) balls.stop(); if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
+      stop() { dead = true; gen++; if (ta) ta.stop(); if (ind) ind.stop(); if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     };
     const ro = 'ResizeObserver' in window ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(stage);
     // a hidden tab lets its stream go and reads the chart again when it is looked at

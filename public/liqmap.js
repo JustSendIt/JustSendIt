@@ -338,7 +338,7 @@
       clearTimeout(wantT);
       wantT = setTimeout(() => { const end = tEnd == null ? Date.now() : tEnd, t0 = end - span; if (t0 < loaded.from - 30e3 || everyFor(t0 - span * 0.5) < loaded.every) load(true); }, 260);
     }
-    const balls = withBalls ? LiqBalls.attach({ sym: () => sym, per: () => '5m', redraw: () => drawSoon() }) : null;   // five minutes apart, as far back as the map goes
+    const balls = withBalls ? LiqBalls.attach({ sym: () => sym, redraw: () => drawSoon() }) : null;
     const ro = 'ResizeObserver' in window ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(stage);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (last || 0) > 15e3) load(false); });
     load(true); timer = setInterval(() => load(false), 20e3);
