@@ -226,6 +226,8 @@ body:has(#mkt-tchain-p:not([hidden])) > .mv-strip { z-index: 299; }   /* the top
 .mkt-area { fill: var(--g-tint); stroke: none; }
 .mkt-guide { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 4 3; }
 .mkt-dot { fill: var(--green-bright); stroke: var(--ink-1); stroke-width: 2; }
+.mkt-tag rect { fill: var(--text); }
+.mkt-tag .mkt-ax { fill: var(--ink-1); font-weight: 800; }
 .mkt-wick { stroke-width: 1.2; }
 .mkt-wick.up { stroke: var(--green-bright); }
 .mkt-wick.dn { stroke: var(--red); }

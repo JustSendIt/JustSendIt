@@ -428,18 +428,34 @@
      so the line is drawn at the sample it is reading. */
   function drawCrosshair(ctx, cv, data) {
     const g = cv._geo, h = cv._hover;
-    if (!g || !h || h.i == null) return;
-    const pts = data.points || [];
-    const q = pts[h.i]; if (!q) return;
-    const x = g.px(q.t), y = g.py(q.p);
+    if (!g || !h) return;
+    const q = h.i == null ? null : (data.points || [])[h.i]; if (h.i != null && !q) return;
+    // on a marker or a pattern there is no sample being read: the lines then cross where the pointer is
+    const R = g.W - g.PAD.r, B = g.H - g.PAD.b, x = q ? g.px(q.t) : h.x, y = q ? g.py(q.p) : h.y;
+    if (!q && (x < g.PAD.l || x > R || y < g.PAD.t || y > B)) return;
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(x + 0.5, g.PAD.t); ctx.lineTo(x + 0.5, g.H - g.PAD.b); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(g.PAD.l, y + 0.5); ctx.lineTo(g.W - g.PAD.r, y + 0.5); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = g.col; ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+    if (q) {
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = g.col; ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+    /* where the lines meet the two scales (owner, 2026-12-11: "show the date of where a user is hovering over a chart on the
+       bottom x axis and the price on the y axis"): the date and time on one, the price on the other */
+    const fs = g.fs, secs = Number(data.tfSec) || 0, t = q ? q.t : g.t0 + ((x - g.PAD.l) / Math.max(1, R - g.PAD.l)) * (g.t1 - g.t0);
+    const p = q ? q.p : g.yMin + (1 - (y - g.PAD.t) / Math.max(1, B - g.PAD.t)) * (g.yMax - g.yMin);
+    ctx.font = MONO(fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    const when = fullTime(t * 1000, secs > 0 && secs <= 60), ww = ctx.measureText(when).width + 10, inside = (v) => clamp(v, ww / 2 + 2, Math.max(ww / 2 + 2, g.W - ww / 2));
+    let xc = inside(x);
+    if (h.card && xc + ww / 2 > h.card[0] && xc - ww / 2 < h.card[1]) { const L = h.card[0] - ww / 2 - 4, r = h.card[1] + ww / 2 + 4; if (inside(L) === L) xc = L; else if (inside(r) === r) xc = r; }
+    ctx.fillStyle = '#f2f6ec'; ctx.fillRect(xc - ww / 2, B + 1, ww, fs + 8); ctx.fillStyle = '#020301'; ctx.fillText(when, xc, B + 5 + fs / 2);
+    if (y >= g.PAD.t && y <= B) {
+      const say = fmtAxis(p, quoteUsd(data), data.quote, (g.yMax - g.yMin) / 40), pw = Math.max(g.PAD.r, ctx.measureText(say).width + 10), yc = clamp(y, g.PAD.t + fs / 2 + 3, B - fs / 2 - 3);
+      ctx.fillStyle = '#f2f6ec'; ctx.fillRect(g.W - pw, yc - fs / 2 - 3, pw, fs + 6); ctx.fillStyle = '#020301'; ctx.textAlign = 'left'; ctx.fillText(say, g.W - pw + 5, yc);
+    }
     ctx.restore();
   }
 
@@ -571,14 +587,16 @@
        annotating. The limit is the CARD, which it never leaves. */
     const pb = plot.getBoundingClientRect(), hb = host.getBoundingClientRect(), tb = tip.getBoundingClientRect();
     const dy = pb.top - hb.top;                     // where the plot sits inside the card
+    const g = (host.querySelector('canvas') || {})._geo;   // off the price scale too, where the pointer's price is, when there is room
     let left = x + 14;
-    if (left + tb.width > pb.width - 6) left = Math.max(6, x - tb.width - 14);
+    if (left + tb.width > (g ? g.W - g.PAD.r : pb.width - 6)) left = Math.max(6, x - tb.width - 14);
     let top = y - tb.height - 12;
     if (top < 4) top = y + 18;
     top = Math.min(top, hb.height - dy - tb.height - 4);
     top = Math.max(top, -dy + 4);
     tip.style.left = Math.round(left) + 'px';
     tip.style.top = Math.round(top) + 'px';
+    return g && top + tb.height > g.H - g.PAD.b ? [left, left + tb.width] : null;   // the stretch of the time scale it covers, for the pointer's date to keep clear of
   }
   function hideTip(host) { const t = host.querySelector('.oc-tip'); if (t) t.hidden = true; }
   /* A box that scrolls has to be reachable from a keyboard, and named when it is — but a tape that fits must not leave a dead
@@ -598,16 +616,17 @@
     if (!cv || cv._ptr) return;
     cv._ptr = true;
     const at = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    // the card first, then the lines: the date on the time scale keeps clear of the card
+    const read = (h, html, x, y, wide) => { h.card = showTip(host, html, x, y, wide); cv._hover = h; paint(host, true); };
     const move = (e) => {
       const d = host._data; if (!d || !cv._geo) return;
       if (cv._panning) return;              // a pan is a different gesture; it owns the pointer while it lasts
       const { x, y } = at(e);
       const th = cv._ta && cv._ta.tipAt(x, y);
-      if (th) { cv._hover = null; paint(host, true); showTip(host, th.html, th.x, th.y, true); cv.style.cursor = 'help'; return; }
+      if (th) { read({ x, y }, th.html, th.x, th.y, true); cv.style.cursor = 'help'; return; }
       const hit = (cv._hits || []).find(h => Math.hypot(h.x - x, h.y - y) <= h.r);
       if (hit) {
-        cv._hover = null; paint(host, true);
-        showTip(host, markerHTML(hit, d), hit.x, hit.y, true);
+        read({ x, y }, markerHTML(hit, d), hit.x, hit.y, true);
         cv.style.cursor = 'pointer';
         return;
       }
@@ -626,9 +645,7 @@
          nearest sample: a thinly-traded pool has real gaps between candles, and a distance rule turns
          those gaps into dead chart. */
       if (x < g.PAD.l - 4 || x > g.W - g.PAD.r + 4) { cv._hover = null; hideTip(host); paint(host, true); return; }
-      cv._hover = { i };
-      paint(host, true);
-      showTip(host, tipHTML(host, d, i), g.px(pts[i].t), g.py(pts[i].p), false);
+      read({ i }, tipHTML(host, d, i), g.px(pts[i].t), g.py(pts[i].p), false);
     };
     cv.addEventListener('pointermove', move);
     cv.addEventListener('pointerdown', move);

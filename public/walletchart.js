@@ -219,7 +219,7 @@
     const out = { value: tok('--diamond', '#9fe0ff'), invested: tok('--gold', '#ffb340'), axis: tok('--text-mute', '#949c8a'), grid: 'rgba(255,255,255,0.08)', cross: 'rgba(255,255,255,0.35)', fill: 'rgba(159,224,255,0.16)' };
     if (C.forced) {                             // forced colours: system colours read from probes, nothing of our own
       const probe = (c) => { const s = document.createElement('span'); s.style.color = c; s.style.position = 'absolute'; s.style.left = '-9999px'; document.body.appendChild(s); const v = getComputedStyle(s).color; s.remove(); return v; };
-      out.value = probe('CanvasText'); out.invested = probe('LinkText'); out.cross = probe('Highlight'); out.axis = out.value; out.grid = probe('GrayText'); out.fill = 'transparent';
+      out.value = probe('CanvasText'); out.invested = probe('LinkText'); out.cross = probe('Highlight'); out.axis = out.value; out.grid = probe('GrayText'); out.fill = 'transparent'; out.back = probe('Canvas');
     }
     return out;
   }
@@ -364,6 +364,11 @@
       ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = col.value; ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
     }
+    // the point's date on the time axis and its value on the value axis, as on every chart here (a value that is not known gets no tag)
+    ctx.font = axisFont(C); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    const fs = parseFloat(ctx.font) || 12, forced = !!C.forced, tag = (text, xc, yc, w) => { ctx.fillStyle = forced ? col.value : '#f2f6ec'; ctx.fillRect(xc - w / 2, yc - fs / 2 - 3, w, fs + 6); ctx.fillStyle = forced ? col.back : '#020301'; ctx.fillText(text, xc, yc); };
+    if (q.ms != null) { const when = dateOf(q.ms), w = ctx.measureText(when).width + 10; tag(when, clamp(x, w / 2, Math.max(w / 2, g.W - w / 2)), g.H - g.padB + 4 + fs / 2, w); }
+    if (q.value != null) { const usd = C.usd && C.ethUsd != null, say = fmtAxis(q.value, usd), w = Math.max(g.padL, ctx.measureText(say).width + 10); tag(say, w / 2, clamp(g.py(q.value), PAD.t + fs / 2 + 3, g.H - g.padB - fs / 2 - 3), w); }
     ctx.restore();
   }
   function repaint(C) { if (C.points && C.points.length >= 2) draw(C); else drawMessage(C, C.msg || 'Nothing to chart in this range.'); }

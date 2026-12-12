@@ -104,6 +104,9 @@
     const $ = (q) => box.querySelector(q);
     const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), tip = $('.lm-tip'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
     const ms = () => TF_MS[tf], nowS = () => Date.now() + skew;
+    // a time under the pointer, read as its candle's start (a day's candle: the day pointed at), and that time with its date
+    const slot = (t) => (ms() >= 1440 * MIN ? t : Math.floor(t / ms()) * ms());
+    const stamp = (t) => (ms() >= 1440 * MIN ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : dayOf(t) + ', ' + clock(t, ms() < MIN));
     const edge = () => (cs.length ? Math.max(nowS(), cs[cs.length - 1][0]) : nowS());   // the live edge: now, on the server's clock
 
     function win() {
@@ -129,8 +132,10 @@
          stretch (a third of a screen of it), so the time to come has prices beside it and nothing jumps as the last candle leaves */
       let fit = seen;
       if (ahead && cs.length) { const from = edge() - span * 0.3; if (from < W.t0) { fit = []; for (const c of cs) if (c[0] + m > from && c[0] < W.t1) fit.push(c); } }
+      // the pattern lines ahead of now fit on the price scale too (owner, 2026-12-11: "Scale the charts to fit the patterns ahead"), until the scale is dragged by hand
+      const far = yMode !== 'own' && ta && ta.range ? ta.range(W.t0, W.t1) : null;
       // the price scale is as wide as the widest price on it (each digit measured as a 0, so the scale holds still as prices tick)
-      let top = yMode === 'own' ? yHi : 0; for (const c of fit) if (c[2] > top) top = c[2];
+      let top = yMode === 'own' ? yHi : far ? far[1] : 0; for (const c of fit) if (c[2] > top) top = c[2];
       ctx.font = FONT(800, fs);
       const AXIS = Math.max(56, Math.ceil((ctx.measureText(px(top * 1.01).replace(/\d/g, '0')).width + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
       axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
@@ -138,18 +143,25 @@
       if (!fit.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); return; }
       let lo = Infinity, hi = -Infinity, vmax = 0;
       for (const c of fit) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2]; if (c[5] > vmax) vmax = c[5]; }
-      if (yMode === 'own') { lo = yLo; hi = yHi; } else { const pad = Math.max((hi - lo) * 0.08, hi * 0.0004); lo -= pad; hi += pad; }
+      if (far) { lo = Math.min(lo, far[0]); hi = Math.max(hi, far[1]); }
+      if (yMode === 'own') { lo = yLo; hi = yHi; } else { const pad = Math.max((hi - lo) * 0.08, hi * 0.0004); lo = Math.max(0, lo - pad); hi += pad; }
       const priceH = plotH * (1 - VOL), y = (p) => priceH - ((p - lo) / (hi - lo)) * priceH, x = (t) => ((t - W.t0) / (W.t1 - W.t0)) * plotW;
       const cw = (m / (W.t1 - W.t0)) * plotW;
+      const spanMs = W.t1 - W.t0;
+      /* where the pointer is, on both scales (owner, 2026-12-11: "show the date of where a user is hovering over a chart on the
+         bottom x axis and the price on the y axis"). The volume bars have no price beside them, so none is shown there. A
+         scale's own label is left out where one of these two sits. */
+      const hv = hover && hover.x < plotW && hover.y < plotH ? { half: Math.round(fs * 0.85), when: stamp(slot(W.t0 + (hover.x / plotW) * spanMs)) } : null;
+      if (hv) { ctx.font = FONT(800, fs); hv.w = ctx.measureText(hv.when).width + fs; hv.x = clamp(hover.x, hv.w / 2, Math.max(hv.w / 2, plotW - hv.w / 2)); hv.y = hover.y <= priceH ? clamp(hover.y, hv.half, priceH - hv.half) : null; }
       // the grid and the price scale
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
       const want = (hi - lo) / clamp(Math.floor(priceH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
       ctx.fillStyle = 'rgba(2,3,1,0.72)'; ctx.fillRect(plotW, 0, AXIS, h); ctx.fillRect(0, plotH, plotW, FOOT);
-      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
+      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); if (hv && hv.y != null && Math.abs(yy - hv.y) < fs * 1.5) continue; ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
       // the time scale: labels on round local times
-      const spanMs = W.t1 - W.t0, tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 7.7 * fs <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
+      const tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 7.7 * fs <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
       ctx.font = FONT(600, fs); ctx.textAlign = 'center';
-      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.9 || xx > plotW - fs * 2.9) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
+      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.9 || xx > plotW - fs * 2.9) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); if (hv && Math.abs(xx - hv.x) < hv.w / 2 + fs * 2.9) continue; ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
       // dragged ahead: the time to come is a faint band, and a dashed line says where now is
       if (ahead) {
@@ -234,8 +246,14 @@
         ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(242,246,236,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(plotW, yl); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.textAlign = 'right'; ctx.fillText(px(lp), w - 6, yl);
       }
-      if (hover && hover.x < plotW && hover.y < plotH) { ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1); }
-      layout = { lo, hi, plotW, plotH, priceH, W, seen, axis: AXIS, span: geo.span };
+      // the pointer's lines, and its date and price on the two scales
+      if (hv) {
+        ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1);
+        ctx.font = FONT(800, fs); ctx.textBaseline = 'middle';
+        ctx.fillStyle = INK; ctx.fillRect(hv.x - hv.w / 2, plotH + 1, hv.w, FOOT - 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'center'; ctx.fillText(hv.when, hv.x, plotH + FOOT / 2);
+        if (hv.y != null) { ctx.fillStyle = INK; ctx.fillRect(plotW, hv.y - hv.half, AXIS, hv.half * 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'right'; ctx.fillText(px(lo + (1 - hover.y / priceH) * (hi - lo)), w - 6, hv.y); }
+      }
+      layout = { lo, hi, plotW, plotH, priceH, W, seen, span: geo.span };
     }
     // a draw now, or soon if one has just happened. A timer, not an animation frame: a page in a hidden pane gets no frames
     function drawSoon() { if (drawT) return; const wait = 16 - (Date.now() - drawnAt); if (wait <= 0) draw(); else drawT = setTimeout(draw, wait); }
@@ -269,13 +287,13 @@
       $('.fc-sr').textContent = p == null ? '' : sym + (venue === ALL ? ', the average of all venues: ' : ' on ' + vn + ': ') + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.';
       if (opt.onPrice) opt.onPrice({ sym, venue, price: p });   // null until one is read
     }
-    /* The hover card keeps off the candles too. It sits beside the pointer where no candle is under it, else above the
+    /* The hover card keeps off the candles too, and off the price scale, where the pointer's price is. It sits beside the pointer where no candle is under it, else above the
        highs under it or below the lows; failing that at the nearest such place along the chart; failing that the same
        again as a narrower card. With candles everywhere a card could sit (a small or a stretched chart), no card is
        shown: its words are written under the chart instead. */
     const hush = () => { tip.hidden = true; const r = $('.fc-read'); if (!r.hidden) { r.hidden = true; r.textContent = ''; } };
     function seat(mx, my) {
-      const L = layout, w = tip.offsetWidth, h = tip.offsetHeight, maxX = L.plotW + L.axis - w - 4, maxY = L.plotH - h - 4;
+      const L = layout, w = tip.offsetWidth, h = tip.offsetHeight, maxX = L.plotW - w - 4, maxY = L.plotH - h - 4;
       if (maxX < 4 || maxY < 4) return null;
       const spot = (xx) => { const b = L.span(xx - 4, xx + w + 4); return !b ? clamp(my - h / 2, 4, maxY) : b[0] - h - 8 >= 4 ? b[0] - h - 8 : b[1] + 8 <= maxY ? b[1] + 8 : null; };
       for (const want of [mx + 14, mx - w - 14]) { if (want < 4 || want > maxX) continue; const yy = spot(want); if (yy != null) return { x: want, y: yy }; }
@@ -307,7 +325,7 @@
       if (th) { tip.innerHTML = th.html; putTip(mx, my); drawSoon(); return; }
       const t = L.W.t0 + (mx / L.plotW) * (L.W.t1 - L.W.t0), m = ms(), c = L.seen.find((k) => t >= k[0] && t < k[0] + m);
       const price = my <= L.priceH ? L.lo + (1 - my / L.priceH) * (L.hi - L.lo) : null;
-      tip.innerHTML = '<b>' + esc(m >= 1440 * MIN ? dayOf(t) : clock(c ? c[0] : t, m < MIN)) + '</b>' + (price == null ? '' : ' · ' + px(price)) + '<br>' +
+      tip.innerHTML = '<b>' + esc(m >= 1440 * MIN ? dayOf(t) : clock(c ? c[0] : slot(t), m < MIN)) + '</b>' + (price == null ? '' : ' · ' + px(price)) + '<br>' +
         (c ? 'O ' + px(c[1]) + ' · H ' + px(c[2]) + '<br>L ' + px(c[3]) + ' · C <span class="' + (c[4] >= c[1] ? 'lm-bid' : 'lm-ask') + '">' + px(c[4]) + '</span><br><i>volume ' + qty(c[5]) + ' ' + esc(sym) + '</i>' : t > edge() ? '<i>time to come</i>' : '<i>no trades in this ' + (m < MIN ? 'second' : 'stretch') + '</i>');
       putTip(mx, my);
       drawSoon();

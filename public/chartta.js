@@ -549,6 +549,19 @@
       }
       return far > end ? far : null;
     }
+    const runsOf = (p) => (p.runs || []).map((i) => p.lines[i]).filter(Boolean);
+    /* the lowest and highest price the lines ahead of now pass through between two times, for the chart's price scale
+       (owner, 2026-12-11: "Scale the charts to fit the patterns ahead"). Null: none drawn there. A price stops at zero. */
+    function spanAhead(patterns, t0, t1) {
+      let lo = Infinity, hi = -Infinity;
+      for (const p of patterns) {
+        const runs = runsOf(p), far = ahead(runs, { right: t1, tAt: (t) => t }); if (far == null) continue;
+        const from = Math.max(t0, ...runs.map((l) => l[1][0])); if (from > far) continue;
+        for (const l of runs) for (const t of [from, far]) { const v = Math.max(0, along(l, t)); if (v < lo) lo = v; if (v > hi) hi = v; }
+      }
+      return hi >= lo ? [lo, hi] : null;
+    }
+    const range = (t0, t1) => (on.patterns && data && data.ok && dataQ === opt.query() ? spanAhead(data.patterns, t0, t1) : null);
     function draw(ctx, g) {
       hits = []; placed = []; geo = g;
       drawLines(ctx, g);
@@ -583,7 +596,7 @@
              reach the newest candle (`runs`, from lib/ta.js) carry on, dashed and paler, across the time to come, out to the
              chart's right edge (as far as it drags: the Quantum lean's furthest guess included). Two sides that close in stop
              where they meet; past that point the shape is over. */
-          const runs = (p.runs || []).map((i) => p.lines[i]).filter(Boolean), far = ahead(runs, g);
+          const runs = runsOf(p), far = ahead(runs, g);
           if (far != null) {
             if (runs.length === 2) { const [u, d] = runs; ctx.globalAlpha = 0.05; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(g.x(u[1][0]), g.y(u[1][1])); ctx.lineTo(g.x(far), g.y(along(u, far))); ctx.lineTo(g.x(far), g.y(along(d, far))); ctx.lineTo(g.x(d[1][0]), g.y(d[1][1])); ctx.closePath(); ctx.fill(); }
             ctx.globalAlpha = 0.6; ctx.lineWidth = 1.5; ctx.setLineDash([6, 6]);
@@ -668,7 +681,7 @@
     gateSignals();
     if (any()) ask();
     access().then((a) => { if (dead || a.signals === sigMode) return; sigMode = a.signals; gateSignals(); if (any() && !data) ask(); });
-    return { draw, tipAt, refresh, stop, placed: () => placed, on: () => ({ patterns: on.patterns, signals: on.signals }) };
+    return { draw, range, tipAt, refresh, stop, placed: () => placed, on: () => ({ patterns: on.patterns, signals: on.signals }) };
   }
 
   window.ChartTA = { attach, access, NOTE, place: placeLabel, fit: fitText, wideFor, lines: { clean: cleanLines, dist: segDist, thin, TOOLS, COLOURS, MAX_LINES, MAX_CHARTS, MAX_PTS, KEY: LKEY } };

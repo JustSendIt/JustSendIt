@@ -1986,6 +1986,9 @@
     s.dot = el('circle', { cx: 0, cy: 0, r: Math.max(3, fs * 0.22), class: 'mkt-dot', visibility: 'hidden' }, svg);
     box.appendChild(svg);
     s.svg = svg; s.geo = { xs: geoXs, Y, isC };
+    // the date being read, on the time axis, and its value on the value axis (as on every chart here): placed by show()
+    s.tag = ['x', 'y'].map(() => { const g = el('g', { class: 'mkt-tag', visibility: 'hidden' }, svg), box = el('rect', { rx: 4 }, g), t = el('text', { class: 'mkt-ax', 'text-anchor': 'middle' }, g); return { g, put(text, x, y, w) { t.textContent = text; const n = Math.max(w || 0, text.length * fs * 0.6 + fs * 0.6), h = fs * 1.4, cx = clampTo(x, n / 2, W - n / 2), cy = clampTo(y, h / 2, H - h / 2); box.setAttribute('x', cx - n / 2); box.setAttribute('y', cy - h / 2); box.setAttribute('width', n); box.setAttribute('height', h); t.setAttribute('x', cx); t.setAttribute('y', cy + fs * 0.35); g.setAttribute('visibility', 'visible'); } }; });
+    s.geo.foot = H - fs * 0.8; s.geo.side = L;
     s.readout = readout;
     show(box, s.idx != null && s.idx < rows.length ? s.idx : null, false);
   }
@@ -1996,17 +1999,19 @@
     rows.forEach((r, i) => { if (r[k] < rows[mi][k]) mi = i; if (r[k] > rows[ma][k]) ma = i; });
     return 'Latest ' + xLong(last[0], s.tf) + ': ' + s.fmt(last[k]) + ' · in view, low ' + s.fmt(rows[mi][k]) + ' (' + xLong(rows[mi][0], s.tf) + '), high ' + s.fmt(rows[ma][k]) + ' (' + xLong(rows[ma][0], s.tf) + ')';
   }
+  const clampTo = (v, a, b) => Math.max(a, Math.min(Math.max(a, b), v));
   function show(box, i, announce) {
     const s = charts.get(box); if (!s || !s.geo) return;
     s.idx = i;
     if (i == null) {
-      s.guide.setAttribute('visibility', 'hidden'); s.dot.setAttribute('visibility', 'hidden');
+      s.guide.setAttribute('visibility', 'hidden'); s.dot.setAttribute('visibility', 'hidden'); s.tag.forEach((t) => t.g.setAttribute('visibility', 'hidden'));
       if (s.readout) s.readout.textContent = summary(s);
       return;
     }
     const r = s.rows[i], x = s.geo.xs[i], k = s.kind === 'candle' ? 4 : 1;
     s.guide.setAttribute('x1', x); s.guide.setAttribute('x2', x); s.guide.setAttribute('visibility', 'visible');
     s.dot.setAttribute('cx', x); s.dot.setAttribute('cy', s.geo.Y(r[k])); s.dot.setAttribute('visibility', 'visible');
+    s.tag[0].put(xLong(r[0], s.tf), x, s.geo.foot); s.tag[1].put(s.fmt(r[k]) || '—', 0, s.geo.Y(r[k]), s.geo.side);
     const t = s.kind === 'candle'
       ? xLong(r[0], s.tf) + ' · opened ' + s.fmt(r[1]) + ', high ' + s.fmt(r[2]) + ', low ' + s.fmt(r[3]) + ', closed ' + s.fmt(r[4]) + ' (' + (r[4] >= r[1] ? 'up' : 'down') + ')' + (r[5] != null ? ' · volume ' + usd(r[5]) : '')
       : xLong(r[0], s.tf) + ' · ' + s.fmt(r[1]);

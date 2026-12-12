@@ -182,19 +182,28 @@
         if (au) { ctx.fillStyle = 'rgba(255,93,93,0.85)'; ctx.fillRect(plotW, yy, Math.max(1, (au / most) * PROFILE), bh); }
       }
       ctx.restore();
+      const spanMs = W.t1 - W.t0;
+      // where the pointer is, on both scales: the date and time along the foot, the price on the price scale (as on every chart here). A scale's own label is left out where one of the two sits
+      const hv = hover && hover.x < plotW && hover.y < plotH ? { half: Math.round(fs * 0.85), t: W.t0 + (hover.x / plotW) * spanMs } : null;
+      if (hv) { hv.when = dayOf(hv.t) + ', ' + clock(hv.t); ctx.font = FONT(800, fs); hv.w = ctx.measureText(hv.when).width + fs; hv.x = clamp(hover.x, hv.w / 2, Math.max(hv.w / 2, plotW - hv.w / 2)); hv.y = clamp(hover.y, hv.half, plotH - hv.half); }
       // the price scale
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
       const want = (hi - lo) / clamp(Math.floor(plotH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((t) => t >= want) || want;
-      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > plotH - fs * 0.8) continue; ctx.fillStyle = 'rgba(242,246,236,0.10)'; ctx.fillRect(0, yy, plotW, 1); ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
+      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > plotH - fs * 0.8) continue; ctx.fillStyle = 'rgba(242,246,236,0.10)'; ctx.fillRect(0, yy, plotW, 1); if (hv && Math.abs(yy - hv.y) < fs * 1.5) continue; ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
       // the price now
       const mark = view && view.mark ? view.mark : cur.mid;
       if (mark > lo && mark < hi) { const half = Math.round(fs * 0.85), ym = clamp(y(mark), half - 1, plotH - half + 1); ctx.fillStyle = '#c6f000'; ctx.fillRect(plotW + PROFILE, ym - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.fillText(px(mark), w - 6, ym); }
       // the time scale: labels on round local times, the date where a day begins
-      const spanMs = W.t1 - W.t0, tk = (TICKS.find((m) => (spanMs / (m * MIN)) * 7 * fs <= plotW) || 1440) * MIN, tz = new Date(W.t1).getTimezoneOffset() * MIN;
+      const tk = (TICKS.find((m) => (spanMs / (m * MIN)) * 7 * fs <= plotW) || 1440) * MIN, tz = new Date(W.t1).getTimezoneOffset() * MIN;
       ctx.font = FONT(600, fs); ctx.textAlign = 'center';
-      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.5 || xx > plotW - fs * 2.5) continue; const dt = new Date(t), mid0 = dt.getHours() === 0 && dt.getMinutes() === 0; ctx.fillStyle = 'rgba(242,246,236,0.07)'; ctx.fillRect(xx, 0, 1, plotH); ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 ? dayOf(t) : clock(t), xx, plotH + FOOT / 2); }
+      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.5 || xx > plotW - fs * 2.5) continue; const dt = new Date(t), mid0 = dt.getHours() === 0 && dt.getMinutes() === 0; ctx.fillStyle = 'rgba(242,246,236,0.07)'; ctx.fillRect(xx, 0, 1, plotH); if (hv && Math.abs(xx - hv.x) < hv.w / 2 + fs * 2.5) continue; ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 ? dayOf(t) : clock(t), xx, plotH + FOOT / 2); }
       if (tEnd != null) { ctx.textAlign = 'right'; ctx.fillStyle = '#ffb340'; ctx.fillText('earlier · Reset for now', plotW - 6, fs); }
-      if (hover && hover.x < plotW && hover.y < plotH) { ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1); }
+      if (hv) {
+        ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1);
+        ctx.font = FONT(800, fs); ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#f2f6ec'; ctx.fillRect(hv.x - hv.w / 2, plotH + 1, hv.w, FOOT - 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'center'; ctx.fillText(hv.when, hv.x, plotH + FOOT / 2);
+        ctx.fillStyle = '#f2f6ec'; ctx.fillRect(plotW + PROFILE, hv.y - hv.half, AXIS, hv.half * 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'right'; ctx.fillText(px(lo + (1 - hover.y / plotH) * (hi - lo)), w - 6, hv.y);
+      }
       layout = { cs, lo, hi, plotW, plotH, W, cur };
     }
     // a draw now, or soon if one has just happened (a drag asks for many). A timer, not an animation frame: a page in a hidden pane gets no frames
