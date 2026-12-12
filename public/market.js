@@ -517,7 +517,7 @@
       let t = r.target;
       while (t !== document.body && t.parentElement && t.parentElement !== document.body) t = t.parentElement;
       // ...nor the top-gainers strip under the nav: the list already stops short of it (--nav-h counts it), so nothing in it can lie over the list
-      if (t !== document.body && (t.contains(filterBox) || t.id === 'tip-bubble' || t.id === 'mv-strip' || t.classList.contains('rk-layer'))) continue;
+      if (t !== document.body && (t.contains(filterBox) || t.id === 'tip-bubble' || t.id === 'mv-strip' || t.classList.contains('rk-layer') || t.classList.contains('rk-cursor'))) continue;
       pick.soon = setTimeout(pickWatch, 300);
       return;
     }

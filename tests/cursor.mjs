@@ -103,14 +103,14 @@ try {
     check('the arrow is hidden as soon as the script runs (on <html>, so the strip under a short page too), before any move', p.root.cls.has('rk-on') && !p.body.cls.has('rk-on'));
     check('  ...and the rocket waits, hidden, until the page knows where the pointer is', p.rocket && !p.shown());
     p.move(300, 200);
-    check('a mouse move shows the rocket, centred on the pointer', p.shown() && p.pos() === 'translate(300px,200px) translate(-50%, -50%) rotate(-90deg)', p.pos());
+    check('a mouse move shows the rocket, centred on the pointer', p.shown() && p.pos() === 'translate(300px,200px) translate(-50%, -50%)', p.pos());
     p.move(340, 220); p.frame();
     const fly = /^translate\(([0-9.]+)px,([0-9.]+)px\)/.exec(p.pos()) || [];
     check('  ...and it flies after the pointer from there (eased: part of the way each frame)', p.shown() && +fly[1] > 300 && +fly[1] < 340 && +fly[2] > 200 && +fly[2] < 220, p.pos());
     p.rootEv('mouseleave');
     check('the pointer leaving the window takes the rocket with it', !p.shown());
     p.move(900, 600);
-    check('  ...and it comes back exactly where the pointer comes in (no flight across the page from where it left)', p.shown() && p.pos() === 'translate(900px,600px) translate(-50%, -50%) rotate(-90deg)', p.pos());
+    check('  ...and it comes back exactly where the pointer comes in (no flight across the page from where it left)', p.shown() && p.pos() === 'translate(900px,600px) translate(-50%, -50%)', p.pos());
     p.win('blur'); check('another app, tab or dialog taking the window hides it', !p.shown());
     p.move(901, 601); p.box.document.hidden = true; p.doc('visibilitychange'); check('  ...so does the tab going out of sight', !p.shown()); p.box.document.hidden = false;
     p.move(902, 602); p.win('contextmenu', {}); check('the right-click menu (the browser\'s own) hides it', !p.shown());
@@ -131,14 +131,13 @@ try {
     p.win('click', { target: file }); check('a file, colour or date picker hides it (a label\'s or a script\'s click too)', !p.shown());
     const txt = new p.HTMLElement('input'); txt.type = 'text'; p.move(908, 608); p.win('click', { target: txt }); check('  ...an ordinary field does not', p.shown());
     const burst = () => p.layer().kids.filter((k) => /rk-burst/.test(k.className)).length;
-    const trail = () => p.layer().kids.filter((k) => /rk-trail/.test(k.className)).length;
     const b0 = burst(); p.win('pointerdown', { clientX: 908, clientY: 608 });
     check('a click still bursts from the rocket', burst() === b0 + 8, burst() - b0);
     p.tick(30); p.move(930, 620); p.tick(30); p.move(950, 630);
-    check('  ...and a move still leaves its spark trail', trail() >= 2, trail());
-    p.tick(1000); check('  ...and every spark, burst and trail, is cleared away', burst() === 0 && trail() === 0 && !p.layer().kids.length, p.layer().kids.length);
+    check('  ...and a move leaves nothing behind it: no trail (owner, 2026-12-12)', p.shown() && p.layer().kids.length === burst(), p.layer().kids.length);
+    p.tick(1000); check('  ...and every spark of the burst is cleared away', burst() === 0 && !p.layer().kids.length, p.layer().kids.length);
     for (let i = 0; i < 40; i++) p.frame();
-    check('the easing loop parks once the rocket has caught up (no animation frame left asking)', p.pendingFrames() === 0 && p.pos() === 'translate(950px,630px) translate(-50%, -50%) rotate(-90deg)', p.pendingFrames() + ' ' + p.pos());
+    check('the easing loop parks once the rocket has caught up (no animation frame left asking)', p.pendingFrames() === 0 && p.pos() === 'translate(950px,630px) translate(-50%, -50%)', p.pendingFrames() + ' ' + p.pos());
   }
   {
     const p = page();
@@ -164,7 +163,7 @@ try {
     p.win('scroll'); check('a scroll that leaves the pointer over the page keeps it', p.shown());
     p.setAt(() => fr); p.win('scroll'); check('  ...one that slides a frame under a still pointer hides it', !p.shown());
     p.win('pointerover', { clientX: 690, clientY: 455, target: p.body });
-    check('  ...and when the page shifts back, the browser\'s word on where the pointer now is (no move) brings it back there', p.shown() && p.pos() === 'translate(690px,455px) translate(-50%, -50%) rotate(-90deg)', p.pos());
+    check('  ...and when the page shifts back, the browser\'s word on where the pointer now is (no move) brings it back there', p.shown() && p.pos() === 'translate(690px,455px) translate(-50%, -50%)', p.pos());
   }
   {
     const p = page();
@@ -194,7 +193,7 @@ try {
     const v = new p.HTMLElement('video'); p.setFs(v); p.doc('fullscreenchange');
     check('full screen (above every layer, the rocket\'s too) gives the browser\'s pointer back', !p.root.cls.has('rk-on') && !p.shown());
     p.move(410, 410); check('  ...and moves there do not bring a rocket nobody can see', !p.shown());
-    p.setFs(null); p.doc('fullscreenchange'); check('  ...leaving it brings the rocket back, where the last move left it (no move needed)', p.root.cls.has('rk-on') && p.shown() && p.pos() === 'translate(410px,410px) translate(-50%, -50%) rotate(-90deg)', p.pos());
+    p.setFs(null); p.doc('fullscreenchange'); check('  ...leaving it brings the rocket back, where the last move left it (no move needed)', p.root.cls.has('rk-on') && p.shown() && p.pos() === 'translate(410px,410px) translate(-50%, -50%)', p.pos());
     p.move(420, 420);
     p.win('pagehide');
     const m = /^(\d+),(\d+),(\d+),(\/.*)$/.exec(p.store.get('send.rk') || '');
@@ -204,7 +203,7 @@ try {
   {
     const note = (x, y, ago, path) => x + ',' + y + ',' + (Date.now() - (ago || 0)) + ',' + (path || '/about');
     const p = page({ store: { 'send.rk': note(296, 31) } });
-    check('a click through from the last page: the rocket starts where the pointer already is, with no move', p.shown() && p.pos() === 'translate(296px,31px) translate(-50%, -50%) rotate(-90deg)', p.pos());
+    check('a click through from the last page: the rocket starts where the pointer already is, with no move', p.shown() && p.pos() === 'translate(296px,31px) translate(-50%, -50%)', p.pos());
     check('  ...and the note is used once', !p.store.has('send.rk'));
     check('  ...not from a note older than 5 seconds (a stale spot is worse than none)', !page({ store: { 'send.rk': note(296, 31, 6000) } }).shown());
     check('  ...nor from a spot outside this window', !page({ store: { 'send.rk': note(1500, 31) } }).shown());
@@ -226,7 +225,7 @@ try {
     w.win('mousedown', { button: 1, clientX: 320, clientY: 340 }); w.win('mousedown', { button: 1, clientX: 320, clientY: 340 });
     check('  ...a second middle press ends it too', w.shown());
     w.win('mousedown', { button: 1, clientX: 320, clientY: 340 }); w.win('pointerup', { button: 1, clientX: 380, clientY: 420 });
-    check('  ...held and dragged, it ends with the release', w.shown() && w.pos() === 'translate(380px,420px) translate(-50%, -50%) rotate(-90deg)', w.pos());
+    check('  ...held and dragged, it ends with the release', w.shown() && w.pos() === 'translate(380px,420px) translate(-50%, -50%)', w.pos());
     const link = { tagName: 'A', nodeType: 1, closest: () => true };
     w.win('mousedown', { button: 1, clientX: 380, clientY: 420, target: link }); check('  ...a middle click on a link (a new tab, no autoscroll) leaves it', w.shown());
     w.win('mousedown', { button: 1, clientX: 380, clientY: 420, defaultPrevented: true }); check('  ...as does one the page itself handled', w.shown());

@@ -103,15 +103,16 @@ try {
      and friends, and `.rk-p` is the cursor's PARTICLE — `position: fixed` — so a paragraph of decay copy
      was torn out of its card and flung to the top-left of the page. */
   {
-    const rocket = ['rk-on', 'rk-layer', 'rk-cursor', 'rk-p', 'rk-trail', 'rk-burst'];
+    const rocket = ['rk-on', 'rk-layer', 'rk-cursor', 'rk-p', 'rk-burst'];
     for (const c of rocket) check('cursor namespace: gamify.js does not use .' + c, !new RegExp('[\'"\\s.]' + c + '[\'"\\s]').test(GAMIFY));
     const RKCSS = P('cursor.css');   // the rocket's rules moved out of styles.css (2026-10-15): privacy and terms load it without styles.css
     check('cursor namespace: .rk-p is still the cursor particle', /\.rk-p \{ position: fixed/.test(RKCSS));
     check('rekt uses its own prefix', /\.rekt-card \{/.test(CSS));
-    /* the rocket's centre is the pointer: a square box, no margin offset, translated back by half itself and
-       turned about its own centre — so the middle of the rocket is exactly where a click lands */
+    /* the rocket's centre is the pointer: a square box, no margin offset, translated back by half itself
+       — so the middle of the rocket is exactly where a click lands */
     const CURSOR = P('cursor.js');
-    check('rocket cursor: centred on the pointer', /translate\(' \+ x \+ 'px,' \+ y \+ 'px\) translate\(-50%, -50%\) rotate\(-90deg\)/.test(CURSOR));
+    check('rocket cursor: centred on the pointer, and not turned: 🚀 points up and to the right (owner, 2026-12-12)', /translate\(' \+ x \+ 'px,' \+ y \+ 'px\) translate\(-50%, -50%\)';/.test(CURSOR) && !/rotate\(/.test(CURSOR) && !/rotate\(/.test(RKCSS));
+    check('rocket cursor: no trail behind it (owner, 2026-12-12)', !/rk-trail|rk-fade|lastTrail/.test(CURSOR + RKCSS));
     check('rocket cursor: a square box with no offset margin', /\.rk-cursor \{[^}]*width: 1\.3em; height: 1\.3em; display: grid; place-items: center; margin: 0;/.test(RKCSS));
   }
 

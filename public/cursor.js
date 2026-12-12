@@ -1,4 +1,4 @@
-/* ===== Rocket cursor 🚀 — the site's one pointer, with fading explosion trails + a click burst =====
+/* ===== Rocket cursor 🚀 — the site's one pointer, with a burst on a click and no trail (owner, 2026-12-12) =====
  * On a mouse or trackpad the browser's own arrow, hand and text beam are hidden on every page from the first frame
  * (html.rk-on, cursor.css), and the rocket is the pointer. It shows only while the pointer is on the page: it goes
  * when the pointer leaves the window and comes back where the pointer is. A click through to the next page starts
@@ -28,15 +28,15 @@
   rocket.style.opacity = '0';                                                    // nothing to show until we know where the pointer is
   const frames = document.getElementsByTagName('iframe');                        // live: the outside charts come and go
 
-  let x = 0, y = 0, tx = 0, ty = 0, vx = 0, vy = 0, raf = null, lastTrail = 0, shown = false, seen = false, quiet = 0;
+  let x = 0, y = 0, tx = 0, ty = 0, vx = 0, vy = 0, raf = null, shown = false, seen = false, quiet = 0;
   // Windows middle-button autoscroll: the browser draws its own pan cursor from the press until the next press (or until the
   // release, when the button was held and dragged). macOS and Linux browsers do not autoscroll by default.
   const WIN = /win/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
   let pan = null;
   function place() {
-    // the box's CENTRE sits on the pointer (translate -50%), and it turns about that same centre, so the
-    // middle of the rocket is exactly where a click lands
-    rocket.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%, -50%) rotate(-90deg)';
+    // the box's CENTRE sits on the pointer (translate -50%), so the middle of the rocket is exactly where a click lands.
+    // The glyph is not turned: 🚀 is drawn nose up and to the right, the way the owner wants it (2026-12-12)
+    rocket.style.transform = 'translate(' + x + 'px,' + y + 'px) translate(-50%, -50%)';
   }
   function loop() {
     x += (tx - x) * 0.35; y += (ty - y) * 0.35;                                    // gentle easing → a flying feel
@@ -112,12 +112,6 @@
       if (!shown) return;
       if (was) { vx = dx; vy = dy; }
       if (frames.length) { clearTimeout(quiet); quiet = setTimeout(wentIntoFrame, 80); }
-      const t = performance.now();
-      if (t - lastTrail > 24) {                                                    // leave a fading spark trail
-        lastTrail = t;
-        const p = particle(e.clientX, e.clientY, 'rk-trail', '💥');
-        setTimeout(() => p.remove(), 220);                                         // fades to 0 opacity in 0.2s (CSS)
-      }
     }, { passive: true });
     // also sent, without a move, when the page shifts under a still pointer (a scroll, a layout change): it says where the
     // pointer is now, and what is under it (a frame from this site says so this way)
