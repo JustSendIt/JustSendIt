@@ -139,7 +139,7 @@
       let top = yMode === 'own' ? yHi : far ? far[1] : 0; for (const c of fit) if (c[2] > top) top = c[2];
       ctx.font = FONT(800, fs);
       const gs = leans(), wide = (s) => ctx.measureText(s.replace(/\d/g, '0')).width;
-      const AXIS = Math.max(56, Math.ceil((Math.max(wide(px(top * 1.01)), ...gs.map((G) => wide(leanTag(G)))) + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
+      const AXIS = Math.max(56, Math.ceil((Math.max(wide(px(top * 1.01)), ...gs.map((G) => wide(leanTag(G))), gs.length ? wide('now −0.00%') : 0) + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
       axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
       empty.hidden = fit.length > 0;
       if (!fit.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); say(); return; }
@@ -166,7 +166,14 @@
       { const step = half * 2 + 2, n = { up: lpOn ? 1 : 0, down: lpOn ? 1 : 0 }, at0 = clamp(yl, half + 1, priceH - half);
         const slot1 = (d) => { const yy = at0 + (d === 'up' ? -1 : 1) * n[d] * step; return yy - half >= 0 && yy + half <= priceH ? yy : null; };
         for (const G of gs) { let d = G.lean === 'up' ? 'up' : 'down'; if (slot1(d) == null) d = d === 'up' ? 'down' : 'up'; const yy = slot1(d); if (yy == null) break; if (!n.up && !n.down) n[d === 'up' ? 'down' : 'up'] = 1; n[d]++; tags.push({ G, y: yy }); } }
-      const under = (yy) => (lpOn && Math.abs(yy - yl) < fs * 1.5) || tags.some((k) => Math.abs(yy - k.y) < fs * 1.5) || (hv && hv.y != null && Math.abs(yy - hv.y) < fs * 1.5);
+      /* the tag pointed at opens its figures on the price scale too, past the end of the stack (owner, 2026-12-12: "Show the data
+         of the quantum lean when you hover each one on the Y axis"): below it where there is room, else above */
+      const pick = tags.find((k) => k.G.tf === leanPick); let open = null;
+      if (pick) {
+        const rows = leanRows(pick.G), lh = Math.round(fs * 1.35), ph = rows.length * lh + 8, at = tags.map((k) => k.y).concat(lpOn ? [yl] : []), b = Math.max(...at) + half + 3, t = Math.min(...at) - half - 3 - ph;
+        open = { rows, lh, h: ph, y: b + ph <= plotH ? b : t >= 0 ? t : Math.max(0, plotH - ph) };
+      }
+      const under = (yy) => (open && yy > open.y - fs * 0.75 && yy < open.y + open.h + fs * 0.75) || (lpOn && Math.abs(yy - yl) < fs * 1.5) || tags.some((k) => Math.abs(yy - k.y) < fs * 1.5) || (hv && hv.y != null && Math.abs(yy - hv.y) < fs * 1.5);
       // the grid and the price scale
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
       const want = (hi - lo) / clamp(Math.floor(priceH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
@@ -237,6 +244,12 @@
         ctx.fillStyle = on ? col : '#0b0e08'; ctx.fillRect(plotW + 1, k.y - half, AXIS - 2, half * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(plotW + 1.5, k.y - half + 0.5, AXIS - 3, half * 2 - 1);
         ctx.font = FONT(800, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right'; ctx.fillStyle = on ? '#020301' : col; ctx.fillText(leanTag(k.G), w - 6, k.y);
         leanHits.push({ y: k.y - half, h: half * 2, G: k.G });
+      }
+      if (open) {
+        const col = pick.G.lean === 'up' ? UP : DOWN;
+        ctx.fillStyle = '#0b0e08'; ctx.fillRect(plotW + 1, open.y, AXIS - 2, open.h); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(plotW + 1.5, open.y + 0.5, AXIS - 3, open.h - 1);
+        ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+        open.rows.forEach(([text, tone], i) => { ctx.font = FONT(tone ? 800 : 600, fs); ctx.fillStyle = tone === 'up' ? UP : tone === 'down' ? DOWN : tone ? INK : '#b6beac'; ctx.fillText(text, w - 6, open.y + 4 + (i + 0.5) * open.lh, AXIS - 10); });
       }
       // the pointer's lines, and its date and price on the two scales
       if (hv) {
@@ -374,10 +387,10 @@
       el.addEventListener('wheel', (e) => { if (!layout) return; e.preventDefault(); const f = Math.exp(clamp(e.deltaY, -60, 60) / 120); if (isY) zoomP(f); else zoomT(f); }, { passive: false });
     }
     scaleDrag(axY, true); scaleDrag(axX, false);
-    // the two scales under the pointer: the price at that height, the date at that place; a lean's tag there gives its words
+    // the two scales under the pointer: the price at that height, the date at that place; a lean's tag there opens its figures
     const overScale = (isY) => (e) => {
       if (!layout || (e.type === 'pointermove' && e.buttons)) return;
-      const r = cv.getBoundingClientRect(), my = e.clientY - r.top, k = isY ? leanHits.find((q) => my >= q.y && my <= q.y + q.h) : null;
+      const r = cv.getBoundingClientRect(), my = e.clientY - r.top, k = isY ? leanHits.find((q) => my >= q.y - 1 && my <= q.y + q.h + 1) : null;
       leanPick = k ? k.G.tf : null; hover = k ? null : isY ? { x: null, y: my } : { x: clamp(e.clientX - r.left, 0, layout.plotW - 1), y: null };
       drawSoon();
     };
@@ -433,7 +446,16 @@
     // the guesses on the price scale: this chart's own width while it follows the price, every width's once dragged ahead of now, narrowest first
     function leans() { if (!leanOn || !lean) return []; const t = nowS(), own = leanTf(); return (lean.ladder || []).filter((G) => G.until > t && (ahead || G.tf === own)); }
     const whenT = (t) => (new Date(t).toDateString() === new Date().toDateString() ? '' : dayOf(t) + ', ') + clock(t);
-    const leanTip = (G) => '<b>⚛️ Quantum lean · ' + esc(G.tf) + '</b><br>' + leanWord(G) + ' that this ' + esc(G.tf) + ' candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + '<br>It closes ' + esc(whenT(G.until)) + (venue === ALL ? '' : '<br>Guessed on the average of all venues') + '<br><i>A test model’s guess. Not advice.</i>';
+    const leanLeft = (t) => { const s = Math.max(0, Math.ceil((t - nowS()) / 1000)); return s < 3600 ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm'; };
+    /* one guess's figures, a row each ([text, tone]): the close it is measured from, the time its candle has left, where the
+       average's price is from there now, and that width's live record. What is not known is left out, never a 0. */
+    function leanRows(G) {
+      const at = venue === ALL ? (lastPrice != null ? lastPrice : avgNow ? avgNow.p : null) : avgNow ? avgNow.p : null, d = at != null && G.ref > 0 ? (at / G.ref - 1) * 100 : null, r = G.record;
+      return [[G.lean === 'up' ? 'above' : 'below'], [px(G.ref), 'ink'], ['in ' + leanLeft(G.until)]]
+        .concat(d == null ? [] : [['now ' + (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2) + '%', d < 0 ? 'down' : 'up']])
+        .concat(!r ? [] : r.n ? [[r.pct.toFixed(1) + '% right', 'ink'], ['of ' + r.n.toLocaleString('en-US')]] : [['none'], ['scored yet']]);
+    }
+    const leanTip = (G) => '<b>⚛️ Quantum lean · ' + esc(G.tf) + '</b><br>' + leanWord(G) + ' that this ' + esc(G.tf) + ' candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + '<br>It closes ' + esc(whenT(G.until)) + (G.record ? '<br>Live record: ' + (G.record.n ? G.record.right.toLocaleString('en-US') + ' of ' + G.record.n.toLocaleString('en-US') + ' right (' + G.record.pct.toFixed(1) + '%)' : 'none scored yet') : '') + (venue === ALL ? '' : '<br>Guessed on the average of all venues') + '<br><i>A test model’s guess. Not advice.</i>';
     function leanBtn() {
       const bar = $('.fc-ta'); let b = bar.querySelector('[data-lean]');
       if (!b) { const edit = bar.querySelector('.cta-edit'); if (edit) edit.insertAdjacentHTML('beforebegin', LEAN_BTN); else bar.insertAdjacentHTML('beforeend', LEAN_BTN); b = bar.querySelector('[data-lean]'); }

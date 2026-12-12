@@ -137,7 +137,7 @@
     },
     'quantum lean': {
       keywords: ['quantum lean', 'quantum', 'qubit', 'qubits', 'lean model', 'learning signals'],
-      answer: 'Quantum lean guesses whether a candle closes up or down, with quantum-circuit maths on an ordinary server (no quantum computer). It is on test and shown to everyone on the live chart at 1m, 5m, 15m, 1h and 1d, with its live record and the day of its 30 days of test beside it. A switch beside Patterns turns it on; it starts off. The guesses sit on the price scale: drag the chart ahead for every width, and point at one for its words under the chart. Signals stay Coming soon until 30 days of accurate live record. It is never advice.'
+      answer: 'Quantum lean guesses whether a candle closes up or down, with quantum-circuit maths on an ordinary server (no quantum computer). It is on test and shown to everyone on the live chart at 1m, 5m, 15m, 1h and 1d, with its live record and the day of its 30 days of test beside it. A switch beside Patterns turns it on; it starts off. The guesses sit on the price scale: drag the chart ahead for every width, and point at one for its figures and record. Signals stay Coming soon until 30 days of accurate live record. It is never advice.'
     },
     'liquidity map': {
       keywords: ['liquidity map', 'heat map', 'heatmap', 'order book', 'order books', 'resting orders', 'open interest', 'funding rate'],
