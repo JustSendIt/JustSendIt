@@ -70,7 +70,7 @@
     let sym = opt.sym || 'ETH', venue = opt.venue || ALL, tf = opt.tf || '1m', style = 'candles';
     let cs = [], meta = null, es = null, dead = false, layout = null, hover = null, gen = 0;
     let span = SHOWN * TF_MS[tf], tEnd = null, ahead = false, yMode = 'fit', yLo = 0, yHi = 0;
-    let got = false, pend = null, lean = null, leanKey = '', leanAt = 0, leanWhy = '', leanHits = [];
+    let got = false, pend = null, lean = null, leanKey = '', leanAt = 0, leanWhy = '', leanHits = [], leanPick = null;
     let leanOn = false; try { leanOn = localStorage.getItem(LEAN_KEY) === '1'; } catch {}
     let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, avgNow = null, opened = 0, state = 'loading', why = '';
     let drawT = null, drawnAt = 0, factT = null;
@@ -137,7 +137,8 @@
       // the price scale is as wide as the widest price on it (each digit measured as a 0, so the scale holds still as prices tick)
       let top = yMode === 'own' ? yHi : far ? far[1] : 0; for (const c of fit) if (c[2] > top) top = c[2];
       ctx.font = FONT(800, fs);
-      const AXIS = Math.max(56, Math.ceil((ctx.measureText(px(top * 1.01).replace(/\d/g, '0')).width + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
+      const gs = leans(), wide = (s) => ctx.measureText(s.replace(/\d/g, '0')).width;
+      const AXIS = Math.max(56, Math.ceil((Math.max(wide(px(top * 1.01)), ...gs.map((G) => wide(leanTag(G)))) + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
       axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
       empty.hidden = fit.length > 0;
       if (!fit.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); return; }
@@ -153,11 +154,20 @@
          scale's own label is left out where one of these two sits. */
       const hv = hover && hover.x < plotW && hover.y < plotH ? { half: Math.round(fs * 0.85), when: stamp(slot(W.t0 + (hover.x / plotW) * spanMs)) } : null;
       if (hv) { ctx.font = FONT(800, fs); hv.w = ctx.measureText(hv.when).width + fs; hv.x = clamp(hover.x, hv.w / 2, Math.max(hv.w / 2, plotW - hv.w / 2)); hv.y = hover.y <= priceH ? clamp(hover.y, hv.half, priceH - hv.half) : null; }
+      /* The last price's tag, and the model's leans stacked on it (lib/predict.js; owner, 2026-12-11: "too cluttered near the
+         current candles of the chart make them show on the Y axis"): the ones that lean up above it, the ones that lean down
+         below, the narrowest candle nearest; a side with no room left hands its next one to the other side. They sit on the
+         price scale, never on the plot, and the scale's own labels are left out under them. */
+      const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4], half = Math.round(fs * 0.85), lpOn = lp > lo && lp < hi, yl = clamp(y(lp), half - 1, priceH - 2), tags = [];
+      { const step = half * 2 + 2, n = { up: lpOn ? 1 : 0, down: lpOn ? 1 : 0 }, at0 = clamp(yl, half + 1, priceH - half);
+        const slot1 = (d) => { const yy = at0 + (d === 'up' ? -1 : 1) * n[d] * step; return yy - half >= 0 && yy + half <= priceH ? yy : null; };
+        for (const G of gs) { let d = G.lean === 'up' ? 'up' : 'down'; if (slot1(d) == null) d = d === 'up' ? 'down' : 'up'; const yy = slot1(d); if (yy == null) break; if (!n.up && !n.down) n[d === 'up' ? 'down' : 'up'] = 1; n[d]++; tags.push({ G, y: yy }); } }
+      const under = (yy) => (lpOn && Math.abs(yy - yl) < fs * 1.5) || tags.some((k) => Math.abs(yy - k.y) < fs * 1.5) || (hv && hv.y != null && Math.abs(yy - hv.y) < fs * 1.5);
       // the grid and the price scale
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
       const want = (hi - lo) / clamp(Math.floor(priceH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
       ctx.fillStyle = 'rgba(2,3,1,0.72)'; ctx.fillRect(plotW, 0, AXIS, h); ctx.fillRect(0, plotH, plotW, FOOT);
-      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); if (hv && hv.y != null && Math.abs(yy - hv.y) < fs * 1.5) continue; ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
+      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); if (under(yy)) continue; ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
       // the time scale: labels on round local times
       const tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 7.7 * fs <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
       ctx.font = FONT(600, fs); ctx.textAlign = 'center';
@@ -210,41 +220,27 @@
         for (const yy of [fs, plotH - fs * 0.9]) { for (let k = 0; k < 16 && !at; k++) { const xx = plotW - 6 - wt - k * wt * 0.5; if (xx < 4) break; if (clearOf(xx, xx + wt, yy, ht)) at = { x: xx, y: yy }; } if (at) break; }
         if (at) { ctx.fillStyle = '#ffb340'; ctx.fillText(text, at.x, at.y); taken.push({ x: at.x, y: at.y, w: wt, hh: ht }); }
       }
-      /* The model's lean (lib/predict.js). Following the price: this chart's own width (the minute's, on a chart of
-         seconds), a dashed line at the close it is measured from. Dragged ahead of now: every width's guess, each a
-         dashed line from now out to its own candle's close, ending in an arrowhead the way it leans. A close it is
-         measured from that is off this price scale is drawn dotted along the top or the foot, and its tag says the
-         price. Each tag is placed by the same hand as the patterns' names (public/chartta.js): never on a candle. */
-      const place = window.ChartTA && window.ChartTA.place;
-      if (leanOn && lean && place) {
-        const tNow = nowS(), own = leanTf(), xn = Math.max(0, x(edge()));
-        ctx.font = FONT(800, fs);
-        for (const G of lean.ladder || []) {
-          if (!(G.until > tNow) || !(ahead || G.tf === own)) continue;
-          const up = G.lean === 'up', col = up ? UP : DOWN, xe = x(G.until), off = G.ref >= hi ? 1 : G.ref <= lo ? -1 : 0;
-          if (xe < 0) continue;   // its candle closes before this screen begins
-          const yy = Math.round(off > 0 ? fs * 0.8 : off < 0 ? priceH - fs * 0.8 : y(G.ref)) + 0.5;
-          const x0 = ahead ? xn : Math.max(0, x(G.t)), x1 = ahead ? Math.min(plotW, xe) : plotW;
-          ctx.setLineDash(off ? [1, 5] : [4, 4]); ctx.strokeStyle = ahead ? col : INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]);
-          if (ahead && xe <= plotW) { const a = Math.max(4, fs * 0.42), d = up ? -1 : 1; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(xe, yy + d * a * 1.8); ctx.lineTo(xe - a, yy); ctx.lineTo(xe + a, yy); ctx.closePath(); ctx.fill(); }
-          const text = G.tf + ' ' + leanWord(G) + (off ? (up ? ' · above ' : ' · below ') + px(G.ref) : '') + (ahead && xe > plotW ? ' →' : '');
-          const wl = ctx.measureText(text).width + 8, hh = Math.round(fs * 0.72), side = off > 0 ? 1 : off < 0 ? -1 : up ? -1 : 1;
-          // ahead of now the tag goes after its line's end, in the empty time to come, when there is room there; else before the end
-          const gap = fs * 0.8, after = ahead && xe + gap + wl <= plotW - 2;
-          const at = place(after ? xe + gap : x1 - wl - (ahead ? gap : 6), after ? yy : yy + side * (hh + 5), wl, hh, geo, false, taken);
-          if (at.off) continue;   // nowhere clear of the candles: the line under the chart still says it
-          taken.push({ x: at.x, y: at.y, w: wl, hh });
-          ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,3,1,0.85)'; ctx.strokeText(text, at.x + 4, at.y); ctx.fillStyle = col; ctx.fillText(text, at.x + 4, at.y);
-          leanHits.push({ x: at.x, y: at.y - hh, w: wl, h: hh * 2, G });
-        }
+      // the one lean being pointed at on the price scale: from now, at the close it is measured from, to its own candle's close
+      // (a close that is off this price scale: dotted, along the top or the foot; the card says the price)
+      const pick = tags.find((k) => k.G.tf === leanPick);
+      if (pick) {
+        const G = pick.G, up = G.lean === 'up', off = G.ref >= hi || G.ref <= lo, xe = x(G.until), x0 = Math.max(0, x(edge())), yy = Math.round(clamp(y(G.ref), 2, priceH - 2)) + 0.5, a = Math.max(4, fs * 0.42), d = up ? -1 : 1;
+        ctx.strokeStyle = ctx.fillStyle = up ? UP : DOWN; ctx.lineWidth = 1.5; ctx.setLineDash(off ? [1, 5] : [4, 4]); ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(Math.min(plotW, xe), yy); ctx.stroke(); ctx.setLineDash([]);
+        if (xe <= plotW) { ctx.beginPath(); ctx.moveTo(xe, yy + d * a * 1.8); ctx.lineTo(xe - a, yy); ctx.lineTo(xe + a, yy); ctx.closePath(); ctx.fill(); }
       }
       ctx.restore();
       // the last trade: a line across and its price on the scale
-      const last = cs[cs.length - 1], lp = lastPrice != null ? lastPrice : last[4];
-      if (lp > lo && lp < hi) {
-        const half = Math.round(fs * 0.85), yl = clamp(y(lp), half - 1, priceH - 2), up = prevPrice == null || lp >= prevPrice;
+      if (lpOn) {
+        const up = prevPrice == null || lp >= prevPrice;
         ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(242,246,236,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(plotW, yl); ctx.stroke(); ctx.setLineDash([]);
         ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.textAlign = 'right'; ctx.fillText(px(lp), w - 6, yl);
+      }
+      // the leans, beside it: outlined, so none reads as a price
+      for (const k of tags) {
+        const col = k.G.lean === 'up' ? UP : DOWN, on = k.G.tf === leanPick;
+        ctx.fillStyle = on ? col : '#0b0e08'; ctx.fillRect(plotW + 1, k.y - half, AXIS - 2, half * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(plotW + 1.5, k.y - half + 0.5, AXIS - 3, half * 2 - 1);
+        ctx.font = FONT(800, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right'; ctx.fillStyle = on ? '#020301' : col; ctx.fillText(leanTag(k.G), w - 6, k.y);
+        leanHits.push({ y: k.y - half, h: half * 2, G: k.G });
       }
       // the pointer's lines, and its date and price on the two scales
       if (hv) {
@@ -316,11 +312,11 @@
     function tell(e) {
       if (!layout) return;
       const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, L = layout;
-      if (mx < 0 || mx > L.plotW || my < 0 || my > L.plotH) { hover = null; hush(); drawSoon(); return; }
+      if (mx < 0 || mx > L.plotW || my < 0 || my > L.plotH) { hover = leanPick = null; hush(); drawSoon(); return; }
       hover = { x: mx, y: my };
-      // a lean's tag, a pattern's name, a candle mark or a dot under the pointer answers first
-      const lh = leanHits.find((k) => mx >= k.x && mx <= k.x + k.w && my >= k.y && my <= k.y + k.h);
-      const th = lh ? { html: leanTip(lh.G) } : ta && ta.tipAt(mx, my);
+      leanPick = null;
+      // a pattern's name, a candle mark or a dot under the pointer answers first
+      const th = ta && ta.tipAt(mx, my);
       tip.classList.toggle('cta-tip', !!th);
       if (th) { tip.innerHTML = th.html; putTip(mx, my); drawSoon(); return; }
       const t = L.W.t0 + (mx / L.plotW) * (L.W.t1 - L.W.t0), m = ms(), c = L.seen.find((k) => t >= k[0] && t < k[0] + m);
@@ -336,7 +332,7 @@
     function reach() { let far = edge() + span * AHEAD; if (leanOn && lean) { const t = nowS(); for (const G of lean.ladder || []) if (G.until > t && G.until + span * 0.15 > far) far = G.until + span * 0.15; } return far; }
     // back to the oldest candle (a fifth of the screen kept) and ahead of now (as far as reach() says): within half a candle of now it follows the price
     function setEnd(t) { const e = edge() + span * 0.04, first = cs.length ? cs[0][0] : e - span; t = clamp(t, Math.min(e, first + span * 0.2), reach()); if (Math.abs(t - e) <= ms() * 0.5) { tEnd = null; ahead = false; } else { tEnd = t; ahead = t > e; } }
-    function moved() { hover = null; hush(); drawSoon(); }
+    function moved() { hover = null; leanPick = null; hush(); drawSoon(); }
     function zoomT(f, at, from) {
       const W = from ? from.W : layout && layout.W; if (!W) return;
       const s0 = W.t1 - W.t0, s1 = clamp(s0 * f, ms() * 8, ms() * 720), a = at == null ? W.t1 : at;
@@ -385,14 +381,23 @@
       if (e.shiftKey) zoomP(f, L.lo + (1 - (e.clientY - r.top) / L.priceH) * (L.hi - L.lo)); else zoomT(f, L.W.t0 + ((e.clientX - r.left) / L.plotW) * (L.W.t1 - L.W.t0));
     }, { passive: false });
     function scaleDrag(el, isY) {
-      let g = null, at = 0;
-      el.addEventListener('pointerdown', (e) => { g = grab(); if (!g) return; at = isY ? e.clientY : e.clientX; try { el.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); });
-      el.addEventListener('pointermove', (e) => { if (!g) return; const dd = (isY ? e.clientY : e.clientX) - at; if (isY) zoomP(Math.exp(dd / 140), null, g); else zoomT(Math.exp(-dd / 140), null, g); });
+      let g = null, at = 0, on = false;   // on: moved far enough to be a drag, not a tap
+      el.addEventListener('pointerdown', (e) => { g = grab(); if (!g) return; on = false; at = isY ? e.clientY : e.clientX; try { el.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); });
+      el.addEventListener('pointermove', (e) => { if (!g) return; const dd = (isY ? e.clientY : e.clientX) - at; if (!on && Math.abs(dd) < 4) return; on = true; if (isY) zoomP(Math.exp(dd / 140), null, g); else zoomT(Math.exp(-dd / 140), null, g); });
       const end = () => { g = null; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
       el.addEventListener('dblclick', () => { if (isY) yMode = 'fit'; else { tEnd = null; ahead = false; } moved(); });
       el.addEventListener('wheel', (e) => { if (!layout) return; e.preventDefault(); const f = Math.exp(clamp(e.deltaY, -60, 60) / 120); if (isY) zoomP(f); else zoomT(f); }, { passive: false });
     }
     scaleDrag(axY, true); scaleDrag(axX, false);
+    // a lean's tag on the price scale, pointed at or tapped: its card, and its line on the chart
+    const overLean = (e) => {
+      if (!layout || (e.type === 'pointermove' && e.buttons)) return;
+      const my = e.clientY - cv.getBoundingClientRect().top, k = leanHits.find((q) => my >= q.y && my <= q.y + q.h), was = leanPick;
+      if (!k) { if (was) moved(); return; }
+      leanPick = k.G.tf; hover = null; tip.classList.add('cta-tip'); tip.innerHTML = leanTip(k.G); putTip(layout.plotW, my); if (was !== leanPick) drawSoon();
+    };
+    axY.addEventListener('pointermove', overLean); axY.addEventListener('pointerdown', overLean);
+    axY.addEventListener('pointerleave', (e) => { if (leanPick && e.pointerType === 'mouse') moved(); });   // a finger's card stays until the next touch
     const onBar = (e) => {
       const b = e.target.closest('.lm-range'); if (!b) return;
       if (b.dataset.tf) api.set({ tf: b.dataset.tf });
@@ -437,6 +442,9 @@
     const leanTf = () => LEAN_OF[tf] || tf;
     const liveG = (G) => (G && G.until > nowS() ? G : null);
     const leanWord = (G) => (G.lean === 'up' ? '▲ ' : '▼ ') + Math.round((G.lean === 'up' ? G.pUp : 1 - G.pUp) * 100) + '%';
+    const leanTag = (G) => G.tf + ' ' + leanWord(G);
+    // the guesses on the price scale: this chart's own width while it follows the price, every width's once dragged ahead of now, narrowest first
+    function leans() { if (!leanOn || !lean) return []; const t = nowS(), own = leanTf(); return (lean.ladder || []).filter((G) => G.until > t && (ahead || G.tf === own)); }
     const whenT = (t) => (new Date(t).toDateString() === new Date().toDateString() ? '' : dayOf(t) + ', ') + clock(t);
     const leanTip = (G) => '<b>⚛️ Quantum lean · ' + esc(G.tf) + '</b><br>' + leanWord(G) + ' that this ' + esc(G.tf) + ' candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + '<br>It closes ' + esc(whenT(G.until)) + (venue === ALL ? '' : '<br>Guessed on the average of all venues') + '<br><i>A test model’s guess. Not advice.</i>';
     function leanBtn() {

@@ -90,6 +90,48 @@ try {
     check('a candle with no price is dropped, not analysed', bad.n === 120);
   }
 
+  /* ═══ 2b. the predicted move, the dot's size, and the bar (owner, 2026-12-11: "make it scale in size based on how big the predicted move is and only show if more than a .25% move") ═══ */
+  {
+    const H = TA.HORIZON, calm = (cs, k) => cs.map((c) => [c[0], ...c.slice(1, 5).map((p) => 100 * Math.pow(p / 100, k)), c[5]]);
+    check('the bar is a predicted move over 0.25% within ten candles, the one 70% of at least 30 earlier runs reached', TA.MOVE === 0.25 && TA.SURE === 70 && TA.MIN_PAST === 30 && H === 10);
+    let shown = 0, hidden = 0, sums = true, subset = true, tally = true, early = true, bad = '';
+    for (const [seed, k] of [[42, 0.2], [5, 0.3], [9, 0.35], [11, 0.4], [23, 1], [31, 2]]) {
+      const cs = calm(walk(500, seed), k), all = TA.analyse(cs, {}), st = TA.analyse(cs, { strong: true }), idx = new Map(cs.map((c, i) => [c[0], i]));
+      const A = TA.atr(cs.map((c) => c[2]), cs.map((c) => c[3]), cs.map((c) => c[4]), 14), by = new Map(st.signals.map((s) => [s.t + s.dir, s]));
+      const run = (i, up) => { let m = 0; for (let j = i + 1; j <= Math.min(cs.length - 1, i + H); j++) m = Math.max(m, up ? cs[j][2] - cs[i][4] : cs[i][4] - cs[j][3]); return m; };
+      let n = 0, good = 0, clean = 0;
+      for (const s of all.signals) {
+        const i = idx.get(s.t), up = s.dir === 'up', past = []; for (let j = 0; j + H <= i; j++) if (A[j] > 0) past.push(run(j, up) / A[j]);
+        // the long way: the largest earlier run that at least 70% of them reached, at the dot's own range
+        let q = 0; for (const x of past) if (x > q && past.filter((y) => y >= x).length * 100 >= 70 * past.length) q = x;
+        const step = q * A[i], est = (step / cs[i][4]) * 100, is = past.length >= 30 && est > 0.25, got = by.get(s.t + s.dir);
+        if (is !== !!got) { sums = false; bad = [seed, i, est].join(' '); }
+        if (!got) { hidden++; continue; }
+        shown++; const hit = run(i, up) >= step, done = i + H < cs.length;
+        if (!near(got.move.pct, est, 1e-9) || got.move.n !== past.length || got.moved !== (hit ? true : done ? false : null)) { sums = false; bad = JSON.stringify([got.move, got.moved, est, hit, done]); }
+        if (done) { n++; if (hit) good++; let c = null; for (let j = i + 1; j <= i + H && c == null; j++) { const w = (up ? cs[j][2] - cs[i][4] : cs[i][4] - cs[j][3]) >= step, a = (up ? cs[i][4] - cs[j][3] : cs[j][2] - cs[i][4]) >= step; if (w || a) c = w && !a; } if (c) clean++; }
+      }
+      const m = st.move;
+      if (m.shown !== st.signals.length || m.shown + m.hidden !== all.signals.length || m.n !== n || m.good !== good || m.clean !== clean || m.clean > m.good || st.record.up.n + st.record.down.n !== n) { tally = false; bad = JSON.stringify([m, n, good, clean]); }
+      if (!st.signals.every((s) => all.signals.some((x) => x.t === s.t && x.dir === s.dir && x.n === s.n)) || 'move' in all || all.signals.some((s) => 'move' in s)) subset = false;
+      // no hindsight: the chart cut short at any candle shows the same dots up to there, with the same predicted move
+      const say = (s) => s.t + s.dir + s.move.pct.toFixed(9) + '/' + s.move.n;
+      for (const e of [180, 300, 420]) if (TA.analyse(cs.slice(0, e), { strong: true }).signals.map(say).join() !== st.signals.filter((s) => s.t <= cs[e - 1][0]).map(say).join()) early = false;
+    }
+    check('a dot is given only when its predicted move is over 0.25%, worked the long way here from the candles before it', sums && shown > 5 && hidden > 5, [shown, hidden, bad]);
+    check('  ...the shown ones are dots the rules made, none moved or invented, and without the filter nothing is different', subset);
+    check('  ...later candles never change which dots are shown, or their predicted move', early);
+    check('  ...and the answer counts its own: shown, hidden, how many went that far, and how many before going as far against', tally, bad);
+    const still = TA.analyse(calm(walk(420, 42), 0.02), { strong: true });
+    check('a chart that barely moves shows no dot at all, and says how many it left out', still.ok && still.signals.length === 0 && still.move.shown === 0 && still.move.hidden > 0 && still.record.up.pct === null, JSON.stringify(still.move));
+    const CT = PUB('chartta.js'), ABOUT = PUB('about.html'), WP = PUB('whitepaper.html'), LLMS = PUB('llms.txt'), SENDY = PUB('sendy.js'), README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+    const src = (CT.match(/const dotSize = (\(m\) => .+);\n/) || [])[1], size = src ? new Function('return ' + src)() : () => 0, at = (pct) => size({ pct, n: 50 });
+    check('the dot grows with the move: area in step with it, 4 px at 0.25% to 14 px from about 3%, and never larger', at(0.25) === 4 && at(1) === 8 && near((at(2) / at(1)) ** 2, 2, 1e-9) && at(0.5) > at(0.3) && at(3.1) === 14 && at(40) === 14 && /r = dotSize\(s\.move\), col/.test(CT) && /r: Math\.max\(12, r \+ 3\)/.test(CT), [at(0.25), at(1), at(2), at(40)]);
+    check('the route and the page: members are only ever sent those, and the chart says what the size means', /analyse\(r\.candles \|\| \[\], \{ strong: true, tfMs/.test(LIB) && /delete body\.move;/.test(LIB) && /Bigger dot, bigger predicted move\./.test(CT) && /before going as far the other way/.test(CT) && /smaller hidden/.test(CT) && /Predicted move: /.test(CT));
+    check('  ...the learning scorer still reads every dot', /TA\.analyse\(cs, \{ tfMs: ms, now: cs\[cs\.length - 1\]\[0\] \+ ms \}\)/.test(readFileSync(path.join(ROOT, 'lib', 'predict.js'), 'utf8')));
+    check('  ...and the docs say the size, the bar, and that price can go the other way first', [ABOUT, WP, README, LLMS, SENDY].every((d) => /70%/.test(d) && /0\.25%/.test(d) && /predicted move/.test(d)) && [ABOUT, WP, LLMS].every((d) => /the other way first/.test(d)));
+  }
+
   /* ═══ 3. the dots: placed on finished candles from the candles up to them, and never moved afterwards ═══ */
   {
     const cs = walk(420, 42), full = TA.analyse(cs, {});
@@ -320,7 +362,7 @@ try {
     check('every dot’s card names its rules, what followed it, and that it is not advice', /' rules agree<br>'/.test(CT) && /candles later the close was/.test(CT) && /Too new to count/.test(CT) && (CT.match(/Not advice\./g) || []).length >= 3);
     check('the words under the chart count the earlier dots beside every candle, and call it a sample', /earlier ones were followed by a/.test(CT) && /any candle: /.test(CT) && /a small sample, not a forecast/.test(CT));
     check('a dot is drawn on its own candle, at the close: solid when the close went its way, hollow when it did not, ringed when too new', /y = clamp\(g\.y\(s\.close\), g\.top \+ 10, g\.bottom - 10\)/.test(CT) && !/\+ \(up \? 18 : -18\)/.test(CT) && /ctx\.fillStyle = miss \? '#020301' : col;/.test(CT) && /if \(fresh\) \{ ctx\.beginPath\(\); ctx\.arc\(x, y, r \+ 5/.test(CT) && /● Solid: the close went its way/.test(CT) && /○ Hollow: it did not/.test(CT));
-    check('a new dot’s estimate is drawn only when the server gave one, as a dashed line to the middle move with the count behind it', /if \(fresh && e && e\.ok && tfMs\)/.test(CT) && /'est\. ' \+ \(e\.med > 0 \? '\+' : ''\) \+ e\.med \+ '% · ' \+ e\.good \+ ' of ' \+ e\.n/.test(CT) && /A small sample: it can be wrong\./.test(CT) && /esc\(e\.why\)/.test(CT) && /tfMs: r\.tfMs \|\| null/.test(LIB));
+    check('a new dot’s estimate is drawn only when the server gave one, as a dashed line to the middle move, with no words on the plot: the dot’s card has the count behind it', /if \(fresh && e && e\.ok && tfMs\)/.test(CT) && !/'est\. '/.test(CT) && /their middle move was ' \+ \(e\.med > 0 \? '\+' : ''\) \+ e\.med \+ '%\./.test(CT) && /A small sample: it can be wrong\./.test(CT) && /esc\(e\.why\)/.test(CT) && /tfMs: r\.tfMs \|\| null/.test(LIB));
     check('the estimate is worked on the server with the rest of the maths, never in the browser', /const est = \(dir, r, basePct\) =>/.test(LIB) && !/median|basePct <|pct <= /.test(said(CT)));
     check('a pattern is green when bullish, red when bearish and gold when neither, with the word and an arrow beside the colour', /const LEAN = \{ up: 'bullish \(leans up\)', down: 'bearish \(leans down\)', none: 'neutral \(leans neither way\)' \};/.test(CT) && /const ARROW = \{ up: '▲ ', down: '▼ ', none: '◆ ' \};/.test(CT) && /label\(ctx, ARROW\[p\.bias\] \+ p\.name/.test(CT) && /const colour = \(bias\) => \(bias === 'up' \? UP : bias === 'down' \? DOWN : FLAT\);/.test(CT) && /▲ Green: bullish/.test(CT) && /▼ Red: bearish/.test(CT));
     check('the words on a chart are dark on a solid tag of their own colour, and a step bigger on a wide chart', /const wide = g\.right - g\.left >= 600/.test(CT) && /ctx\.font = '800 ' \+ n \+ 'px Rubik/.test(CT) && /ctx\.fillStyle = col; ctx\.fill\(\);/.test(CT) && /ctx\.fillStyle = '#020301'; ctx\.fillText\(text, x \+ pad, y \+ 0\.5\);/.test(CT));
@@ -490,10 +532,10 @@ try {
     check('every label the overlay draws goes through that placer', /const w = ctx\.measureText\(text\)\.width \+ pad \* 2, at = placeLabel\(x, y, w, hh, g, along, placed\);/.test(CT) && /LEVEL, g, true\);/.test(CT) && (CT.match(/ctx\.fillText\(/g) || []).length === 1);
     check('  ...and one with nowhere clear is left off: no words, no pointer card where the words would have been', /if \(at\.off\) return \{ x: x \+ w \/ 2, y, w, off: true \};/.test(CT) && /if \(!hl\.off\) hits\.push\(/.test(CT) && /if \(!lb\.off\) hits\.push\(/.test(CT) && /return \{ x: xx, y: top, off: true \};/.test(CT) && /return \{ x, y, off: true \};/.test(CT));
     {
-      /* the live chart's own words: 'now', 'later · Reset for now', the lean's tags, and the pointer's card */
+      /* the live chart's own words: 'now', 'later · Reset for now', and the pointer's card */
       const words = (FC.match(/ctx\.fillText\(/g) || []).length;
-      check('the live chart writes inside the plot only where the placer or its own check says no candle is: “now”, the pan note and the lean’s tags', words === 8 && /if \(nx \+ wn < plotW && clearOf\(nx, nx \+ wn, yn, hn\)\) \{ ctx\.fillStyle = '#b6beac'; ctx\.fillText\('now', nx, yn\);/.test(FC) && /if \(clearOf\(xx, xx \+ wt, yy, ht\)\) at = \{ x: xx, y: yy \};/.test(FC) && /if \(at\) \{ ctx\.fillStyle = '#ffb340'; ctx\.fillText\(text, at\.x, at\.y\);/.test(FC) && /if \(at\.off\) continue;/.test(FC) && /const taken = ta && ta\.placed \? ta\.placed\(\)\.slice\(\) : \[\];/.test(FC), words);
-      check('  ...the other five are the price scale, the time scale, the price tag and the pointer’s two tags: all outside the plot', /ctx\.fillText\(hv\.when, hv\.x, plotH \+ FOOT \/ 2\);/.test(FC) && /ctx\.fillText\(px\(lo \+ \(1 - hover\.y \/ priceH\) \* \(hi - lo\)\), w - 6, hv\.y\);/.test(FC) && /ctx\.fillText\(px\(p\), w - 6, yy\);/.test(FC) && /xx, plotH \+ FOOT \/ 2\);/.test(FC) && /ctx\.fillText\(px\(lp\), w - 6, yl\);/.test(FC));
+      check('the live chart writes inside the plot only where its own check says no candle is: “now” and the pan note', words === 8 && /if \(nx \+ wn < plotW && clearOf\(nx, nx \+ wn, yn, hn\)\) \{ ctx\.fillStyle = '#b6beac'; ctx\.fillText\('now', nx, yn\);/.test(FC) && /if \(clearOf\(xx, xx \+ wt, yy, ht\)\) at = \{ x: xx, y: yy \};/.test(FC) && /if \(at\) \{ ctx\.fillStyle = '#ffb340'; ctx\.fillText\(text, at\.x, at\.y\);/.test(FC) && /const taken = ta && ta\.placed \? ta\.placed\(\)\.slice\(\) : \[\];/.test(FC), words);
+      check('  ...the other six are the price scale, the time scale, the price tag, the lean’s tags and the pointer’s two tags: all outside the plot', /ctx\.fillRect\(plotW \+ 1, k\.y - half, AXIS - 2, half \* 2\);/.test(FC) && /ctx\.fillText\(leanTag\(k\.G\), w - 6, k\.y\);/.test(FC) && /ctx\.fillText\(hv\.when, hv\.x, plotH \+ FOOT \/ 2\);/.test(FC) && /ctx\.fillText\(px\(lo \+ \(1 - hover\.y \/ priceH\) \* \(hi - lo\)\), w - 6, hv\.y\);/.test(FC) && /ctx\.fillText\(px\(p\), w - 6, yy\);/.test(FC) && /xx, plotH \+ FOOT \/ 2\);/.test(FC) && /ctx\.fillText\(px\(lp\), w - 6, yl\);/.test(FC));
       check('the pointer’s card never covers a candle: beside the pointer where that is clear, else the nearest clear spot, else narrower, else its words go under the chart', /function seat\(mx, my\)/.test(FC) && /function putTip\(mx, my\)/.test(FC) && /tip\.style\.maxWidth = '15rem';/.test(FC) && /read\.innerHTML = tip\.innerHTML\.replace\(\/<br>\/g, ' · '\); read\.hidden = false; tip\.hidden = true;/.test(FC) && /'<p class="lm-note fc-read" hidden><\/p>'/.test(FC));
     }
     check('both charts say where the price runs, so the placer can ask', /span: \(x0, x1\) => \{ const ln = style === 'line' \|\| cw < 2\.4;/.test(FC) && /const t = y\(ln \? c\[4\] : c\[2\]\), u = y\(ln \? c\[4\] : c\[3\]\);/.test(FC) && /span: \(x0, x1\) => \{\s*let a = Infinity, b = -Infinity; const see = /.test(OC));

@@ -84,7 +84,8 @@ try {
   const mem = new DatabaseSync(':memory:');
   mem.exec('PRAGMA foreign_keys = ON; CREATE TABLE users (id INTEGER PRIMARY KEY, ok INTEGER NOT NULL DEFAULT 1)');
   for (const id of [1, 2, 3]) mem.prepare('INSERT INTO users (id) VALUES (?)').run(id);
-  const full = walk(900, 5), all = TA.analyse(full, {}).signals, idx = new Map(full.map((c, i) => [c[0], i]));
+  const full = walk(900, 5).map((c) => [c[0], ...c.slice(1, 5).map((p) => p * p / 100), c[5]]), all = TA.analyse(full, { strong: true }).signals,   // squared: a livelier market
+    idx = new Map(full.map((c, i) => [c[0], i]));
   const pick = all.filter((s) => idx.get(s.t) > 400), sK = pick[0], iK = idx.get(sK.t);   // a dot well into the walk
   let clock = full[iK][0] + 1000, upTo = iK, reads = 0, liveBad = null, limit = true;
   const told = [];
@@ -104,6 +105,7 @@ try {
   const call = async (method, me, body) => { const r = res(); await A.api({ method, body }, r, '/api/ta/alerts', me); return r; };
   const fan = { id: 1, verified: true }, two = { id: 2, verified: true }, Q = 'kind=live&sym=ETH&venue=coinbase&tf=1m';
   {
+    check('only dots with a predicted move over 0.25% ring: both reads ask for them', (LIB.match(/analyse\(r\.candles \|\| \[\], \{ strong: true, /g) || []).length === 2);
     check('signed out: 401', (await call('GET', null)).status === 401);
     const no = await call('POST', { id: 3, verified: false }, { query: Q });
     check('a member who has not verified is refused by the same gate as the Signals switch, and nothing is kept', no.status === 403 && no.body.needsProof === true && mem.prepare('SELECT COUNT(*) n FROM ta_alerts').get().n === 0);
@@ -111,7 +113,7 @@ try {
     check('a verified member with no alerts gets an empty list, the cap and the words', empty.status === 200 && empty.body.alerts.length === 0 && empty.body.max === AL.MAX_USER && /In-site only\. Not advice\./.test(empty.body.note));
     const set = await call('POST', fan, { query: Q + '&junk=1', dir: 'up', href: '/market', name: 'ignored for a live chart' });
     const row = mem.prepare('SELECT * FROM ta_alerts WHERE user_id = 1').get();
-    const before = TA.analyse(full.slice(0, iK), { tfMs: MIN, now: clock }).signals;
+    const before = TA.analyse(full.slice(0, iK), { strong: true, tfMs: MIN, now: clock }).signals;
     check('setting an alert keeps the chart as the server wrote it, the colour, and where the bell’s line leads', set.status === 200 && set.body.ok && set.body.changed === false && row.chart === 'live:ETH:coinbase:1m' && row.query === Q && row.dir === 'up' && row.href === '/market' && row.tf_ms === MIN, row);
     check('  ...named by the server: market, venue, candle width', row.label === 'ETH · Coinbase · 1m' && set.body.alerts[0].label === 'ETH · Coinbase · 1m' && set.body.alerts[0].dirWords === 'green dots only', row.label);
     check('  ...and the newest dot already on the chart is remembered, so it is never announced', row.last_t === before[before.length - 1].t && row.last_t < sK.t, [row.last_t, sK.t]);
@@ -148,7 +150,7 @@ try {
     const toldTo = told.map((a) => a[0]).sort();
     check('when a new dot lands on a finished candle, each member who asked for that colour gets one line', r.said === toldTo.length && toldTo.includes(1) && (sK.dir === 'down') === toldTo.includes(2), [sK.dir, toldTo]);
     const line = told.find((a) => a[0] === 1);
-    check('  ...in their bell, as an alert, leading back to the chart', line && line[3] === 'alert' && line[4] === null && line[5] === '/market' && /^(Green|Red) dot \((buy|sell) signal\) on ETH · Coinbase · 1m at \$[\d,.]+: \d+ rules agree\. A best estimate from maths\. Not advice\.$/.test(line[2]), line);
+    check('  ...in their bell, as an alert, leading back to the chart', line && line[3] === 'alert' && line[4] === null && line[5] === '/market' && /^(Green|Red) dot \((buy|sell) signal\) on ETH · Coinbase · 1m at \$[\d,.]+: \d+ rules agree\. Predicted move its way: \d+\.\d\d% \(70% chance by this chart’s past\)\. A best estimate from maths\. Not advice\.$/.test(line[2]), line);
     check('  ...and every watcher of the chart now knows that dot, told or not', mem.prepare('SELECT COUNT(*) n FROM ta_alerts WHERE last_t = ?').get(sK.t).n === 2);
     const n0 = told.length; clock += 2 * MIN; upTo = iK + 3; r = await A.tick();
     const later = all.filter((s) => idx.get(s.t) > iK && idx.get(s.t) < iK + 3).length;

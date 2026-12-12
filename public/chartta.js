@@ -27,7 +27,11 @@
   const UP = '#c6f000', DOWN = '#ff5d5d', FLAT = '#ffb340', LEVEL = '#38e8ff', HEART = '#f2f6ec';
   const NOTE_REST = 'Patterns and dots are a best estimate from maths on this chart’s own candles, using standard technical-analysis rules. They can be wrong and often are. Entertainment only.';
   const NOTE = 'Not financial advice. ' + NOTE_REST;
-  const LAYERS = [['patterns', '📐 Patterns', 'Verified members: draws chart patterns, support and resistance on this chart'], ['signals', '🚦 Signals', 'Verified members: green and red dots where four or more rules agree']];
+  /* A signal dot's radius, by the move predicted for it (owner, 2026-12-11: "make it scale in size based on how big the
+     predicted move is"): its AREA grows with the move, the same on every chart, so twice the move is twice the dot. Between 4
+     (still seen) and 14 pixels (the candles still show): 0.25% is 4, 1% is 8, 3% and over is 14. */
+  const dotSize = (m) => (m && m.pct > 0 ? Math.min(14, Math.max(4, 8 * Math.sqrt(m.pct))) : 6.5);
+  const LAYERS = [['patterns', '📐 Patterns', 'Verified members: draws chart patterns, support and resistance on this chart'], ['signals', '🚦 Signals', 'Verified members: green and red dots sized by their predicted move, 0.25% or more']];
   const STATE = { forming: 'forming', confirmed: 'confirmed', 'broke-up': 'broke upward', 'broke-down': 'broke downward' };
   // green is bullish, red is bearish, gold is neither: said in words and with an arrow too, so the colour is never the only sign
   const LEAN = { up: 'bullish (leans up)', down: 'bearish (leans down)', none: 'neutral (leans neither way)' };
@@ -388,7 +392,11 @@
       const est = (x, way) => (x.pct == null || !x.est ? '' : ' ' + (x.est.ok ? 'Estimate for a new one: a ' + way + ' close ' + r.horizon + ' candles on, middle move ' + (x.est.med > 0 ? '+' : '') + x.est.med + '%. It can be wrong.' : esc(x.est.why)));
       const one = (cls, name, n, x, way, base) => '<span class="' + cls + '">● ' + name + '</span>: ' + n + ' on this chart. ' +
         (x.pct != null ? x.good + ' of ' + x.n + ' earlier ones were followed by a ' + way + ' close ' + r.horizon + ' candles later (' + x.pct + '%; any candle: ' + (base == null ? 'unknown' : base + '%') + ').' : esc(x.why || '')) + est(x, way);
-      return learnedHTML(d) + '<p class="cta-line">' + one('cta-up', 'Buy signals', ups, r.up, 'higher', r.base.upPct) + '</p>' +
+      const m = d.move;   // only dots with a big enough predicted move are sent: what that means, how many were left out, and how the shown ones did
+      const strong = !m ? '' : '<p class="cta-line"><b>🎯 Bigger dot, bigger predicted move.</b> The move is how far its way price has a ' + m.sure + '% chance of going within ' + m.horizon + ' candles, by this chart’s past. Only moves over ' + m.min + '% show. ' +
+        (m.shown ? '' : 'None here right now; wider candles move further. ') + (m.hidden ? m.hidden + ' smaller hidden. ' : '') +
+        (m.n ? 'Of the ' + m.n + ' shown with ' + m.horizon + ' candles after, ' + m.good + ' went that far, ' + m.clean + ' of them before going as far the other way.' : '') + '</p>';
+      return strong + learnedHTML(d) + '<p class="cta-line">' + one('cta-up', 'Buy signals', ups, r.up, 'higher', r.base.upPct) + '</p>' +
         '<p class="cta-line">' + one('cta-down', 'Sell signals', downs, r.down, 'lower', r.base.downPct) + '</p>' +
         '<p class="cta-line cta-dim">A dot sits on the finished candle where ' + d.need + ' or more rules agree. ● Solid: the close went its way ' + r.horizon + ' candles later. ○ Hollow: it did not. A dashed ring: too new to count.</p>' +
         '<p class="cta-line cta-dim">The counts are this chart’s past only: a small sample, not a forecast. An estimate carries that past forward, and it can be wrong.</p>';
@@ -400,7 +408,7 @@
       const part = (x) => (x && x.n ? x.right + ' of ' + x.n + ' held (' + x.pct.toFixed(1) + '%' + (x.basePct == null ? '' : '; any candle: ' + x.basePct.toFixed(1) + '%') + ')' : 'none scored yet');
       const b = L.backtest;
       return (L.preview ? '<p class="cta-line cta-dim">👑 Admin preview: everyone else sees “Coming soon”. ' + esc((L.gate && L.gate.why) || '') + '</p>' : '') +
-        '<p class="cta-line"><b>🧠 Learning signals</b>, scored live on ' + esc(L.markets) + '. Dots the scorer kept: ' + part(L.record.kept) + '. All dots: ' + part(L.record.all) + '. Dots the Quantum lean agreed with: ' + part(L.record.agree) + '.' +
+        '<p class="cta-line"><b>🧠 Learning signals</b>, scored live on ' + esc(L.markets) + '. Dots the scorer kept: ' + part(L.record.kept) + '. Every dot, hidden ones too: ' + part(L.record.all) + '. Dots the Quantum lean agreed with: ' + part(L.record.agree) + '.' +
         (b && b.n ? ' Back-test: ' + b.keptRight + ' of ' + b.kept + ' kept dots held, ' + b.good + ' of ' + b.n + ' of all.' : '') + '</p>' +
         '<p class="cta-line cta-dim">' + esc(L.note || '') + '</p>';
     }
@@ -636,13 +644,11 @@
           const x = g.x(s.t); if (x < g.left - 8 || x > g.right + 8) continue;
           /* The dot sits ON its candle, at that candle's close. Solid: the close went the dot's way HORIZON candles later.
              Hollow: it did not. A dashed ring: too new to count. The record is on the chart, right and wrong alike. */
-          const up = s.dir === 'up', y = clamp(g.y(s.close), g.top + 10, g.bottom - 10), r = s.n >= 5 ? 7.5 : 6.5, col = up ? UP : DOWN, fresh = s.after == null, miss = s.hit === false, e = (R[s.dir] || {}).est || null;
+          const up = s.dir === 'up', y = clamp(g.y(s.close), g.top + 10, g.bottom - 10), r = dotSize(s.move), col = up ? UP : DOWN, fresh = s.after == null, miss = s.hit === false, e = (R[s.dir] || {}).est || null;
           if (fresh && e && e.ok && tfMs) {
             // what the earlier dots of this colour on this chart suggest: a dashed line to their middle move, HORIZON candles on
-            const x1 = g.x(s.t + H * tfMs), y1 = g.y(s.close * (1 + e.med / 100)), k = clamp((g.right - 6 - x) / Math.max(1, x1 - x), 0, 1);
+            const x1 = g.x(s.t + H * tfMs), y1 = g.y(s.close * (1 + e.med / 100));   // no words beside it: the dot's card says the move and the count behind it
             ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
-            // its words sit at the line's end, or where the line leaves the chart: the middle move, and the count behind it
-            label(ctx, 'est. ' + (e.med > 0 ? '+' : '') + e.med + '% · ' + e.good + ' of ' + e.n, x + (x1 - x) * k + 8, y + (y1 - y) * k, col, g);
           }
           if (s.kept === false) ctx.globalAlpha = 0.45;   // written down live, and the scorer gave it less than half a chance: drawn faint
           ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fillStyle = 'rgba(2,3,1,0.92)'; ctx.fill();   // a dark edge: a green dot reads on a green candle
@@ -655,7 +661,7 @@
           const way = up ? 'higher' : 'lower', word = up ? 'green' : 'red';
           const told = fresh ? 'Too new to count: fewer than ' + H + ' candles after it.' + (!e ? '' : e.ok ? ' Estimate: a ' + way + ' close ' + H + ' candles on. ' + e.good + ' of ' + e.n + ' earlier ' + word + ' dots on this chart were followed by one (' + e.pct + '%; any candle: ' + e.basePct + '%), and their middle move was ' + (e.med > 0 ? '+' : '') + e.med + '%. A small sample: it can be wrong.' : ' ' + esc(e.why))
             : H + ' candles later the close was ' + (s.after >= 0 ? '+' : '') + s.after + '%: ' + (miss ? 'not the dot’s way.' : 'the dot’s way.');
-          hits.push({ x, y, r: 12, html: '<b class="' + (up ? 'cta-up' : 'cta-down') + '">' + (up ? 'Buy signal' : 'Sell signal') + '</b> · ' + s.n + ' rules agree<br>' + s.rules.map((x) => '• ' + esc(x)).join('<br>') + learnt + '<br><i>' + told + ' A best estimate from maths. Not advice.</i>' });
+          hits.push({ x, y, r: Math.max(12, r + 3), html: '<b class="' + (up ? 'cta-up' : 'cta-down') + '">' + (up ? 'Buy signal' : 'Sell signal') + '</b> · ' + s.n + ' rules agree<br>' + s.rules.map((x) => '• ' + esc(x)).join('<br>') + (s.move ? '<br>🎯 Predicted move: ' + s.move.pct.toFixed(2) + '% its way within ' + H + ' candles (' + (data.move || {}).sure + '% chance, from ' + s.move.n + ' earlier candles here). ' + (s.moved ? 'It went that far.' : s.moved === false ? 'It did not get there.' : 'Not there yet.') : '') + learnt + '<br><i>' + told + ' A best estimate from maths. Not advice.</i>' });
         }
       }
       ctx.restore();
