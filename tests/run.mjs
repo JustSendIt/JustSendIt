@@ -66,7 +66,6 @@ async function freePort() {
   }
   throw new Error('no free port');
 }
-const PORT = await freePort();
 /* Canned GeckoTerminal and Dexscreener search answers for the token-by-name search (tests/toksearch.mjs), so the suite
    parses real response shapes without calling either: "zqfixture" gets a v4 pool (32-byte id), an HTML-escaped name, an FDV
    of "0.0", USDG as a result, and a 300-character name; "zqhalf" gets a GeckoTerminal 500 (one source down); anything else
@@ -95,6 +94,9 @@ const fixture = http.createServer((req, res) => {
 await new Promise((ok) => fixture.listen(0, '127.0.0.1', ok));
 fixture.unref();
 const FIXTURE = 'http://127.0.0.1:' + fixture.address().port;
+/* Picked only now, with the stand-in above already holding its own port. Picked first, the port was let go again and the OS
+   could hand it to the stand-in: the site then failed to bind, and every suite asked the stand-in instead (CI, 2026-12-12). */
+const PORT = await freePort();
 const DEAD = 'http://127.0.0.1:9/';   // an address nothing listens on: a read there fails at once
 // Sign in with Send's first app, sendy.gg (lib/oidc.js seedFirstParty): a secret for this run only, which the server knows only by its SHA-256 — tests/oidc.mjs plays the game with it
 const SENDY_TEST_SECRET = randomBytes(32).toString('hex');
@@ -188,7 +190,8 @@ async function waitForServer(ms = 20000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (server.exitCode != null) throw new Error('server exited (' + server.exitCode + '):\n' + serverLog);
-    try { const r = await fetch('http://localhost:' + PORT + '/healthz'); if (r.ok) return; } catch {}
+    // an answer counts only once this run's own server has said it is listening: never another program on the port
+    try { const r = await fetch('http://localhost:' + PORT + '/healthz'); if (r.ok && /JustSendIt running at /.test(serverLog)) return; } catch {}
     await new Promise(r => setTimeout(r, 150));
   }
   throw new Error('server did not come up in time:\n' + serverLog);
