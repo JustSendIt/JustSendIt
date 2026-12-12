@@ -255,7 +255,7 @@ try {
     check('a long or an earlier window is read coarser, never more than 720 columns an answer', /const everyFor = \(from\) => Math\.max\(1, Math\.ceil\(\(Date\.now\(\) - from\) \/ MIN \/ 700\)\);/.test(lm) && /'&every=' \+ ev \+ '&limit=720'/.test(lm));
     check('redraws wait on a timer, not an animation frame (a hidden pane gets no frames)', /drawT = setTimeout\(draw, wait\)/.test(lm) && !/requestAnimationFrame/.test(lm));
     check('the map never draws wider than its box, and a phone keeps its width for the map', /const w = Math\.max\(200, Math\.floor\(stage\.clientWidth\)\)/.test(lm) && /const PROFILE = w < 420 \? 26 : BARS;/.test(lm));
-    check('the hint and the wrapped buttons use the text floor', /\.lm-hint \{[^}]*font-size: max\(var\(--text-floor\), 0\.8rem\); \}/.test(lcss) && /\.lm-ranges \{ display: flex; flex-wrap: wrap; gap: 0\.35rem; \}/.test(lcss));
+    check('the line under the map and the wrapped buttons use the text floor', /\.lm-read \{[^}]*font-size: max\(var\(--text-floor\), 0\.9rem\);/.test(lcss) && /\.lm-ranges \{ display: flex; flex-wrap: wrap; gap: 0\.35rem; \}/.test(lcss));
   }
   for (const f of ['about.html', 'whitepaper.html', 'llms.txt']) check('the docs say it: ' + f, /Liquidity Map/.test(PUB(f)) && /Paper Perps/.test(PUB(f)));
   check('  ...and the README and Sendy', /Liquidity Map/.test(readFileSync(path.join(ROOT, 'README.md'), 'utf8')) && /Paper Perps/.test(readFileSync(path.join(ROOT, 'README.md'), 'utf8')) && /Paper Perps/.test(PUB('sendy.js')) && /Liquidity Map/.test(PUB('sendy.js')));

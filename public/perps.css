@@ -15,9 +15,10 @@
 .lm-ax { position: absolute; z-index: 1; touch-action: none; }
 .lm-ax-y { top: 0; right: 0; bottom: 26px; width: 74px; cursor: ns-resize; }
 .lm-ax-x { left: 0; right: 128px; bottom: 0; height: 26px; cursor: ew-resize; }
-.lm-hint { margin: 0; color: var(--text-mute); font-size: max(var(--text-floor), 0.8rem); }
-.lm-tip { position: absolute; z-index: 2; pointer-events: none; min-width: 160px; padding: 0.45rem 0.6rem; border-radius: 10px; background: rgba(2, 3, 1, 0.92); border: 1px solid var(--ink-4); color: var(--text); font-size: max(var(--text-floor), 0.78rem); line-height: 1.45; }
-.lm-tip i { font-style: normal; color: var(--text-mute); }
+/* what the pointer is on, in words, under the chart: nothing pops up over it. Two lines are kept for it, so the buttons under it hold still */
+.lm-read { margin: 0; min-height: 2.9em; color: var(--text); font-size: max(var(--text-floor), 0.9rem); line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lm-read:empty { display: none; }
+.lm-read i { font-style: normal; color: var(--text-dim); }
 .lm-bid { color: var(--green-bright); } .lm-ask { color: var(--red); }
 .lm-empty { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 1rem; text-align: center; color: var(--text-dim); font-size: max(var(--text-floor), 0.95rem); }
 .lm-depth, .lm-perps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.6rem; }

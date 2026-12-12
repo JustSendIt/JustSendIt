@@ -11,7 +11,8 @@
    ahead of now (owner, 2026-12-11): the time to come is an empty band after a dashed "now" line, a whole blank screen of
    it and as far as the Quantum lean reaches, and the chart follows the price again once now has caught up, or on Reset.
    No words are drawn on a candle (owner, 2026-12-11: "no text should cover the view of any candles on the chart"): every
-   label on the plot asks where the candles are first, and the hover card sits above or below the candles under it.
+   label on the plot asks where the candles are first. Nothing pops up over the chart (owner, 2026-12-12): the pointer's
+   date is on the time scale, its price on the price scale, and the candle's figures in one fixed line under the chart.
    Speed (owner, 2026-12-11): the first read is begun in the page's head (chartwarm.js), the live feed opens beside the read
    rather than after it, and a chart read a moment ago is drawn at once while its fresh answer is on the way.
    Quantum lean (lib/predict.js; owner, 2026-12-11: "for all users on all time durations … toggle it on and off like
@@ -81,10 +82,10 @@
       // one row above the chart (the candle's width) so the candles are on the first screen; the venue and the drawing are under it
       '<div class="lm-bar"><div class="lm-ranges" role="group" aria-label="Candle width">' + TFS.map(([n, , words]) => '<button type="button" class="lm-range" data-tf="' + n + '" aria-pressed="' + (n === tf) + '" data-tip="Each candle is ' + words + ' of trades">' + n + '</button>').join('') + '</div></div>' +
       '<div class="lm-stage fc-stage"><canvas class="lm-canvas" role="img" aria-label="Live price chart"></canvas>' +
-        '<div class="lm-ax lm-ax-y" aria-hidden="true" title="Drag up or down to stretch the price scale. Double-click to fit it."></div>' +
-        '<div class="lm-ax lm-ax-x" aria-hidden="true" title="Drag left or right to stretch the time scale. Double-click to go back to now."></div>' +
-        '<div class="lm-tip" hidden></div><p class="lm-empty" hidden></p></div>' +
-      '<p class="lm-note fc-read" hidden></p>' +   // the hover card's words, when the chart has no place for a card that is clear of the candles
+        '<div class="lm-ax lm-ax-y" aria-hidden="true"></div>' +
+        '<div class="lm-ax lm-ax-x" aria-hidden="true"></div>' +
+        '<p class="lm-empty" hidden></p></div>' +
+      '<p class="lm-read fc-read"></p>' +   // what the pointer is on, in words: the newest candle while it is on nothing
       // the average first, then every venue it is made from: each button carries that venue's own last trade, its share of the
       // average and whether its feed is up, and pressing one charts that venue alone
       '<div class="lm-bar fc-under"><div class="lm-ranges fc-venues" role="group" aria-label="Price source">' +
@@ -102,7 +103,7 @@
       '<p class="lm-note fc-lean" hidden></p>' +
       '<p class="lm-note fc-note"></p>';
     const $ = (q) => box.querySelector(q);
-    const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), tip = $('.lm-tip'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
+    const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), read = $('.fc-read'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
     const ms = () => TF_MS[tf], nowS = () => Date.now() + skew;
     // a time under the pointer, read as its candle's start (a day's candle: the day pointed at), and that time with its date
     const slot = (t) => (ms() >= 1440 * MIN ? t : Math.floor(t / ms()) * ms());
@@ -141,7 +142,7 @@
       const AXIS = Math.max(56, Math.ceil((Math.max(wide(px(top * 1.01)), ...gs.map((G) => wide(leanTag(G)))) + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
       axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
       empty.hidden = fit.length > 0;
-      if (!fit.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); return; }
+      if (!fit.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); say(); return; }
       let lo = Infinity, hi = -Infinity, vmax = 0;
       for (const c of fit) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2]; if (c[5] > vmax) vmax = c[5]; }
       if (far) { lo = Math.min(lo, far[0]); hi = Math.max(hi, far[1]); }
@@ -150,10 +151,13 @@
       const cw = (m / (W.t1 - W.t0)) * plotW;
       const spanMs = W.t1 - W.t0;
       /* where the pointer is, on both scales (owner, 2026-12-11: "show the date of where a user is hovering over a chart on the
-         bottom x axis and the price on the y axis"). The volume bars have no price beside them, so none is shown there. A
-         scale's own label is left out where one of these two sits. */
-      const hv = hover && hover.x < plotW && hover.y < plotH ? { half: Math.round(fs * 0.85), when: stamp(slot(W.t0 + (hover.x / plotW) * spanMs)) } : null;
-      if (hv) { ctx.font = FONT(800, fs); hv.w = ctx.measureText(hv.when).width + fs; hv.x = clamp(hover.x, hv.w / 2, Math.max(hv.w / 2, plotW - hv.w / 2)); hv.y = hover.y <= priceH ? clamp(hover.y, hv.half, priceH - hv.half) : null; }
+         bottom x axis and the price on the y axis"; 2026-12-12: "no matter where a user hovers on the chart"): over the candles,
+         the volume and the two scales themselves (there `hover` has the one that scale measures). A scale's own label is left
+         out where one of these two sits. */
+      const hx = hover && hover.x != null && hover.x < plotW ? hover.x : null, hp = hover && hover.y != null && hover.y < plotH ? lo + (1 - hover.y / priceH) * (hi - lo) : null, hy = hp > 0 ? hover.y : null;
+      const hv = hx != null || hy != null ? { half: Math.round(fs * 0.85), x: null, y: null } : null;
+      if (hx != null) { hv.when = stamp(slot(W.t0 + (hx / plotW) * spanMs)); ctx.font = FONT(800, fs); hv.w = ctx.measureText(hv.when).width + fs; hv.x = clamp(hx, hv.w / 2, Math.max(hv.w / 2, plotW - hv.w / 2)); }
+      if (hy != null) hv.y = clamp(hy, hv.half, plotH - hv.half);
       /* The last price's tag, and the model's leans stacked on it (lib/predict.js; owner, 2026-12-11: "too cluttered near the
          current candles of the chart make them show on the Y axis"): the ones that lean up above it, the ones that lean down
          below, the narrowest candle nearest; a side with no room left hands its next one to the other side. They sit on the
@@ -171,7 +175,7 @@
       // the time scale: labels on round local times
       const tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 7.7 * fs <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
       ctx.font = FONT(600, fs); ctx.textAlign = 'center';
-      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.9 || xx > plotW - fs * 2.9) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); if (hv && Math.abs(xx - hv.x) < hv.w / 2 + fs * 2.9) continue; ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
+      for (let t = Math.ceil((W.t0 - tz) / tk) * tk + tz; t <= W.t1; t += tk) { const xx = x(t); if (xx < fs * 2.9 || xx > plotW - fs * 2.9) continue; const d = new Date(t), mid0 = d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0; ctx.fillStyle = 'rgba(242,246,236,0.06)'; ctx.fillRect(xx, 0, 1, plotH); if (hv && hv.x != null && Math.abs(xx - hv.x) < hv.w / 2 + fs * 2.9) continue; ctx.fillStyle = mid0 ? '#d7ddcd' : '#949c8a'; ctx.fillText(mid0 || tk >= 86400e3 ? dayOf(t) : clock(t, tk < MIN), xx, plotH + FOOT / 2); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, plotH); ctx.clip();
       // dragged ahead: the time to come is a faint band, and a dashed line says where now is
       if (ahead) {
@@ -220,14 +224,6 @@
         for (const yy of [fs, plotH - fs * 0.9]) { for (let k = 0; k < 16 && !at; k++) { const xx = plotW - 6 - wt - k * wt * 0.5; if (xx < 4) break; if (clearOf(xx, xx + wt, yy, ht)) at = { x: xx, y: yy }; } if (at) break; }
         if (at) { ctx.fillStyle = '#ffb340'; ctx.fillText(text, at.x, at.y); taken.push({ x: at.x, y: at.y, w: wt, hh: ht }); }
       }
-      // the one lean being pointed at on the price scale: from now, at the close it is measured from, to its own candle's close
-      // (a close that is off this price scale: dotted, along the top or the foot; the card says the price)
-      const pick = tags.find((k) => k.G.tf === leanPick);
-      if (pick) {
-        const G = pick.G, up = G.lean === 'up', off = G.ref >= hi || G.ref <= lo, xe = x(G.until), x0 = Math.max(0, x(edge())), yy = Math.round(clamp(y(G.ref), 2, priceH - 2)) + 0.5, a = Math.max(4, fs * 0.42), d = up ? -1 : 1;
-        ctx.strokeStyle = ctx.fillStyle = up ? UP : DOWN; ctx.lineWidth = 1.5; ctx.setLineDash(off ? [1, 5] : [4, 4]); ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(Math.min(plotW, xe), yy); ctx.stroke(); ctx.setLineDash([]);
-        if (xe <= plotW) { ctx.beginPath(); ctx.moveTo(xe, yy + d * a * 1.8); ctx.lineTo(xe - a, yy); ctx.lineTo(xe + a, yy); ctx.closePath(); ctx.fill(); }
-      }
       ctx.restore();
       // the last trade: a line across and its price on the scale
       if (lpOn) {
@@ -244,12 +240,13 @@
       }
       // the pointer's lines, and its date and price on the two scales
       if (hv) {
-        ctx.fillStyle = 'rgba(242,246,236,0.35)'; ctx.fillRect(hover.x, 0, 1, plotH); ctx.fillRect(0, hover.y, plotW, 1);
+        ctx.fillStyle = 'rgba(242,246,236,0.35)'; if (hx != null) ctx.fillRect(hx, 0, 1, plotH); if (hy != null) ctx.fillRect(0, hy, plotW, 1);
         ctx.font = FONT(800, fs); ctx.textBaseline = 'middle';
-        ctx.fillStyle = INK; ctx.fillRect(hv.x - hv.w / 2, plotH + 1, hv.w, FOOT - 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'center'; ctx.fillText(hv.when, hv.x, plotH + FOOT / 2);
-        if (hv.y != null) { ctx.fillStyle = INK; ctx.fillRect(plotW, hv.y - hv.half, AXIS, hv.half * 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'right'; ctx.fillText(px(lo + (1 - hover.y / priceH) * (hi - lo)), w - 6, hv.y); }
+        if (hx != null) { ctx.fillStyle = INK; ctx.fillRect(hv.x - hv.w / 2, plotH + 1, hv.w, FOOT - 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'center'; ctx.fillText(hv.when, hv.x, plotH + FOOT / 2); }
+        if (hy != null) { ctx.fillStyle = INK; ctx.fillRect(plotW, hv.y - hv.half, AXIS, hv.half * 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'right'; ctx.fillText(px(hp), w - 6, hv.y); }
       }
-      layout = { lo, hi, plotW, plotH, priceH, W, seen, span: geo.span };
+      layout = { lo, hi, plotW, plotH, priceH, W, seen };
+      say();
     }
     // a draw now, or soon if one has just happened. A timer, not an animation frame: a page in a hidden pane gets no frames
     function drawSoon() { if (drawT) return; const wait = 16 - (Date.now() - drawnAt); if (wait <= 0) draw(); else drawT = setTimeout(draw, wait); }
@@ -283,47 +280,31 @@
       $('.fc-sr').textContent = p == null ? '' : sym + (venue === ALL ? ', the average of all venues: ' : ' on ' + vn + ': ') + px(p) + (chg == null ? '' : ', ' + (chg >= 0 ? 'up ' : 'down ') + Math.abs(chg).toFixed(2) + '% across the chart') + '.';
       if (opt.onPrice) opt.onPrice({ sym, venue, price: p });   // null until one is read
     }
-    /* The hover card keeps off the candles too, and off the price scale, where the pointer's price is. It sits beside the pointer where no candle is under it, else above the
-       highs under it or below the lows; failing that at the nearest such place along the chart; failing that the same
-       again as a narrower card. With candles everywhere a card could sit (a small or a stretched chart), no card is
-       shown: its words are written under the chart instead. */
-    const hush = () => { tip.hidden = true; const r = $('.fc-read'); if (!r.hidden) { r.hidden = true; r.textContent = ''; } };
-    function seat(mx, my) {
-      const L = layout, w = tip.offsetWidth, h = tip.offsetHeight, maxX = L.plotW - w - 4, maxY = L.plotH - h - 4;
-      if (maxX < 4 || maxY < 4) return null;
-      const spot = (xx) => { const b = L.span(xx - 4, xx + w + 4); return !b ? clamp(my - h / 2, 4, maxY) : b[0] - h - 8 >= 4 ? b[0] - h - 8 : b[1] + 8 <= maxY ? b[1] + 8 : null; };
-      for (const want of [mx + 14, mx - w - 14]) { if (want < 4 || want > maxX) continue; const yy = spot(want); if (yy != null) return { x: want, y: yy }; }
-      let at = null, best = Infinity;
-      for (let xx = 4; xx <= maxX; xx += 24) {
-        const yy = spot(xx); if (yy == null) continue;
-        const dx = mx < xx ? xx - mx : mx > xx + w ? mx - xx - w : 0, dy = my < yy ? yy - my : my > yy + h ? my - yy - h : 0, d = dx + dy + (dx || dy ? 0 : 1e4);   // not over the pointer if it can help it
-        if (d < best) { best = d; at = { x: xx, y: yy }; }
-      }
-      return at;
+    /* What the pointer is on, in one line under the chart, never on it (owner, 2026-12-12: "still shows as a pop up on the chart
+       which is very distracting"): a pattern, a candle mark or a dot first, then the candle; the newest candle while the
+       pointer is on nothing. Written with every drawing, so the candle being made keeps up under a still pointer. */
+    const line = (html) => html.replace(/<br>• /g, ' · ').replace(/<br>/g, ' · ');
+    function words() {
+      const L = layout; if (!L) return '';
+      const k = leanPick && leanHits.find((q) => q.G.tf === leanPick); if (k) return line(leanTip(k.G));
+      const at = hover && hover.x != null ? hover.x : null, th = at != null && hover.y != null && ta ? ta.tipAt(at, hover.y) : null;
+      if (th) return line(th.html);
+      const m = ms(), t = at == null ? null : L.W.t0 + (at / L.plotW) * (L.W.t1 - L.W.t0), c = t == null ? cs[cs.length - 1] : L.seen.find((q) => t >= q[0] && t < q[0] + m);
+      return '<b>' + esc(t == null ? 'Newest candle' : stamp(c && m < 1440 * MIN ? c[0] : slot(t))) + '</b> · ' +
+        (c ? 'O ' + px(c[1]) + ' · H ' + px(c[2]) + ' · L ' + px(c[3]) + ' · C <span class="' + (c[4] >= c[1] ? 'lm-bid' : 'lm-ask') + '">' + px(c[4]) + '</span> · <i>volume ' + qty(c[5]) + ' ' + esc(sym) + '</i>' : t > edge() ? '<i>time to come</i>' : '<i>no trades in this ' + (m < MIN ? 'second' : 'stretch') + '</i>');
     }
-    function putTip(mx, my) {
-      const read = $('.fc-read');
-      tip.hidden = false; tip.style.maxWidth = ''; tip.style.left = '0px'; tip.style.top = '0px';   // measured at the left edge: its width follows the room to its right
-      let at = seat(mx, my);
-      if (!at) { tip.style.maxWidth = '15rem'; at = seat(mx, my); }
-      if (at) { tip.style.left = at.x + 'px'; tip.style.top = at.y + 'px'; if (!read.hidden) { read.hidden = true; read.textContent = ''; } return; }
-      read.innerHTML = tip.innerHTML.replace(/<br>/g, ' · '); read.hidden = false; tip.hidden = true;
+    // while the pointer is on the chart the line only grows, so the buttons under it do not jump about
+    let said = null, tall = 0;
+    function say() {
+      const html = words(), on = !!(hover || leanPick);
+      if (!on && tall) { tall = 0; read.style.minHeight = ''; }
+      if (html !== said) { said = html; read.innerHTML = html; }
+      if (on && read.offsetHeight > tall) { tall = read.offsetHeight; read.style.minHeight = tall + 'px'; }
     }
     function tell(e) {
       if (!layout) return;
       const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, L = layout;
-      if (mx < 0 || mx > L.plotW || my < 0 || my > L.plotH) { hover = leanPick = null; hush(); drawSoon(); return; }
-      hover = { x: mx, y: my };
-      leanPick = null;
-      // a pattern's name, a candle mark or a dot under the pointer answers first
-      const th = ta && ta.tipAt(mx, my);
-      tip.classList.toggle('cta-tip', !!th);
-      if (th) { tip.innerHTML = th.html; putTip(mx, my); drawSoon(); return; }
-      const t = L.W.t0 + (mx / L.plotW) * (L.W.t1 - L.W.t0), m = ms(), c = L.seen.find((k) => t >= k[0] && t < k[0] + m);
-      const price = my <= L.priceH ? L.lo + (1 - my / L.priceH) * (L.hi - L.lo) : null;
-      tip.innerHTML = '<b>' + esc(m >= 1440 * MIN ? dayOf(t) : clock(c ? c[0] : slot(t), m < MIN)) + '</b>' + (price == null ? '' : ' · ' + px(price)) + '<br>' +
-        (c ? 'O ' + px(c[1]) + ' · H ' + px(c[2]) + '<br>L ' + px(c[3]) + ' · C <span class="' + (c[4] >= c[1] ? 'lm-bid' : 'lm-ask') + '">' + px(c[4]) + '</span><br><i>volume ' + qty(c[5]) + ' ' + esc(sym) + '</i>' : t > edge() ? '<i>time to come</i>' : '<i>no trades in this ' + (m < MIN ? 'second' : 'stretch') + '</i>');
-      putTip(mx, my);
+      leanPick = null; hover = mx < 0 || mx > L.plotW || my < 0 || my > L.plotH ? null : { x: mx, y: my };
       drawSoon();
     }
 
@@ -332,7 +313,7 @@
     function reach() { let far = edge() + span * AHEAD; if (leanOn && lean) { const t = nowS(); for (const G of lean.ladder || []) if (G.until > t && G.until + span * 0.15 > far) far = G.until + span * 0.15; } return far; }
     // back to the oldest candle (a fifth of the screen kept) and ahead of now (as far as reach() says): within half a candle of now it follows the price
     function setEnd(t) { const e = edge() + span * 0.04, first = cs.length ? cs[0][0] : e - span; t = clamp(t, Math.min(e, first + span * 0.2), reach()); if (Math.abs(t - e) <= ms() * 0.5) { tEnd = null; ahead = false; } else { tEnd = t; ahead = t > e; } }
-    function moved() { hover = null; leanPick = null; hush(); drawSoon(); }
+    function moved() { hover = null; leanPick = null; drawSoon(); }
     function zoomT(f, at, from) {
       const W = from ? from.W : layout && layout.W; if (!W) return;
       const s0 = W.t1 - W.t0, s1 = clamp(s0 * f, ms() * 8, ms() * 720), a = at == null ? W.t1 : at;
@@ -350,8 +331,12 @@
       try { cv.setPointerCapture(e.pointerId); } catch {}
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const g = grab(), r = cv.getBoundingClientRect();
-      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = { g, pinch: true, dx: Math.abs(a.x - b.x), dy: Math.abs(a.y - b.y), cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top }; hover = null; hush(); }
-      else { drag = { g, x: e.clientX, y: e.clientY, on: false }; tell(e); }
+      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = { g, pinch: true, dx: Math.abs(a.x - b.x), dy: Math.abs(a.y - b.y), cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top }; moved(); }
+      else {
+        drag = { g, x: e.clientX, y: e.clientY, on: false };
+        // a finger's reading stays after it lifts; a second tap on the same spot, or a drag, clears it
+        if (e.pointerType === 'touch' && hover && hover.x != null && Math.hypot(hover.x - (e.clientX - r.left), hover.y - (e.clientY - r.top)) < 24) moved(); else tell(e);
+      }
     });
     cv.addEventListener('pointermove', (e) => {
       if (!ptrs.has(e.pointerId) || !drag) { if (!ptrs.size) tell(e); return; }
@@ -372,8 +357,8 @@
       moved();
     });
     const lift = (e) => { ptrs.delete(e.pointerId); cv.classList.remove('lm-drag'); drag = null; if (ptrs.size === 1 && layout) { const [p] = [...ptrs.values()]; drag = { g: grab(), x: p.x, y: p.y, on: true }; } };
-    cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
-    cv.addEventListener('pointerleave', () => { if (ptrs.size) return; hover = null; hush(); drawSoon(); });
+    cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', (e) => { lift(e); moved(); });   // cancelled: the finger was scrolling the page
+    cv.addEventListener('pointerleave', (e) => { if (!ptrs.size && e.pointerType !== 'touch') moved(); });
     // the wheel stays the page's own, except with Ctrl or ⌘ held (a trackpad pinch arrives that way): then it is the time scale, the price scale with Shift
     cv.addEventListener('wheel', (e) => {
       if (!(e.ctrlKey || e.metaKey) || !layout) return;
@@ -389,15 +374,17 @@
       el.addEventListener('wheel', (e) => { if (!layout) return; e.preventDefault(); const f = Math.exp(clamp(e.deltaY, -60, 60) / 120); if (isY) zoomP(f); else zoomT(f); }, { passive: false });
     }
     scaleDrag(axY, true); scaleDrag(axX, false);
-    // a lean's tag on the price scale, pointed at or tapped: its card, and its line on the chart
-    const overLean = (e) => {
+    // the two scales under the pointer: the price at that height, the date at that place; a lean's tag there gives its words
+    const overScale = (isY) => (e) => {
       if (!layout || (e.type === 'pointermove' && e.buttons)) return;
-      const my = e.clientY - cv.getBoundingClientRect().top, k = leanHits.find((q) => my >= q.y && my <= q.y + q.h), was = leanPick;
-      if (!k) { if (was) moved(); return; }
-      leanPick = k.G.tf; hover = null; tip.classList.add('cta-tip'); tip.innerHTML = leanTip(k.G); putTip(layout.plotW, my); if (was !== leanPick) drawSoon();
+      const r = cv.getBoundingClientRect(), my = e.clientY - r.top, k = isY ? leanHits.find((q) => my >= q.y && my <= q.y + q.h) : null;
+      leanPick = k ? k.G.tf : null; hover = k ? null : isY ? { x: null, y: my } : { x: clamp(e.clientX - r.left, 0, layout.plotW - 1), y: null };
+      drawSoon();
     };
-    axY.addEventListener('pointermove', overLean); axY.addEventListener('pointerdown', overLean);
-    axY.addEventListener('pointerleave', (e) => { if (leanPick && e.pointerType === 'mouse') moved(); });   // a finger's card stays until the next touch
+    for (const [el, isY] of [[axY, true], [axX, false]]) {
+      const over = overScale(isY); el.addEventListener('pointermove', over); el.addEventListener('pointerdown', over);
+      el.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') moved(); });   // a finger's reading stays until the next touch
+    }
     const onBar = (e) => {
       const b = e.target.closest('.lm-range'); if (!b) return;
       if (b.dataset.tf) api.set({ tf: b.dataset.tf });
@@ -416,7 +403,7 @@
     withTA((TA) => {
       if (dead) return;
       ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), width: () => ms(), redraw: () => drawSoon(),
-        canvas: cv, linesKey: () => 'live:' + sym, quiet: () => { hover = null; hush(); },
+        canvas: cv, linesKey: () => 'live:' + sym, quiet: () => moved(),
         query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) });
       leanBtn();   // the tools' row was written afresh: the lean's switch goes back in it
       // the 📊 Indicators switch joins the same row of tools: worked in the browser from these candles, open to everyone

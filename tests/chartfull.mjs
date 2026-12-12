@@ -96,8 +96,8 @@ try {
   check('  ...on a short screen (a phone held sideways) every chart is sized to the room under it, its time axis on screen',
     /@media \(max-height: 520px\) \{\n  \.cf \{ padding: 0; \}/.test(CSS) && /  \.cf \.oc-plot \{ min-height: 150px; min-height: max\(150px, calc\(100vh - 205px\)\); min-height: max\(150px, calc\(100dvh - 205px\)\); \}/.test(CSS)
     && /  \.cf \.chart-embed \{ min-height: 180px;/.test(CSS) && /  \.cf \.trk-dash \.wc-plot \{ min-height: 150px;/.test(CSS) && /  \.cf \.adm-chart-plot \{ min-height: 140px;/.test(CSS) && /  \.cf \.np-vol \{ min-height: 130px;/.test(CSS));
-  check('  ...a resize drops the old crosshair and card, and decides again whether the transactions tape scrolls (and so is a Tab stop)',
-    /cv\._hover = null; cv\.style\.cursor = ''; hideTip\(host\);\n        if \(host\._data\) paint\(host, true\);[^\n]*\n        fitTape\(host\);/.test(CJ) && /function fitTape\(host\) \{/.test(CJ) && /requestAnimationFrame\(\(\) => fitTape\(host\)\);/.test(CJ));
+  check('  ...a resize drops the old crosshair and its words, and decides again whether the transactions tape scrolls (and so is a Tab stop)',
+    /cv\._hover = null; cv\.style\.cursor = '';\n        if \(host\._data\) paint\(host, true\);[^\n]*\n        fitTape\(host\);/.test(CJ) && /draw\(cv, d\); say\(host\);/.test(CJ) && /function fitTape\(host\) \{/.test(CJ) && /requestAnimationFrame\(\(\) => fitTape\(host\)\);/.test(CJ));
   check('  ...each ⤢ is named after its own chart, so two on a page can be told apart',
     /aria-label="Show the ' \+ esc\(host\.closest\('\[data-cf-unit\]'\)\.getAttribute\('data-cf-title'\) \|\| 'price chart'\) \+ ' full screen"/.test(CJ)
     && /aria-label="Show the ' \+ esc\(p\.token\.symbol \? '\$' \+ p\.token\.symbol \+ ' price chart' : 'price chart'\) \+ ' full screen"/.test(NP) && /aria-label="Show the value over time chart full screen"/.test(WC)

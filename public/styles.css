@@ -4755,24 +4755,19 @@ code.bd-addr { color: var(--text); }
   .oc-live { margin-right: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .oc-grab { transition: none; } }
-.oc-tip {
-  position: absolute; z-index: 4; pointer-events: none;
-  min-width: 190px; max-width: 300px; padding: 0.55rem 0.65rem;
-  background: color-mix(in srgb, var(--bg-1, #10131f) 94%, transparent);
-  border: 1px solid var(--hair); border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.45);
-  font-size: max(var(--text-floor), 0.8rem); line-height: 1.45; color: var(--text);
-}
-.oc-tip.is-wide { max-width: 360px; }
-.oc-tip-t { font-size: max(var(--text-floor), 0.7rem); letter-spacing: var(--tr-caps); text-transform: uppercase; color: var(--text-mute); margin-bottom: 0.35rem; }
-.oc-tip-row { display: flex; justify-content: space-between; gap: 1rem; }
+/* what the pointer is on, in words, under the plot: nothing pops up over the chart */
+.oc-read { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 1.1rem; min-width: 0; margin-top: 0.45rem; text-align: left; font-size: max(var(--text-floor), 0.85rem); line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.oc-read:empty { display: none; }
+.oc-read i { font-style: normal; color: var(--text-dim); }
+.oc-tip-t { font-size: max(var(--text-floor), 0.7rem); letter-spacing: var(--tr-caps); text-transform: uppercase; color: var(--text-mute); }
+.oc-tip-row { display: inline-flex; flex-wrap: wrap; gap: 0 0.4rem; }
 .oc-tip-row b { font-family: var(--mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
 .oc-tip-dim, .oc-tip-dim b { color: var(--text-dim); font-weight: 600; }
-.oc-tip-list { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.oc-tip-list { flex-basis: 100%; list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
 .oc-tip-list li { font-size: max(var(--text-floor), 0.78rem); line-height: 1.4; }
 /* The caveat is part of the number, not decoration under it: a market cap built on today's supply, or a
    figure rounded because it is not yours, has to say so wherever it is read. */
-.oc-tip-note { margin-top: 0.35rem; padding-top: 0.3rem; border-top: 1px solid var(--hair); font-size: max(var(--text-floor), 0.64rem); line-height: 1.35; color: var(--text-mute); }
+.oc-tip-note { flex-basis: 100%; font-size: max(var(--text-floor), 0.75rem); line-height: 1.35; color: var(--text-mute); }
 
 .oc-up { color: var(--green-bright); font-weight: 700; }
 .oc-dn { color: var(--red); font-weight: 700; }
@@ -4807,7 +4802,6 @@ code.bd-addr { color: var(--text); }
 .cta-up { color: var(--green-bright); font-weight: 700; }
 .cta-down { color: var(--red); font-weight: 700; }
 .cta-flat { color: var(--gold); font-weight: 700; }
-.lm-tip.cta-tip { max-width: min(34rem, 92%); white-space: normal; line-height: 1.3; }
 /* the visitor's own lines: the bar that shows while a line is being made or is selected (six colours, delete) */
 .cta-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.45rem 0; flex-basis: 100%; text-align: left; scroll-margin-bottom: 1rem; }
 @media (max-width: 640px) { .cta-edit { scroll-margin-bottom: 5.5rem; } }   /* clear of the floating buttons */
@@ -4889,8 +4883,8 @@ canvas.cta-busy { touch-action: none; cursor: crosshair; }
 .oc-mk-g { font-size: max(var(--text-floor), 0.85rem); }
 .oc-mk-n { font-family: var(--mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
 .oc-mk-clean { margin-left: auto; }
-@media (max-width: 640px) { .oc-mk-clean { margin-left: 0; } .oc-tip { max-width: 240px; } }
-@media (prefers-reduced-motion: reduce) { .oc-tip { transition: none; } }
+@media (max-width: 640px) { .oc-mk-clean { margin-left: 0; } }
+.oc-cap-note { margin: 0.5rem 0 0; font-size: max(var(--text-floor), 0.75rem); line-height: 1.4; color: var(--text-mute); }
 
 /* ═══ 💀 REKT + 🗂️ YOUR RECORD ════════════════════════════════════════════════════════════════════════
    The dashboard used to be one-sided: every block on it was a way to gain, while the engine behind it

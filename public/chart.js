@@ -91,7 +91,7 @@
   /* A label on the price scale. Where the scale allows it is shorter than fmtPrice: at a dollar or more, with gridlines
      `step` apart, it shows only the decimals that tell two gridlines apart (none when they are ten dollars or more apart),
      so the gutter stays narrow and the numbers in it can be large enough to read. Under a dollar, and in a pool's own
-     units, it is fmtPrice unchanged. The hover card still gives the full price. */
+     units, it is fmtPrice unchanged. The line under the chart still gives the full price. */
   function fmtAxis(v, usd, sym, step) {
     const p = usd ? v * usd : v, s = usd ? step * usd : step;
     if (!usd || !(p >= 1) || !(s > 0)) return fmtPrice(v, usd, sym);
@@ -281,11 +281,12 @@
     const yLabels = [0, 1, 2, 3, 4].map((i) => fmtAxis(yMin + (yMax - yMin) * (i / 4), quoteUsd(data), data.quote, (yMax - yMin) / 4));
     PAD.r = Math.max(PAD0.r, Math.ceil(Math.max(...yLabels.map((s) => ctx.measureText(s).width))) + 12);
     setPad(cv, PAD);
+    const hy = cv._hover && cv._hover.y != null ? clamp(cv._hover.y, PAD.t + fs / 2 + 3, H - PAD.b - fs / 2 - 3) : null;   // the pointer's price sits here (drawCrosshair): the scale's own label makes way for it
     for (let i = 0; i <= 4; i++) {
       const v = yMin + (yMax - yMin) * (i / 4), y = py(v);
       ctx.strokeStyle = grid; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(PAD.l, y + 0.5); ctx.lineTo(W - PAD.r, y + 0.5); ctx.stroke();
-      ctx.fillStyle = axis; ctx.fillText(yLabels[i], W - PAD.r + 5, y);
+      if (hy == null || Math.abs(y - hy) >= fs * 1.5) { ctx.fillStyle = axis; ctx.fillText(yLabels[i], W - PAD.r + 5, y); }
     }
 
     /* Everything from here to the restore() below is clipped to the plot. Zoomed in, most of the series
@@ -336,12 +337,15 @@
     const step = STEPS.find(x => x >= rawStep) || STEPS[STEPS.length - 1];
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.fillStyle = axis; ctx.font = MONO(fs);
+    // the pointer's date sits here (drawCrosshair): a label of the scale's own under it is left out
+    let dw = 0, dx = null; const hv = cv._hover, hq = hv && hv.i != null ? pts[hv.i] : null;
+    if (hv && hv.x != null) { dw = ctx.measureText(fullTime(t1 * 1000, Number(data.tfSec) > 0 && Number(data.tfSec) <= 60)).width + 10; dx = clamp(hq ? px(hq.t) : hv.x, dw / 2 + 2, Math.max(dw / 2 + 2, W - dw / 2)); }
     for (let tt = Math.ceil(t0 / step) * step; tt <= t1; tt += step) {
-      const x = px(tt);
+      const x = px(tt), word = tickLabel(tt * 1000, spanMs);
       if (x < PAD.l + fs * 2.6 || x > W - PAD.r - fs * 2.6) continue;   // centred labels need half their own width of clearance
       ctx.strokeStyle = grid; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x + 0.5, PAD.t); ctx.lineTo(x + 0.5, H - PAD.b); ctx.stroke();
-      ctx.fillText(tickLabel(tt * 1000, spanMs), x, H - PAD.b + 4);
+      if (dx == null || Math.abs(x - dx) >= (dw + ctx.measureText(word).width) / 2 + 4) ctx.fillText(word, x, H - PAD.b + 4);
     }
     // the span, said once in words, because a row of clock times does not tell you it is a week
     ctx.textAlign = 'left';
@@ -424,45 +428,45 @@
   }
 
   /* ---- the crosshair ----
-     Follows the pointer along the series rather than floating free: the readout is about a real sample,
-     so the line is drawn at the sample it is reading. */
+     The upright line stands on the candle being read, so the figures under the chart are about a real sample; the level line
+     follows the pointer. Where they meet the two scales (owner, 2026-12-11: "show the date of where a user is hovering over a
+     chart on the bottom x axis and the price on the y axis"; 2026-12-12: "no matter where a user hovers on the chart"): the date
+     and time on one, the pointer's price on the other. On a scale itself there is only the one that scale measures. */
   function drawCrosshair(ctx, cv, data) {
     const g = cv._geo, h = cv._hover;
     if (!g || !h) return;
     const q = h.i == null ? null : (data.points || [])[h.i]; if (h.i != null && !q) return;
-    // on a marker or a pattern there is no sample being read: the lines then cross where the pointer is
-    const R = g.W - g.PAD.r, B = g.H - g.PAD.b, x = q ? g.px(q.t) : h.x, y = q ? g.py(q.p) : h.y;
-    if (!q && (x < g.PAD.l || x > R || y < g.PAD.t || y > B)) return;
+    const R = g.W - g.PAD.r, B = g.H - g.PAD.b, x = h.x == null ? null : q ? g.px(q.t) : clamp(h.x, g.PAD.l, R), y = h.y == null ? null : clamp(h.y, g.PAD.t, B);
+    const fs = g.fs, secs = Number(data.tfSec) || 0;
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(x + 0.5, g.PAD.t); ctx.lineTo(x + 0.5, g.H - g.PAD.b); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(g.PAD.l, y + 0.5); ctx.lineTo(g.W - g.PAD.r, y + 0.5); ctx.stroke();
+    if (x != null) { ctx.beginPath(); ctx.moveTo(x + 0.5, g.PAD.t); ctx.lineTo(x + 0.5, B); ctx.stroke(); }
+    if (y != null) { ctx.beginPath(); ctx.moveTo(g.PAD.l, y + 0.5); ctx.lineTo(R, y + 0.5); ctx.stroke(); }
     ctx.setLineDash([]);
     if (q) {
-      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(x, g.py(q.p), 4, 0, Math.PI * 2);
       ctx.fillStyle = g.col; ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
     }
-    /* where the lines meet the two scales (owner, 2026-12-11: "show the date of where a user is hovering over a chart on the
-       bottom x axis and the price on the y axis"): the date and time on one, the price on the other */
-    const fs = g.fs, secs = Number(data.tfSec) || 0, t = q ? q.t : g.t0 + ((x - g.PAD.l) / Math.max(1, R - g.PAD.l)) * (g.t1 - g.t0);
-    const p = q ? q.p : g.yMin + (1 - (y - g.PAD.t) / Math.max(1, B - g.PAD.t)) * (g.yMax - g.yMin);
-    ctx.font = MONO(fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
-    const when = fullTime(t * 1000, secs > 0 && secs <= 60), ww = ctx.measureText(when).width + 10, inside = (v) => clamp(v, ww / 2 + 2, Math.max(ww / 2 + 2, g.W - ww / 2));
-    let xc = inside(x);
-    if (h.card && xc + ww / 2 > h.card[0] && xc - ww / 2 < h.card[1]) { const L = h.card[0] - ww / 2 - 4, r = h.card[1] + ww / 2 + 4; if (inside(L) === L) xc = L; else if (inside(r) === r) xc = r; }
-    ctx.fillStyle = '#f2f6ec'; ctx.fillRect(xc - ww / 2, B + 1, ww, fs + 8); ctx.fillStyle = '#020301'; ctx.fillText(when, xc, B + 5 + fs / 2);
-    if (y >= g.PAD.t && y <= B) {
-      const say = fmtAxis(p, quoteUsd(data), data.quote, (g.yMax - g.yMin) / 40), pw = Math.max(g.PAD.r, ctx.measureText(say).width + 10), yc = clamp(y, g.PAD.t + fs / 2 + 3, B - fs / 2 - 3);
-      ctx.fillStyle = '#f2f6ec'; ctx.fillRect(g.W - pw, yc - fs / 2 - 3, pw, fs + 6); ctx.fillStyle = '#020301'; ctx.textAlign = 'left'; ctx.fillText(say, g.W - pw + 5, yc);
+    ctx.font = MONO(fs); ctx.textBaseline = 'middle';
+    if (x != null) {
+      const when = fullTime((q ? q.t : g.t0 + ((x - g.PAD.l) / Math.max(1, R - g.PAD.l)) * (g.t1 - g.t0)) * 1000, secs > 0 && secs <= 60), ww = ctx.measureText(when).width + 10, xc = clamp(x, ww / 2 + 2, Math.max(ww / 2 + 2, g.W - ww / 2));
+      ctx.fillStyle = '#f2f6ec'; ctx.fillRect(xc - ww / 2, B + 1, ww, fs + 8); ctx.fillStyle = '#020301'; ctx.textAlign = 'center'; ctx.fillText(when, xc, B + 5 + fs / 2);
+    }
+    if (y != null) {
+      const p = g.yMin + (1 - (y - g.PAD.t) / Math.max(1, B - g.PAD.t)) * (g.yMax - g.yMin);
+      if (p > 0) {
+        const say = fmtAxis(p, quoteUsd(data), data.quote, (g.yMax - g.yMin) / 40), pw = Math.max(g.PAD.r, ctx.measureText(say).width + 10), yc = clamp(y, g.PAD.t + fs / 2 + 3, B - fs / 2 - 3);
+        ctx.fillStyle = '#f2f6ec'; ctx.fillRect(g.W - pw, yc - fs / 2 - 3, pw, fs + 6); ctx.fillStyle = '#020301'; ctx.textAlign = 'left'; ctx.fillText(say, g.W - pw + 5, yc);
+      }
     }
     ctx.restore();
   }
 
-  /* ═══ the hover readout ═══════════════════════════════════════════════════════════════════════════
-     A DOM tip rather than canvas text: it can be styled with the rest of the site, it can be read by a
-     screen reader, and the numbers in it can be selected and copied. Positioned inside the host so it
-     never escapes the card it belongs to. */
+  /* ═══ the readout ═══════════════════════════════════════════════════════════════════════════════════
+     What the pointer is on, in words, in one fixed place under the plot (owner, 2026-12-12: "still shows as a pop up on the
+     chart which is very distracting"): the newest candle while the pointer is on nothing. DOM text rather than canvas text, so
+     it takes the site's styles and can be selected and copied. */
   function tipHTML(host, data, i) {
     const pts = data.points || [];
     const q = pts[i]; if (!q) return '';
@@ -493,17 +497,18 @@
       '<div class="oc-tip-row"><span>' + (live ? 'Price' : 'Close') + '</span><b>' + esc(fmtPrice(q.p, qu, data.quote)) + '</b></div>' +
       (hiLo ? '<div class="oc-tip-row oc-tip-dim"><span>High / low</span><b>' + hiLo + '</b></div>' : '') +
       (mult ? '<div class="oc-tip-row"><span>Since then</span><b class="' + (last.p >= q.p ? 'oc-up' : 'oc-dn') + '">' + esc(mult) + '</b></div>' : '') +
-      (cap ? '<div class="oc-tip-row"><span>Market cap</span><b>≈' + esc(cap) + '</b></div>'
+      (cap ? '<div class="oc-tip-row"><span>Market cap at today’s supply</span><b>≈' + esc(cap) + '</b></div>'
            : qu != null ? '<div class="oc-tip-row oc-tip-dim"><span>Market cap</span><b>not known</b></div>' : '') +
       (q.n ? '<div class="oc-tip-row oc-tip-dim"><span>Swaps in this candle</span><b>' + q.n + '</b></div>' : '') +
-      noUsd +
-      (cap ? '<div class="oc-tip-note">Market cap is this price × today’s supply' +
-        (data.supply ? ' (' + Math.round(data.supply).toLocaleString('en-US') + ' tokens' +
-          (data.supplyAsOf ? ', read ' + esc(hhmm(data.supplyAsOf)) + ' UTC' : '') + ')' : '') +
-        '. This chain keeps no archival state, so the supply as it stood then can’t be read — if the token has minted or burned since, this figure is wrong.</div>'
-        : (qu != null && !data.supply) ? '<div class="oc-tip-note">We couldn’t read this token’s total supply, so there is no market cap to show.</div>' : '');
+      noUsd;
   }
-  /* A marker's card. Everything in it is already public on the call card and the Senders list, and it is
+  /* what a market cap on this chart is made of, under its numbers (tableHTML): the caveat is part of the figure */
+  function capNote(data) {
+    if (quoteUsd(data) == null) return '';
+    return '<p class="oc-cap-note">' + (data.supply ? 'A market cap here is the price × today’s supply (' + Math.round(data.supply).toLocaleString('en-US') + ' tokens' + (data.supplyAsOf ? ', read ' + esc(hhmm(data.supplyAsOf)) + ' UTC' : '') + '). This chain keeps no archival state, so the supply as it stood then can’t be read: if the token has minted or burned since, an older figure is wrong.'
+      : 'We couldn’t read this token’s total supply, so there is no market cap to show.') + '</p>';
+  }
+  /* A marker's words. Everything in it is already public on the call card and the Senders list, and it is
      shown at the same rounding — the server rounds anyone's figures but their own, and this never asks
      for more than the server is willing to send. */
   function markerHTML(hit, data) {
@@ -528,8 +533,8 @@
       if (kind === 'dev') return '<b>Deployer</b> ' + (x.side === 'buy' ? 'bought' : 'sold') +
         (x.tokens ? ' ' + Math.round(x.tokens).toLocaleString('en-US') + ' tokens' : '');
       if (kind === 'block0') {
-        /* Terse on purpose: four of these have to fit in a card that sits inside the chart, and the note
-           underneath already explains what "blocks in" is measured from. */
+        /* Terse on purpose: four of these share the few lines under the chart, and the note after them already explains what
+           "blocks in" is measured from. */
         const b = x.blocksAfterZero || 0;
         const when = x.atBlock0 ? 'the pool’s first block' : b.toLocaleString('en-US') + ' blocks in';
         // the block-0 panel's own words, so the two surfaces can never describe the same wallet differently
@@ -542,10 +547,8 @@
       }
       return '';
     };
-    /* A cluster of ten, at a line each, made a hover card taller than the card it lives in — it ran off
-       the bottom of the chart and over the page below. Four is what fits; the rest are counted, and for
-       the chain layer the first-buyers panel on the token's own detail already lists every one of them
-       in full, which is a better place to read ten wallets than a tooltip. */
+    /* A cluster of ten, at a line each, would push the page down under the chart. Four are said and the rest counted; for the
+       chain layer the first-buyers panel on the token's own detail already lists every one of them in full. */
     const MAX_ROWS = 4;
     const all = m.members ? m.members : [m];
     const rows = all.slice(0, MAX_ROWS);
@@ -557,8 +560,7 @@
       (more > 0 ? '<div class="oc-tip-note">' + more + ' more here' +
         (kind === 'block0' ? ' — the first-buyers panel on this token lists every one of them, with the full ledger.'
           : ' — switch to a shorter timeframe to separate them.') + '</div>' : '') +
-      /* Kept SHORT on purpose: a card that covers the chart it is describing is worse than one that says
-         less. Each of these is load-bearing — where the number came from, and what it is not. */
+      /* Kept SHORT on purpose. Each of these is load-bearing: where the number came from, and what it is not. */
       (rounded ? '<div class="oc-tip-note">Rounded to two figures — exact only for the person it belongs to.</div>' : '') +
       (m._offScale ? '<div class="oc-tip-note">Entry is outside this window’s price range — pinned to the rail.</div>' : '') +
       /* These all sit at the moment the pool opened, because that is the only wall-clock time the scan
@@ -568,37 +570,17 @@
       (kind === 'sent' || kind === 'call'
         ? '<div class="oc-tip-note">Size read from their linked wallets, read-only. The x is the move from their own entry; the market cap is the one captured then. Measurements, not advice.</div>' : '');
   }
-  /* The tip belongs to .oc-plot, not to the host. x and y arrive in CANVAS coordinates, and .oc-plot is
-     the only ancestor that is both positioned and exactly the canvas's box — appending to the host put
-     the tip in whatever card happened to be the nearest positioned ancestor instead, which floated it a
-     couple of hundred pixels above the chart, over the buttons of the card above. */
-  function showTip(host, html, x, y, wide) {
-    const plot = host.querySelector('.oc-plot') || host;
-    let tip = plot.querySelector('.oc-tip');
-    /* Not a live region: it is rewritten on every pointermove, which as role=status streamed one announcement
-       per pixel. The canvas aria-label and the "View the numbers" table are the AT surfaces; this is hover-only. */
-    if (!tip) { tip = document.createElement('div'); tip.className = 'oc-tip'; tip.setAttribute('role', 'tooltip'); tip.setAttribute('aria-hidden', 'true'); plot.appendChild(tip); }
-    tip.innerHTML = html;
-    tip.classList.toggle('is-wide', !!wide);
-    tip.hidden = false;
-    /* Horizontally it is confined to the plot — a card hanging off the side of a chart in a list is worse
-       than no card. Vertically it is allowed to spill past the canvas and over the legend below, because
-       a card tall enough to need that is better read across the legend than squashed onto the price it is
-       annotating. The limit is the CARD, which it never leaves. */
-    const pb = plot.getBoundingClientRect(), hb = host.getBoundingClientRect(), tb = tip.getBoundingClientRect();
-    const dy = pb.top - hb.top;                     // where the plot sits inside the card
-    const g = (host.querySelector('canvas') || {})._geo;   // off the price scale too, where the pointer's price is, when there is room
-    let left = x + 14;
-    if (left + tb.width > (g ? g.W - g.PAD.r : pb.width - 6)) left = Math.max(6, x - tb.width - 14);
-    let top = y - tb.height - 12;
-    if (top < 4) top = y + 18;
-    top = Math.min(top, hb.height - dy - tb.height - 4);
-    top = Math.max(top, -dy + 4);
-    tip.style.left = Math.round(left) + 'px';
-    tip.style.top = Math.round(top) + 'px';
-    return g && top + tb.height > g.H - g.PAD.b ? [left, left + tb.width] : null;   // the stretch of the time scale it covers, for the pointer's date to keep clear of
+  /* Written with every drawing. Not a live region: it is rewritten on every pointermove, which as role=status streamed one
+     announcement per pixel; the canvas label and the "View the numbers" table are what a screen reader is told. While the pointer
+     is on the chart it only grows, so the buttons under it do not jump about. */
+  function say(host) {
+    const el = host.querySelector('.oc-read'), d = host._data || {}, cv = host.querySelector('canvas'), h = cv && cv._hover, pts = d.points || [];
+    if (!el) return;
+    const html = h && h.html ? h.html : pts.length < 2 ? '' : tipHTML(host, d, h && h.i != null ? h.i : pts.length - 1);
+    if (!h && el._tall) { el._tall = 0; el.style.minHeight = ''; }
+    if (html !== el._said) { el._said = html; el.innerHTML = html; }
+    if (h && el.offsetHeight > (el._tall || 0)) { el._tall = el.offsetHeight; el.style.minHeight = el._tall + 'px'; }
   }
-  function hideTip(host) { const t = host.querySelector('.oc-tip'); if (t) t.hidden = true; }
   /* A box that scrolls has to be reachable from a keyboard, and named when it is — but a tape that fits must not leave a dead
      tab stop behind. Decided from the rendered width: after each load, and again whenever the chart changes size (opened full
      screen and put back, a window resized). */
@@ -615,41 +597,40 @@
     const cv = host.querySelector('canvas');
     if (!cv || cv._ptr) return;
     cv._ptr = true;
+    const plot = host.querySelector('.oc-plot') || cv;
     const at = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    // the card first, then the lines: the date on the time scale keeps clear of the card
-    const read = (h, html, x, y, wide) => { h.card = showTip(host, html, x, y, wide); cv._hover = h; paint(host, true); };
+    const show = (h) => { cv._hover = h; paint(host, true); };
+    /* Heard on the plot, not the canvas: the two scales are buttons laid over it, and the pointer's price and date belong on them
+       too. Pressed, a scale is being dragged and nothing is read. */
     const move = (e) => {
       const d = host._data; if (!d || !cv._geo) return;
       if (cv._panning) return;              // a pan is a different gesture; it owns the pointer while it lasts
-      const { x, y } = at(e);
-      const th = cv._ta && cv._ta.tipAt(x, y);
-      if (th) { read({ x, y }, th.html, th.x, th.y, true); cv.style.cursor = 'help'; return; }
-      const hit = (cv._hits || []).find(h => Math.hypot(h.x - x, h.y - y) <= h.r);
-      if (hit) {
-        read({ x, y }, markerHTML(hit, d), hit.x, hit.y, true);
-        cv.style.cursor = 'pointer';
-        return;
+      const grab = e.target.closest && e.target.closest('.oc-grab, .oc-reset'); if (grab && e.buttons) return;
+      const { x, y } = at(e), g = cv._geo, pts = d.points || [], R = g.W - g.PAD.r, B = g.H - g.PAD.b;
+      if (pts.length < 2) return;
+      if (x > R + 4 || x < g.PAD.l - 4) { show(y >= g.PAD.t && y <= B && x > R ? { x: null, y } : null); return; }   // the price scale: the price at that height
+      if (!grab) {
+        const th = cv._ta && cv._ta.tipAt(x, y);
+        if (th) { cv.style.cursor = 'help'; show({ x, y, html: '<div class="oc-tip-say">' + th.html.replace(/<br>• /g, ' · ').replace(/<br>/g, ' · ') + '</div>' }); return; }
+        const hit = (cv._hits || []).find(h => Math.hypot(h.x - x, h.y - y) <= h.r);
+        if (hit) { cv.style.cursor = 'pointer'; show({ x, y, html: markerHTML(hit, d) }); return; }
       }
       cv.style.cursor = 'crosshair';
-      const pts = d.points || [];
-      if (pts.length < 2) return;
-      const g = cv._geo;
-      const tGuess = g.t0 + ((x - g.PAD.l) / Math.max(1, g.W - g.PAD.l - g.PAD.r)) * (g.t1 - g.t0);
+      const tGuess = g.t0 + ((x - g.PAD.l) / Math.max(1, R - g.PAD.l)) * (g.t1 - g.t0);
       // nearest sample, so the readout is always a real number and never an interpolation
       let i = 0, best = Infinity;
       for (let k = 0; k < pts.length; k++) { const dd = Math.abs(pts[k].t - tGuess); if (dd < best) { best = dd; i = k; } }
-      /* The loop above always returns SOMETHING, so a pointer in the price gutter past the last candle was
-         being answered with that candle's numbers as though it were pointing at them. Inside the plot the
-         snap is fine and visible — the crosshair moves to the candle being read and the card names its
-         time — but outside it there is nothing to read at all. Bound by the PLOT, not by distance to the
-         nearest sample: a thinly-traded pool has real gaps between candles, and a distance rule turns
-         those gaps into dead chart. */
-      if (x < g.PAD.l - 4 || x > g.W - g.PAD.r + 4) { cv._hover = null; hideTip(host); paint(host, true); return; }
-      read({ i }, tipHTML(host, d, i), g.px(pts[i].t), g.py(pts[i].p), false);
+      show({ i, x, y: y >= g.PAD.t && y <= B ? y : null });   // on the time scale: the date alone
     };
-    cv.addEventListener('pointermove', move);
-    cv.addEventListener('pointerdown', move);
-    cv.addEventListener('pointerleave', () => { cv._hover = null; hideTip(host); paint(host, true); cv.style.cursor = ''; });
+    const off = () => { cv._hover = null; cv.style.cursor = ''; paint(host, true); };
+    plot.addEventListener('pointermove', move);
+    plot.addEventListener('pointerdown', (e) => {
+      // a finger's reading stays after it lifts; a second tap on the same spot clears it
+      const h = cv._hover, p = at(e);
+      if (e.pointerType === 'touch' && h && h.x != null && h.y != null && Math.hypot(h.x - p.x, h.y - p.y) < 24) off(); else move(e);
+    });
+    plot.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') off(); });
+    plot.addEventListener('pointercancel', off);   // the finger was scrolling the page
   }
 
   /* ═══ the two scales, and panning ═══════════════════════════════════════════════════════════════
@@ -683,7 +664,7 @@
         try { g.setPointerCapture(e.pointerId); } catch {}
         from = { x: e.clientX, y: e.clientY, z: axis === 'x' ? view().x : view().y };
         g.classList.add('is-dragging');
-        hideTip(host);
+        cv._hover = null; redraw();
       });
       g.addEventListener('pointermove', (e) => {
         if (!from) return;
@@ -735,7 +716,7 @@
       pan.moved = true;
       cv._panning = true;                               // the hover handler stands down while this is true
       cv.style.cursor = 'grabbing';
-      hideTip(host); cv._hover = null;
+      cv._hover = null;
       const perPx = g.span / Math.max(1, g.W - g.PAD.l - g.PAD.r);
       const t1 = clamp(pan.t1 - dx * perPx, g.fullT0 + g.span, g.fullT1);
       view().tEnd = (t1 >= g.fullT1 - 1) ? null : t1;   // back at the live edge: follow it again
@@ -832,7 +813,7 @@
       pts.map(q => {
         const t = new Date(q.t * 1000).toISOString().slice(5, 16).replace('T', ' ');
         return '<tr><td>' + t + '</td><td>' + esc(fmtPrice(q.p, quoteUsd(data), data.quote)) + '</td><td>' + (q.n || '') + '</td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table>' + capNote(data);
   }
 
   /* ===== THE TAPE: recent transactions under the chart ==============================================
@@ -1164,7 +1145,7 @@
     d._toggles = host._toggles;          // draw() reads these to decide which marker layers to render
     d._view = host._view || (host._view = defaultView());
     d._reading = readingWords(host);     // drawEmpty()'s fallback sentence while nothing is drawn: the host's own source, never "the chain" for GeckoTerminal's candles
-    draw(cv, d);
+    draw(cv, d); say(host);
     const rb = host.querySelector('.oc-reset');
     if (rb) rb.hidden = !isZoomed(host._view);
     if (hoverOnly) return;               // a crosshair repaint must not redo the status line and the table
@@ -1291,12 +1272,13 @@
            pan-y so a phone can still scroll the page by dragging over the chart. */
         '<button class="oc-grab oc-grab-x" type="button" data-tip="Stretches or squeezes the time axis — drag or use arrow keys" data-grab="x"' +
           ' aria-label="Time scale. Drag right to stretch time and see less of it, left to fit more in. Arrow keys also work; press Home to fit the window."' +
-          ' title="Drag to stretch or compress time"><span><i class="oc-grab-ico" aria-hidden="true"></i></span></button>' +
+          '><span><i class="oc-grab-ico" aria-hidden="true"></i></span></button>' +
         '<button class="oc-grab oc-grab-y" type="button" data-tip="Stretches or squeezes the price scale — drag or use arrow keys" data-grab="y"' +
           ' aria-label="Price scale. Drag up to stretch the price range and see it in more detail, down to fit more in. Arrow keys also work; press Home to fit the window."' +
-          ' title="Drag to stretch or compress the price scale"><span><i class="oc-grab-ico oc-grab-ico-y" aria-hidden="true"></i></span></button>' +
+          '><span><i class="oc-grab-ico oc-grab-ico-y" aria-hidden="true"></i></span></button>' +
         '<button class="oc-reset" type="button" data-tip="Puts the whole window back and follows the live price" hidden>↺ Fit</button>' +
       '</div>' +
+      '<div class="oc-read"></div>' +   // what the pointer is on, in words: never a card over the chart
       // the average of the token's pools first, this pool alone second, and the list of pools behind both (renderAvg fills these)
       '<div class="oc-avg" role="group" aria-label="Price source"></div><div class="oc-avg-box" hidden></div>' +
       // the marker legend is the home chain's: no layer is read for a pool elsewhere, so no row of toggles is built for one (renderLegend guards the same)
@@ -1311,7 +1293,7 @@
       if (host._dead || !host._wired || host._ta) return;
       host._ta = TA.attach({ bar: host.querySelector('.oc-ta'), box: host.querySelector('.cta-box'), btnClass: 'oc-mk', query: () => taQuery(host), every: () => TA_EVERY[host.dataset.tf || '1h'] || 300e3,
         width: () => (Number((host._data || {}).tfSec) || 0) * 1000,   // a candle's width: zoomed out, the patterns are read on wider blocks too
-        canvas: host.querySelector('canvas'), quiet: () => { const c = host.querySelector('canvas'); if (c) c._hover = null; hideTip(host); },
+        canvas: host.querySelector('canvas'), quiet: () => { const c = host.querySelector('canvas'); if (c) c._hover = null; if (host._data) paint(host, true); },
         // what a signal alert on this chart is called in the member's bell (the server checks it, and falls back to the pool's address)
         name: () => { const u = host.closest('[data-cf-unit]'), t = ((u && u.getAttribute('data-cf-title')) || '').replace(/\s*price chart$/i, '').trim(); return t; },
         linesKey: () => (host.dataset.pair && host.dataset.token ? 'pair:' + (host.dataset.chain || 'robinhood') + ':' + host.dataset.pair.toLowerCase() + ':' + host.dataset.token.toLowerCase() : null),
@@ -1378,8 +1360,8 @@
         const r = host.querySelector('.oc-canvas').getBoundingClientRect(), k = Math.round(r.width) + 'x' + Math.round(r.height);
         if (!r.width || !r.height || k === seen) return;
         seen = k;
-        // a crosshair and its card belong to a pointer position at the old size
-        const cv = host.querySelector('.oc-canvas'); cv._hover = null; cv.style.cursor = ''; hideTip(host);
+        // a crosshair belongs to a pointer position at the old size
+        const cv = host.querySelector('.oc-canvas'); cv._hover = null; cv.style.cursor = '';
         if (host._data) paint(host, true);   // the picture only: the status line and the table do not change with the size
         fitTape(host);
       }).observe(host.querySelector('.oc-canvas'));

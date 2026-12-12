@@ -106,7 +106,7 @@ try {
   {
     check('client: quoteUsd treats a present null as "cannot be valued"', /if \('quoteUsd' in d\) return d\.quoteUsd;/.test(CHART));
     check('client: a rate-limited tick says so instead of freezing under a green light', /res\.status === 429/.test(CHART) && /const res = await fetch\('\/api\/price/.test(CHART));
-    check('client: the hover card is anchored to the plot, not to whatever is positioned above it', /const plot = host\.querySelector\('\.oc-plot'\) \|\| host;/.test(CHART));
+    check('client: what the pointer is on is written under the plot, never on a card over it', /'<div class="oc-read"><\/div>'/.test(CHART) && !/showTip|className = 'oc-tip'/.test(CHART));
   }
 
   /* ═══════════ 10. the client: both scales can be dragged, and put back ═══════════ */
@@ -205,7 +205,7 @@ try {
 
   /* ═══════════ 13. nothing claims a market cap it cannot stand behind ═══════════ */
   {
-    check('copy: the hover says which supply the market cap used', /Market cap is this price × today’s supply/.test(CHART));
+    check('copy: the line under the chart says which supply the market cap used, and the numbers say what that can get wrong', /<span>Market cap at today’s supply<\/span>/.test(CHART) && /A market cap here is the price × today’s supply/.test(CHART) && /if the token has minted or burned since, an older figure is wrong/.test(CHART));
     check('copy: ...and that the chain keeps no archival state to check it against', /keeps no archival state/.test(CHART));
     check('copy: a pool we cannot value says so instead of inventing a dollar figure', /this pool prices in a token we can’t value/.test(CHART));
     check('copy: a stale rate is named as stale', /our ETH\/USD rate is more than ten minutes old/.test(CHART));

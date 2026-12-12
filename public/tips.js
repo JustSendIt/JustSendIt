@@ -144,7 +144,7 @@
   document.addEventListener('pointerover', function (e) {
     if (e.pointerType === 'touch') return;          // touch is handled by press-and-hold below
     var el = target(e);
-    if (!el || el === current) return;
+    if (!el || el === current || el.classList.contains('oc-grab')) return;   // a chart's scales: the pointer is reading a price or a date there, so nothing pops up (the keyboard and a long press still get the words)
     clearTimeout(showTimer);
     showTimer = setTimeout(function () { show(el); shownBy = 'hover'; }, HOVER_DELAY);
   }, true);

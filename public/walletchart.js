@@ -371,9 +371,9 @@
     if (q.value != null) { const usd = C.usd && C.ethUsd != null, say = fmtAxis(q.value, usd), w = Math.max(g.padL, ctx.measureText(say).width + 10); tag(say, w / 2, clamp(g.py(q.value), PAD.t + fs / 2 + 3, g.H - g.padB - fs / 2 - 3), w); }
     ctx.restore();
   }
-  function repaint(C) { if (C.points && C.points.length >= 2) draw(C); else drawMessage(C, C.msg || 'Nothing to chart in this range.'); }
+  function repaint(C) { say(C); if (C.points && C.points.length >= 2) draw(C); else drawMessage(C, C.msg || 'Nothing to chart in this range.'); }
 
-  /* ---- the readout: a DOM tip (hover only, aria-hidden) and the slider's aria-valuetext (the AT surface) ---- */
+  /* ---- the readout: one fixed line under the chart (never a card over it), and the slider's aria-valuetext (the AT surface) ---- */
   function pointText(C, i) {
     const q = C.points[i]; if (!q) return '';
     const usd = C.usd && C.ethUsd != null;
@@ -383,34 +383,24 @@
   }
   function setHover(C, i, fromPointer) {
     const n = C.points.length;
-    if (i == null || !n) { C.hover = null; hideTip(C); repaint(C); return; }
+    if (i == null || !n) { C.hover = null; repaint(C); return; }
     i = clamp(i, 0, n - 1);
     C.hover = i;
     const sl = C.host.querySelector('.wc-slider');
     if (sl) { sl.setAttribute('aria-valuenow', String(i)); sl.setAttribute('aria-valuetext', pointText(C, i)); }
     repaint(C);
-    if (C.geo) {
-      const q = C.points[i], tip = C.host.querySelector('.wc-tip');
-      if (tip) {
-        tip.innerHTML = '<div class="wc-tip-t">' + esc(dateOf(q.ms)) + (q.live ? ' · now' : '') + '</div>' +
-          '<div class="wc-tip-row"><span>Holdings</span><b>' + esc(q.value == null ? 'not valued' : C.usd && C.ethUsd != null ? fmtUsd(q.value) : fmtEth(q.value)) + '</b></div>' +
-          '<div class="wc-tip-row"><span>Net invested</span><b>' + esc(q.invested == null ? '—' : fmtEth(q.invested)) + '</b></div>' +
-          (q.value == null ? '<div class="wc-tip-note">Not valued — no charted token had a price yet.</div>'
-            : q.partial ? '<div class="wc-tip-note">Partial — a price is missing for part of the holdings.</div>' : '') +
-          (C.usd && C.ethUsd != null ? '<div class="wc-tip-note">USD at today’s ETH price.</div>' : '');
-        tip.hidden = false;
-        const plot = C.host.querySelector('.wc-plot');
-        const pb = plot.getBoundingClientRect(), tb = tip.getBoundingClientRect();
-        const x = C.geo.px(q), y = C.geo.py(q.value == null ? 0 : q.value);
-        let left = x + 14; if (left + tb.width > pb.width - 6) left = Math.max(6, x - tb.width - 14);
-        let top = y - tb.height - 12; if (top < 4) top = y + 18;
-        top = Math.min(top, pb.height - tb.height - 4);
-        tip.style.left = Math.round(left) + 'px'; tip.style.top = Math.round(Math.max(4, top)) + 'px';
-      }
-    }
     if (!fromPointer) C.host.querySelector('.wc-plot').classList.add('is-keyed');
   }
-  function hideTip(C) { const t = C.host.querySelector('.wc-tip'); if (t) t.hidden = true; }
+  // the point being read, or the newest one while the pointer is on nothing. It only grows while one is read, so what is under it does not jump about
+  function say(C) {
+    const el = C.host.querySelector('.wc-read'); if (!el) return;
+    const n = (C.points || []).length, on = C.hover != null, q = n >= 2 ? C.points[on ? C.hover : n - 1] : null, usd = C.usd && C.ethUsd != null;
+    const html = !q ? '' : '<b>' + esc(dateOf(q.ms)) + (q.live ? ' · now' : '') + '</b> · Holdings <b>' + esc(q.value == null ? 'not valued' : usd ? fmtUsd(q.value) : fmtEth(q.value)) + '</b> · Net invested <b>' + esc(q.invested == null ? '—' : fmtEth(q.invested)) + '</b>' +
+      (q.value == null ? ' · <i>No charted token had a price yet.</i>' : q.partial ? ' · <i>Partial: a price is missing for part of the holdings.</i>' : '') + (usd ? ' · <i>USD at today’s ETH price</i>' : '');
+    if (!on && el._tall) { el._tall = 0; el.style.minHeight = ''; }
+    if (html !== el._said) { el._said = html; el.innerHTML = html; }
+    if (on && el.offsetHeight > (el._tall || 0)) { el._tall = el.offsetHeight; el.style.minHeight = el._tall + 'px'; }
+  }
 
   /* ---- the shell ---- */
   function shell(C) {
@@ -427,8 +417,9 @@
       '</div>' +
       '<button class="cf-open" type="button" data-cf-open aria-haspopup="dialog" aria-label="Show the value over time chart full screen" data-tip="Opens this chart full screen — Close or Esc brings it back"><i class="cf-ico" aria-hidden="true"></i></button>' +
       '</div></div>' +
-      '<div class="wc-plot"><canvas class="wc-canvas" role="img" aria-label="Holdings value over time"></canvas><div class="wc-tip" role="tooltip" aria-hidden="true" hidden></div></div>' +
+      '<div class="wc-plot"><canvas class="wc-canvas" role="img" aria-label="Holdings value over time"></canvas></div>' +
       '<div class="wc-slider" role="slider" tabindex="0" aria-label="Point in time" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No points yet" data-tip="Moves the crosshair along the chart — arrow keys step one point, Page Up and Down ten, Home and End jump, Escape clears" data-trk-key="wc:slider"><span class="wc-slider-k" aria-hidden="true"></span></div>' +
+      '<p class="wc-read"></p>' +
       '<p class="wc-status" role="status"></p>' +
       '<p class="wc-summary"></p>' +
       '<details class="wc-table"' + (st.tableOpen ? ' open' : '') + '><summary data-tip="Lists every charted point as numbers">Show as a table</summary><div class="wc-table-wrap"></div></details>' +
@@ -474,7 +465,8 @@
     const move = (e) => { const i = idxAt(e.clientX); if (i == null) { setHover(C, null, true); return; } setHover(C, i, true); C.host.querySelector('.wc-plot').classList.remove('is-keyed'); };
     cv.addEventListener('pointermove', move, { signal: sig });
     cv.addEventListener('pointerdown', move, { signal: sig });
-    cv.addEventListener('pointerleave', () => setHover(C, null, true), { signal: sig });
+    cv.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') setHover(C, null, true); }, { signal: sig });   // a finger's reading stays after it lifts
+    cv.addEventListener('pointercancel', () => setHover(C, null, true), { signal: sig });
     const sl = host.querySelector('.wc-slider');
     sl.addEventListener('keydown', (e) => {
       const n = C.points.length; if (!n) return;
@@ -521,7 +513,7 @@
   async function load(C) {
     const seq = C.seq = (C.seq || 0) + 1;
     const { size, from } = rangeOf(C);
-    C.results = {}; C.notCharted = (C.report.series.notCharted || []).slice(); C.hover = null; hideTip(C);
+    C.results = {}; C.notCharted = (C.report.series.notCharted || []).slice(); C.hover = null; C.points = []; say(C);
     const want = C.tokens.filter(t => t.reconciles);
     // reconciles:false has two causes (tracker.js: the balance was read AND the transfers add up to it): heldNow is null exactly when the balance was unread
     for (const t of C.tokens) if (!t.reconciles) C.notCharted.push({ symbol: t.symbol, why: t.heldNow == null ? 'its balance could not be read' : 'its transfers do not add up to its live balance' });
