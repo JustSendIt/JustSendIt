@@ -67,6 +67,7 @@ if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
 </plist>
 `);
   execFileSync(lc, ['bootstrap', 'gui/' + uid, pl]);
+  execFileSync(lc, ['kickstart', 'gui/' + uid + '/' + LABEL]);   // launchd can hold back even the first start (scripts/watchdog.sh install)
   console.log('edgecheck on: ' + pl + ' (once an hour, at a random time)');
   process.exit(0);
 }

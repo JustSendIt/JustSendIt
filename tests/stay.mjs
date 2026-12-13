@@ -54,7 +54,7 @@ try {
     const p = err ? { x: '', args: [] } : plist(label);
     check(name + ' is installed as one job that stays up and runs it every ' + beat + ' seconds', !err && JSON.stringify(p.args) === JSON.stringify(['/bin/bash', S('stay.sh'), beat, ...cmd]) && p.args.filter((a) => a.startsWith(ROOT)).every((f) => existsSync(f)), err || p.args);
     check('  ...which launchd starts with the Mac, and again if it ever ends', /<key>KeepAlive<\/key>\s*<true\/>/.test(p.x) && /<key>RunAtLoad<\/key>\s*<true\/>/.test(p.x));
-    check('  ...and an install over a running one waits for that one to end first', lines(asked).join() === 'bootout,print,print,print,bootstrap', lines(asked).join());
+    check('  ...and an install over a running one waits for that one to end first, then starts the new one itself rather than leave it to launchd', lines(asked).join() === 'bootout,print,print,print,bootstrap,kickstart', lines(asked).join());
   }
   rmSync(asked, { force: true }); writeFileSync(asked, 'print\nprint\nprint\n');
   execFileSync('/bin/bash', [S('watchdog.sh'), 'uninstall'], { env, stdio: 'pipe' }); execFileSync(process.execPath, [S('edgecheck.mjs'), 'uninstall'], { env, stdio: 'pipe' });

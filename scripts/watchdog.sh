@@ -54,7 +54,8 @@ case "${1:-}" in
 EOF
     "$LAUNCHCTL" bootout "gui/$UIDN/$LABEL" 2>/dev/null
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do "$LAUNCHCTL" print "gui/$UIDN/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done   # the one that was running has ended
-    "$LAUNCHCTL" bootstrap "gui/$UIDN" "$PL" && echo "watchdog on: $PL (every 60 s)"
+    # started by hand too: on 2026-12-13 launchd held back even the first start of a job set to run at load
+    "$LAUNCHCTL" bootstrap "gui/$UIDN" "$PL" && "$LAUNCHCTL" kickstart "gui/$UIDN/$LABEL" && echo "watchdog on: $PL (every 60 s)"
     exit $?;;
   uninstall)
     "$LAUNCHCTL" bootout "gui/$UIDN/$LABEL" 2>/dev/null
