@@ -522,12 +522,12 @@
   // Every weight here must match the server's RISK table exactly, sniper flags included — this breakdown
   // claims to explain the same health score the server computed, and a flag missing from it is a chunk of
   // that score with no stated reason.
-  const WEIGHTS = { honeypotSuspect: 45, dumping: 32, serialDeployer: 26, lowLiquidity: 26, sniperDump: 28, concentrated: 20, unverified: 15, lowHolders: 15, sniperHeavy: 14, sellPressure: 12, deadVolume: 12 };
+  const WEIGHTS = { honeypotSuspect: 45, dumping: 32, serialDeployer: 26, lowLiquidity: 26, sniperDump: 28, concentrated: 20, unverified: 15, lowHolders: 15, sniperHeavy: 14, sweepCluster: 24, sellPressure: 12, deadVolume: 12 };
   const SECTIONS = [
     { key: 'liquidity', label: 'Liquidity & volume', ico: '💧', flags: ['lowLiquidity', 'deadVolume'] },
     { key: 'holders', label: 'Holders & spread', ico: '👥', flags: ['lowHolders', 'concentrated'] },
     { key: 'trading', label: 'Trading activity', ico: '🔁', flags: ['honeypotSuspect', 'dumping', 'sellPressure'] },
-    { key: 'launch', label: 'Launch fairness', ico: '🎯', flags: ['sniperDump', 'sniperHeavy'] },
+    { key: 'launch', label: 'Launch fairness', ico: '🎯', flags: ['sniperDump', 'sniperHeavy', 'sweepCluster'] },
     { key: 'contract', label: 'Contract & trust', ico: '📄', flags: ['unverified', 'serialDeployer'] },
   ];
   const gradeOf = (s) => s >= 85 ? 'A' : s >= 70 ? 'B' : s >= 50 ? 'C' : s >= 30 ? 'D' : 'F';
