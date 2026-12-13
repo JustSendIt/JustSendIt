@@ -7292,6 +7292,7 @@ const OUTBOUND_RPM = {
      5 (its learned coins, 50 to a call), the daily walk at most 20. */
   'api.coinlore.net': 30,
   'market:geckoterminal': 3, 'market:geckoterminal-asked': 2, 'market:rpc': 12,
+  'chart:dexscreener': 90,          // the share of Dexscreener's 270 that token charts' live prices may use (lib/poolprice.js): 22 pools watched at once
   /* The RWA job (2026-10-28): Robinhood's Stock Token API documents 60 requests a second and cached answers; the job asks it about
      five times every 30 minutes, so 20 a minute is far above what it needs, and 6 of them are Market Data's share. Chainlink's feed
      directory is a static file read once a day. */
@@ -18329,8 +18330,38 @@ const POOLAVG = require('./lib/poolavg.js').createPoolAvg({
     const d = await buildCandles(pool, q.token, q.tf, q.hours);
     return d && !d.stale && Array.isArray(d.candles) ? { candles: d.candles } : { error: 'could not be read just now' };
   },
-  spot: async (q, pool) => (/^0x[0-9a-f]{40}$/.test(pool) && !(await homeFromGecko(pool)) && (await pairQuote(pool, q.token)) === q.quoteAddr ? spotPrice(pool, q.token) : null),
+  spot: async (q, pool) => {
+    if (q.chain !== 'robinhood' || (await homeFromGecko(q.pair))) { const r = await poolLive({ chain: q.chain, pair: pool, token: q.token }); return r && r.price; }
+    return /^0x[0-9a-f]{40}$/.test(pool) && !(await homeFromGecko(pool)) && (await pairQuote(pool, q.token)) === q.quoteAddr ? spotPrice(pool, q.token) : null;
+  },
 });
+/* ===== A pool's live price, and the Quantum lean on a token's own chart (owner, 2026-12-13) =====
+   lib/poolprice.js reads the price of every pool spotPrice does not know: v3 and v4 pools here, any pool on Ethereum, and
+   through Dexscreener the pools of the other chains. lib/poollean.js guesses from a pool's candles and scores on its price. */
+const ETH_NODE = (() => { try { return new URL(MC_URLS.ethRpc).host; } catch { return 'ethereum-rpc.publicnode.com'; } })();
+const POOLPRICE = require('./lib/poolprice.js').createPoolPrice({ now,
+  many: async (chain, calls) => {   // every pool being watched, in one read. It is not asked twice: the next one is two seconds away
+    const R = require('./lib/rwa.js'), data = R.encodeAggregate3(calls);
+    if (chain !== 'robinhood') await outboundTake(ETH_NODE, 2000);
+    return R.decodeAggregate3(chain === 'robinhood' ? await rpc('eth_call', [{ to: R.MULTICALL3, data }, 'latest'], true) : await mc().evmCall(chain, R.MULTICALL3, data));
+  },
+  ds: async (chain, pool) => { try { await outboundTake('chart:dexscreener', 0); } catch { throw new Error('too many pools are being watched just now'); } const r = await mc().dsPair(chain, pool, 14000); return r && r.pair; },
+});
+// the price of any pool a chart can draw, in the unit its candles are in: { price, src, every, lag } or { price: null, why }
+async function poolLive(q) {
+  if (q.chain === 'robinhood' && !(await homeFromGecko(q.pair))) { const p = await spotPrice(q.pair, q.token); return p > 0 ? { price: p, src: 'chain', every: 1000, lag: 0, at: now() } : { price: null, why: 'could not read the pair reserves', every: 1000, at: now() }; }
+  return POOLPRICE.live(q);
+}
+const LEAN_HOURS = { '1m': 3, '5m': 12, '15m': 48, '1h': 168, '4h': 720 };   // the chart's own windows (public/chart.js HOURS), so a guess reads what the chart has read
+const POOLLEAN = require('./lib/poollean.js').createPoolLean({ db, now, send, bad, log: (m) => console.log(m), price: poolLive,
+  candles: async (q, tf) => {
+    if (tf === '1m' && q.chain !== 'robinhood' && q.chain !== 'ethereum') return { why: 'This chain’s live price can be half a minute old, too coarse for a one-minute guess. Try 5m or wider.' };
+    let d = null; try { d = q.chain === 'robinhood' ? await homeChart(q.pair, q.token, tf, LEAN_HOURS[tf]) : await mc().candles(q.chain, q.pair, tf, LEAN_HOURS[tf], q.token); } catch {}
+    if (!d || d.error || d.stale || !Array.isArray(d.candles)) return { why: 'This pool’s candles could not be read just now.' };
+    return { candles: d.candles.map((c) => [c.t * 1000, c.o, c.h, c.l, c.c, Number.isFinite(c.v) ? c.v : null]), readAt: d.tapeAt || now(), lag: d.via ? 60000 : 5000 };   // GeckoTerminal's newest candles are settled a little later
+  } });
+setInterval(() => { POOLLEAN.tick().catch((e) => console.error('token lean', e && e.message)); }, 2000).unref();
+setInterval(() => { try { POOLLEAN.sweep(); } catch (e) { console.error('token lean', e && e.message); } }, 3600e3).unref();
 const avgMode = (v) => (v === '1' ? 'avg' : v === 'list' ? 'list' : null);   // ?avg=1: the average; ?avg=list: this pool alone, with the pools listed
 /* The two readers behind the Signals switch: a live chart's candles and a pool chart's. Signal alerts (lib/taalerts.js)
    read through the same two, so an alert sees exactly the candles the switch would. */
@@ -18496,6 +18527,16 @@ const server = http.createServer(async (req, res) => {
         if (!rateLimit('predict:' + clientIp(req), 60, 6e4)) return bad(res, 'slow down', 429);
         if (p === '/api/predict/state') return send(res, 200, PREDICT.access(isAdmin(me)), { 'Cache-Control': 'private, no-store' });
         return PREDICT.api(req, res, url);
+      }
+      // the same on a token's own chart: one pool, one width, guessed when somebody looks (lib/poollean.js)
+      if (p === '/api/predict/pool' && req.method === 'GET') {
+        if (!rateLimit('predict:' + clientIp(req), 60, 6e4)) return bad(res, 'slow down', 429);
+        const chain = String(url.searchParams.get('chain') || 'robinhood').toLowerCase().trim(), tf = String(url.searchParams.get('tf') || '1h');
+        if (!MC.CHART_CHAINS.includes(chain) && chain !== 'robinhood') return bad(res, 'unknown chain');
+        const pair = MC.chartAddress(url.searchParams.get('pair'), chain, true), token = MC.chartAddress(url.searchParams.get('token'), chain);
+        if (!pair || !token) return bad(res, 'bad pair or token address');
+        if (!Object.prototype.hasOwnProperty.call(LEAN_HOURS, tf)) return bad(res, 'unknown width: one of ' + Object.keys(LEAN_HOURS).join(', '));
+        return send(res, 200, await POOLLEAN.ask({ chain, pair, token }, tf), { 'Cache-Control': 'private, no-store' });
       }
       if (p === '/api/feargreed') return FG.api(req, res, p, url, send, bad);
       /* ---- Market Data's News view (public; lib/news.js): stories with their sources, the level, the scheduled releases ---- */
@@ -19393,7 +19434,7 @@ const server = http.createServer(async (req, res) => {
          runs, and Quantum lean's gate and every model's record. */
       if (p === '/api/admin/perf' && req.method === 'GET') {
         if (!isAdmin(me)) return bad(res, 'not found', 404);
-        return send(res, 200, Object.assign(PERF.view(), { keeper: CHART_KEEP_ON, charts: CHARTS.stats(), lean: PREDICT.admin() }), { 'Cache-Control': 'no-store' });
+        return send(res, 200, Object.assign(PERF.view(), { keeper: CHART_KEEP_ON, charts: CHARTS.stats(), lean: PREDICT.admin(), tokenLean: POOLLEAN.admin() }), { 'Cache-Control': 'no-store' });
       }
       if (p === '/api/admin/watchdog' && req.method === 'GET') {
         if (!isAdmin(me)) return bad(res, 'not found', 404);
@@ -21406,11 +21447,27 @@ const server = http.createServer(async (req, res) => {
       }
       /* ----- live spot price: what the 1-second line poll hits ----- */
       if (p === '/api/price' && req.method === 'GET') {
-        const pair = String(url.searchParams.get('pair') || '').toLowerCase().trim();
-        const token = String(url.searchParams.get('token') || '').toLowerCase().trim();
-        if (!/^0x[0-9a-f]{40}$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return bad(res, 'bad pair or token address');
+        const chainP = String(url.searchParams.get('chain') || 'robinhood').toLowerCase().trim();
+        const rawPair = String(url.searchParams.get('pair') || '').trim(), rawTok = String(url.searchParams.get('token') || '').trim();
+        if (chainP !== 'robinhood' && !MC.CHART_CHAINS.includes(chainP)) return bad(res, 'unknown chain');
+        const pair = chainP === 'robinhood' ? rawPair.toLowerCase() : MC.chartAddress(rawPair, chainP, true), token = chainP === 'robinhood' ? rawTok.toLowerCase() : MC.chartAddress(rawTok, chainP);
+        if (chainP === 'robinhood' ? !/^0x[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token) : !pair || !token) return bad(res, 'bad pair or token address');
         // generous, because this is designed to be polled once a second by every open chart
         if (!rateLimit('spot:' + clientIp(req), 240, 6e4)) return bad(res, 'slow down', 429);
+        /* A pool drawn from GeckoTerminal (owner, 2026-12-13): its price between candles, from the pool itself here and on Ethereum, from
+           Dexscreener elsewhere (lib/poolprice.js). `every` is how often to ask, `lag` how old the price can be. */
+        let gecko = chainP !== 'robinhood'; if (!gecko) { try { gecko = await homeFromGecko(pair); } catch { return send(res, 200, { chain: chainP, pair, token, price: null, why: 'the chain is not answering reads just now', pools: 1, at: now() }, { 'Cache-Control': 'no-store' }); } }
+        if (gecko) {
+          const r = await poolLive({ chain: chainP, pair, token });
+          let px = r.price, n = 1;
+          if (url.searchParams.get('avg') === '1' && px > 0) {   // the chart draws the average of the token's pools: their prices, each by its size
+            try {
+              const d = ((await mc().dsPair(chainP, pair)) || {}).pair, other = d && d.baseToken && d.quoteToken ? (String(d.baseToken.address).toLowerCase() === token.toLowerCase() ? d.quoteToken : d.baseToken) : null;
+              const b = other && other.address ? await POOLAVG.price({ chain: chainP, pair, token, quoteAddr: String(other.address) }, px) : null; if (b && b.price > 0) { px = b.price; n = b.n; }
+            } catch {}
+          }
+          return send(res, 200, { chain: chainP, pair, token, price: px, why: px > 0 ? null : r.why || 'no price just now', pools: n, src: r.src || null, every: r.every, lag: r.lag || 0, at: r.at || now() }, { 'Cache-Control': 'no-store' });
+        }
         let price = null, why = null;
         try { price = await spotPrice(pair, token); if (price == null) why = 'could not read the pair reserves'; }
         catch (e) { why = chainTransient(e) ? 'the chain is not answering reads just now' : ((e && e.message) || 'chain read failed'); }

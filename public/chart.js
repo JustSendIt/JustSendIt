@@ -8,7 +8,7 @@
  * The picture is the Market Data page's chart (owner, 2026-12-12: "put a chart view similar to the market data page chart
  * views to every token that is scanned with the same functions as the market data charts. And also add it to the more details
  * of any token on site"). public/fastchart.js draws it, with the same candles, volume, scales, dragging, line of figures and
- * tools. This file brings it the pool's candles and live price, and keeps what only a token's chart has: the average of its
+ * tools. This file brings it the pool's candles, its live price and (owner, 2026-12-13) its Quantum lean, and keeps what only a token's chart has: the average of its
  * pools, the markers, the numbers as a table, the trades, and the switch to Dexscreener's or CoinGecko's chart.
  * CSP-safe: no inline JS. Accessible: the canvas carries a text summary and answers the keyboard, and a table of the same
  * numbers is there for anyone who cannot see it. */
@@ -182,13 +182,15 @@
         mult == null ? [] : ['<i>since then</i> <span class="' + (mult >= 0 ? 'lm-bid' : 'lm-ask') + '">' + (mult >= 1 ? esc(fmtX(mult)) : (Math.abs(mult) < 5e-5 ? '0.00' : (mult > 0 ? '+' : '') + (mult * 100).toFixed(2)) + '%') + '</span>'],
         qu == null && newest && d.candles ? ['<i>' + esc(usdWhy(d)) + '</i>'] : []).join(' · ');
   }
+  // this pool, as the price and the lean are asked for it
+  const poolQuery = (host) => (farChain(host) ? 'chain=' + encodeURIComponent(host.dataset.chain) + '&' : '') + 'pair=' + encodeURIComponent(host.dataset.pair) + '&token=' + encodeURIComponent(host.dataset.token);
   function feedOf(host) {
     const d = () => host._data || {}, far = fromGT(host);
     return {
       // another chain's candles come from GeckoTerminal, whose finest width is a minute: no 1s button there
       tfs: TF.filter(([k]) => !(k === '1s' && far)),
       fmt: (v) => fmtPrice(v, quoteUsd(d()), d().quote), axis: (v, step) => fmtAxis(v, quoteUsd(d()), d().quote, step),
-      side: '<p class="fc-live oc-side-r"><span class="oc-src" title="' + esc(srcSays(host, far)[1]) + '">' + esc(srcSays(host, far)[0]) + '</span>' +
+      side: '<p class="fc-live oc-side-r"><span class="fc-dot" aria-hidden="true"></span><span class="oc-src" title="' + esc(srcSays(host, far)[1]) + '">' + esc(srcSays(host, far)[0]) + '</span>' +
         '<button class="cf-open" type="button" data-cf-open aria-haspopup="dialog" aria-label="Show the ' + esc(host.closest('[data-cf-unit]').getAttribute('data-cf-title') || 'price chart') + ' full screen" data-tip="Opens this chart full screen — Close or Esc brings it back"><i class="cf-ico" aria-hidden="true"></i></button></p>',
       // the average of the token's pools first, this pool alone second, and the list of pools behind both (renderAvg fills these)
       sources: '<div class="lm-ranges oc-avg" role="group" aria-label="Price source"></div>',
@@ -201,6 +203,8 @@
       tipAt: (x, y) => { const hit = (host._hits || []).find((h) => Math.hypot(h.x - x, h.y - y) <= h.r); return hit ? markerHTML(hit) : null; },
       rows: () => indRows(host), scale: () => quoteUsd(d()) || 1,
       onTf: (tf) => { host.dataset.tf = tf; host._width = true; load(host); }, on: () => host._visible !== false,
+      // the Quantum lean on this pool's own candles (lib/poollean.js): a chart of seconds shows the minute's, a chart of days the four hours'
+      lean: { of: { '1s': '1m', '1d': '4h' }, own: () => !avgMany(host), query: () => poolQuery(host), key: () => ((host._data || {}).candles ? poolQuery(host) : null) },
       ta: { query: () => taQuery(host), every: () => TA_EVERY[host.dataset.tf || '1h'] || 300e3,
         // what a signal alert on this chart is called in the member's bell (the server checks it, and falls back to the pool's address)
         name: () => { const u = host.closest('[data-cf-unit]'), t = ((u && u.getAttribute('data-cf-title')) || '').replace(/\s*price chart$/i, '').trim(); return t; },
@@ -676,6 +680,7 @@
     // a width this pool is not drawn at (GeckoTerminal's finest candle is a minute): the chart moves to the one it was answered in
     if (d.tf && d.tf !== tf && TF.some((t) => t[0] === d.tf)) { host.dataset.tf = d.tf; if (host._fc) host._fc.set({ tf: d.tf }); else load(host); return; }
     d.rows = rowsOf(d);
+    if (again && d.via && host._data && host._data.tf === d.tf && avgSame(host._data, d)) carry(host._data.rows, d.rows);
     // the answer says which sites list this pool (another chain's does; see markSources): the switch follows it, not an assumption
     if (farChain(host) && d.sources) markSources(host, d.sources);
     if (d.stale) d._staleAt = Date.now() - (Number(d.ageMs) || 0);   // the server measured the age; count on from it here
@@ -722,6 +727,13 @@
     if (d.stale) stopTicking(host); else startTicking(host);
     if (!again && !d.stale) widen(host, seq, d);
   }
+  /* GeckoTerminal's newest candle is a minute or more behind the pool. The candles the live price has drawn since (they have no
+     volume: a price does not say how much was traded) stay on the end of a fresh answer until it has them itself. */
+  const avgSame = (a, b) => !!(a.avg && a.avg.on && a.avg.n) === !!(b.avg && b.avg.on && b.avg.n) && (a.avg ? a.avg.n : 1) === (b.avg ? b.avg.n : 1);
+  function carry(was, rows) {
+    const last = rows[rows.length - 1]; if (!last || !was) return;
+    for (const c of was) if (c[0] > last[0] && c[5] == null) rows.push(c.slice());
+  }
   /* A pool that hardly trades has a candle or two in a week of hours: the chart then opens on a month of four-hour candles, if
      that shows more of them. Asked once, of a chart whose width nobody has chosen yet. */
   async function widen(host, seq, d) {
@@ -735,18 +747,23 @@
 
   /* Where a home-chain pool's candles come from is known once its answer is (or the visitor picks another pool from the list):
      the chart's own label, its one-second width, the switch above and the note under it all follow. */
-  const srcSays = (host, far) => (far
-    ? ['📊 GeckoTerminal · ' + farEveryWords(host), 'Candles and trades for this pool from GeckoTerminal, drawn by this site and asked for again ' + farEveryWords(host) + ' (GeckoTerminal’s data, cached up to 90 s)']
-    : ['⛓️ on-chain · live', 'History from this pair contract’s own Swap events; the live price from its reserves, every ' + Math.round(Math.max(1000, Number(host.dataset.poll) || 1000) / 1000) + 's']);
+  const srcSays = (host, far) => {
+    if (!far) return ['⛓️ on-chain · live', 'History from this pair contract’s own Swap events; the live price from its reserves, every ' + Math.round(Math.max(1000, Number(host.dataset.poll) || 1000) / 1000) + 's'];
+    const L = host._live, cs = 'Candles and trades for this pool from GeckoTerminal, drawn by this site and asked for again ' + farEveryWords(host) + ' (GeckoTerminal’s data, cached up to 90 s)';
+    if (!L || !L.src) return ['📊 GeckoTerminal · ' + farEveryWords(host), cs];
+    const s = Math.round(L.every / 1000);
+    return L.src === 'chain' ? ['📊 GeckoTerminal · ⛓️ live price', cs + '. The price between them is read from the pool on the chain, every ' + s + ' s']
+      : ['📊 GeckoTerminal · price every ' + s + ' s', cs + '. The price between them is Dexscreener’s, up to ' + Math.round(L.lag / 1000) + ' s old'];
+  };
   function saySource(host) {
     const far = fromGT(host), put = (el, text, tip) => { if (el && el.textContent !== text) { el.textContent = text; if (tip) el.setAttribute(el.hasAttribute('data-tip') ? 'data-tip' : 'title', tip); } };
-    const why = srcSays(host, far)[1], one = host.querySelector('[data-tf="1s"]'), wrap = host.closest('.chart-switch');
+    const why = srcSays(host, far)[1], lv = host._live && host._live.src, one = host.querySelector('[data-tf="1s"]'), wrap = host.closest('.chart-switch');
     const src = host.querySelector('.oc-src'); if (src) src.title = why;   // its words are paint()'s: they say a kept copy's age
     if (one) one.hidden = far;   // GeckoTerminal's finest candle is a minute
     if (!wrap) return;
     put(wrap.querySelector('[data-chartsrc="onchain"]'), far ? '📊 Candles' : '⛓️ On-chain', far ? 'Candles and trades for this pool from GeckoTerminal, drawn by this site — nothing loads in your browser from another company' : 'Our own chart, drawn from this pool’s swaps on the chain — nothing loads from another company');
     const n = wrap.querySelector('.np-chart-note'), w = n && n.firstChild;
-    if (w && w.nodeType === 3) w.nodeValue = far ? 'Candles and trades from GeckoTerminal for this pool, drawn here; asked for again every minute (GeckoTerminal’s data, cached up to 90 s).' : 'Built live from on-chain swaps.';
+    if (w && w.nodeType === 3) w.nodeValue = far ? 'Candles and trades from GeckoTerminal for this pool, drawn here; asked for again every minute (GeckoTerminal’s data, cached up to 90 s).' + (lv === 'chain' ? ' Live price from the pool itself.' : lv ? ' Price between them from Dexscreener.' : '') : 'Built live from on-chain swaps.';
   }
   /* The candles handed to the chart: `fresh` is another width or another pool, so the chart opens on it; the same chart read
      again keeps the visitor's place. A live price newer than the read stays on the end of it. */
@@ -766,7 +783,9 @@
     const sum = (ago ? '⚠️ ' + silentWords(host) + ', so this is the chart as it stood ' + ago + ' minute' + (ago === 1 ? '' : 's') + ' ago. ' + (host._reasking ? 'This page asks again every minute while you are looking at it. ' : 'Reload the page to try again. ') : '') + (avgMany(host) ? 'Average of ' + d.avg.n + ' pools. ' : '') + summarise(d);
     const srcChip = host.querySelector('.oc-src');
     const far = fromGT(host);   // GeckoTerminal's candles, not a live reserves read
-    if (srcChip) srcChip.textContent = ago ? (far ? '📊 GeckoTerminal · as of ' : '⛓️ on-chain · as of ') + new Date(d._staleAt || d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : (far ? '📊 GeckoTerminal · ' + farEveryWords(host) : '⛓️ on-chain · live');
+    const dot = host.querySelector('.fc-dot'), sp = host._spot, fresh = !ago && !!sp && sp.pair === host.dataset.pair && Date.now() - sp.read < Math.max(10000, 3 * ((host._live && host._live.every) || Number(host.dataset.poll) || 1000));
+    if (dot) dot.className = 'fc-dot' + (fresh ? ' is-on' : '');   // lit while the price is being read
+    if (srcChip) srcChip.textContent = ago ? (far ? '📊 GeckoTerminal · as of ' : '⛓️ on-chain · as of ') + new Date(d._staleAt || d.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : srcSays(host, far)[0];
     /* F004: this is a polite live region, and paint() runs on every 1s poll tick — so a screen reader was
        read the whole summary sentence once a second for as long as the chart was on screen. The canvas
        label follows every repaint silently; the SPOKEN line only changes when the summary text actually
@@ -787,25 +806,30 @@
   function startTicking(host) {
     stopTicking(host);
     const pair = host.dataset.pair, token = host.dataset.token;
-    /* a pool on another chain has no reserves read of its own here: its candles are asked for again (served from the server's
-       cache between refreshes), once a minute at most, and only while someone can see the chart */
-    if (fromGT(host)) {
-      const every = farEveryMs(host);
-      host._tick = setInterval(() => { if (!document.hidden && host.isConnected && host._visible) load(host, { again: true }); }, every);   // the same chart read again: the visitor's place on it is kept
-      return;
-    }
-    let missed = 0;
+    /* Candles from GeckoTerminal are asked for again once a minute at most, and only while someone can see the chart (served from
+       the server's cache between refreshes). The price between them is read below, like any other pool's (owner, 2026-12-13). */
+    const gecko = fromGT(host);
+    if (gecko) host._again = setInterval(() => { if (!document.hidden && host.isConnected && host._visible) load(host, { again: true }); }, farEveryMs(host));   // the same chart read again: the visitor's place on it is kept
+    let missed = 0; const mine = host._ticker;   // another width or another pool starts a ticker of its own: an answer to this one is then nobody's
     const tick = async () => {
       if (document.hidden || !host.isConnected || !host._visible) return;
       const avg = avgMany(host);
       try {
         // while the chart is the average of two pools or more, the price between candles is their average too
-        const res = await fetch('/api/price?pair=' + encodeURIComponent(pair) + '&token=' + encodeURIComponent(token) + (avg ? '&avg=1' : ''),
+        const res = await fetch('/api/price?' + poolQuery(host) + (avg ? '&avg=1' : ''),
           { credentials: 'same-origin' });
         const r = await res.json().catch(() => null);
-        if (host._dead) return;   // torn down mid-tick (destroy): the interval is already cleared, this answer is nobody's
+        if (host._dead || host._ticker !== mine) return;   // torn down mid-tick (destroy): the interval is already cleared, this answer is nobody's
         if (host.dataset.pair !== pair || avgMany(host) !== avg) return;   // the chart has moved to another pool, or to or from the average: this price is not its
-        if (res.ok && r && r.price > 0 && host._data) {
+        if (gecko && res.ok && r && r.every > 0) {
+          const was = host._live; host._live = { every: r.every, src: r.price > 0 ? r.src : was && was.src, lag: r.lag || 0 };
+          if (!was || was.src !== host._live.src) saySource(host);
+          if (!was || was.every !== r.every) pace(r.every);   // as often as the price can change where it is read
+        }
+        // an average is of every pool in it: one that could not be read just now would move the price with nobody trading
+        const part = gecko && avg && r && r.price > 0 && r.pools !== host._data.avg.n;
+        if (part) { /* the next one */ }
+        else if (res.ok && r && r.price > 0 && host._data) {
           missed = 0;
           /* The pool's price stands still until somebody trades, so a price that differs from the LAST ONE READ is a trade. The first
              one read has only the newest candle to be held against, and a trade is struck a fee and its own impact away from where it
@@ -814,19 +838,19 @@
           if (r.ethUsd) host._data.ethUsd = r.ethUsd;
           if (r.quoteUsd !== undefined) host._data.quoteUsd = r.quoteUsd;   // null is an answer: no dollars
           if (r.quote) host._data.quote = r.quote;
-          host._spot = { at, price: r.price, pair, avg, movedAt: moved ? at : was ? was.movedAt : 0 };
+          host._spot = { at, read: Date.now(), price: r.price, pair, avg, movedAt: moved ? at : was ? was.movedAt : 0 };
           if (host._fc && rows.length) host._fc.tick(at, r.price, moved);
           if (moved || (!was && rows.length && Math.abs(r.price / rows[rows.length - 1][4] - 1) > 0.02)) host._moved = true;
           paint(host);
           /* A price says where the pool stands, not what was traded: once it has moved, the swaps are read again (a minute apart
              at most), so the candles made since carry their own highs, lows and volume. */
-          if (host._moved && Date.now() - (host._readAt || 0) >= REREAD_MS) { host._moved = false; host._readAt = Date.now(); load(host, { again: true }); }
-        } else if (++missed === 3) {
+          if (!gecko && host._moved && Date.now() - (host._readAt || 0) >= REREAD_MS) { host._moved = false; host._readAt = Date.now(); load(host, { again: true }); }
+        } else if (++missed === (gecko ? 8 : 3)) {   // a pool read with the others is asked half as often, and its node is let rest when it refuses
           /* Three in a row is an outage, not a blip. A 429 body carries `error`, not `why`, so the old
              shape matched neither branch: `missed` never moved, the green live chip stayed lit, and the
              chart quietly stopped updating while still claiming to be live. */
           host.querySelector('.oc-status').textContent = res.status === 429
-            ? '⚠️ Live price paused — too many requests from this network. The history below is still on-chain.'
+            ? '⚠️ Live price paused — too many requests from this network. The candles are still here.'
             : '⚠️ Live price paused: ' + ((r && (r.why || r.error)) || 'chain read failed') + '.';
         }
       } catch { if (++missed === 3) host.querySelector('.oc-status').textContent = '⚠️ Live price paused — connection trouble.'; }
@@ -839,10 +863,11 @@
        one-second candle refreshed every five seconds is stale four times out of five. The 1000ms floor
        still holds, and the visibility gate above means a chart nobody is looking at polls nothing. */
     const pollMs = TF_POLL[host.dataset.tf] || Number(host.dataset.poll) || 1000;
-    host._tick = setInterval(tick, Math.max(1000, pollMs));
+    const pace = (ms) => { clearInterval(host._tick); host._tick = setInterval(tick, Math.max(1000, ms)); };
+    pace(gecko ? (host._live && host._live.every) || 2000 : pollMs);
     tick();
   }
-  function stopTicking(host) { if (host._tick) { clearInterval(host._tick); host._tick = null; } }
+  function stopTicking(host) { clearInterval(host._tick); clearInterval(host._again); host._tick = host._again = null; host._ticker = (host._ticker || 0) + 1; const dot = host._dead ? null : host.querySelector('.fc-dot'); if (dot) dot.className = 'fc-dot'; }
 
   // One public entry point. Anywhere that used to embed a third-party chart calls this instead.
   window.renderOnChainChart = function (host) {

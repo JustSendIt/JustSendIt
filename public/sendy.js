@@ -117,7 +117,7 @@
     },
     'token chart': {
       keywords: ['token chart', 'chart on a token', 'chart for a token', 'chart of a token', 'full chart', 'scanner chart', 'chart tools on a token'],
-      answer: 'Every token has the full chart. Scan it, or open its details, for the same chart Market Data uses: 1s to 1d, candles or line, drag and zoom, Patterns, Draw, Alerts and 43 indicators. Press ⤢ for full screen. The chart names where its candles come from: the pool’s own swaps, or GeckoTerminal for pools this site can’t read itself and for other chains. The Quantum lean stays on the ETH, BTC and SOL chart. Not advice.',
+      answer: 'Every token has the full chart. Scan it, or open its details, for the same chart Market Data uses: 1s to 1d, candles or line, drag and zoom, Patterns, Draw, Alerts, 43 indicators, a live price and the Quantum lean. Press ⤢ for full screen. The chart names where its candles and price come from: the pool itself, GeckoTerminal, or Dexscreener, whose price can be 30 seconds old. A quiet or new pool gets no lean. Not advice.',
     },
     'pool average': {
       keywords: ['pool average', 'average price', 'aggregate price', 'aggregate average', 'all pools', 'all venues', 'which pools', 'this pool', 'price source', 'average of pools'],
@@ -141,7 +141,7 @@
     },
     'quantum lean': {
       keywords: ['quantum lean', 'quantum', 'qubit', 'qubits', 'lean model', 'learning signals'],
-      answer: 'Quantum lean guesses whether a candle closes up or down, with quantum-circuit maths on an ordinary server (no quantum computer). It is on test and shown to everyone on the live chart at 1m, 5m, 15m, 1h and 1d, with its live record and the day of its 30 days of test beside it. A switch beside Patterns turns it on; it starts off. The guesses sit on the price scale: drag the chart ahead for every width, and point at one for its figures and record. Signals stay Coming soon until 30 days of accurate live record. It is never advice.'
+      answer: 'Quantum lean guesses whether a candle closes up or down, with quantum-circuit maths on an ordinary server (no quantum computer). It is on test and shown to everyone on the live chart at 1m, 5m, 15m, 1h and 1d, with its live record and the day of its 30 days of test beside it. A switch beside Patterns turns it on; it starts off. The guesses sit on the price scale: drag the chart ahead for every width, and point at one for its figures and record. A token’s chart has a lean of its own, made from that pool’s candles and scored on its price. Signals stay Coming soon until 30 days of accurate live record. It is never advice.'
     },
     'liquidity map': {
       keywords: ['liquidity map', 'heat map', 'heatmap', 'order book', 'order books', 'resting orders', 'open interest', 'funding rate'],
