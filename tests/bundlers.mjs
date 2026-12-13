@@ -328,6 +328,7 @@ function liftScan(node) {
     SWAP_ROUTER: '0x89e5db8b5aa49aa85ac63f691524311aeb649eba', FACTORY: '0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f', WETH_ADDR: '0x0bd7d308f8e1639fab988df18a8011f41eacad73',
     QUOTE_SET: new Set(['0x0bd7d308f8e1639fab988df18a8011f41eacad73', '0x5fc5360d0400a0fd4f2af552add042d716f1d168']), TRANSFER_TOPIC: T,
     BUNDLES: { ...LIB, bundleFold: (a, b2, c2) => { node.seenKnown = c2.known; return LIB.bundleFold(a, b2, c2); } },
+    DEVPAT: require(path.join(ROOT, 'lib', 'devpatterns.js')),   // scanBundles reads the same fold for sweep clusters (lib/devpatterns.js)
     sniperRow: (t) => (node.sniper ? node.sniper(t) : null), now: () => 1e12,
     db: { prepare: (q) => ({ all: () => (node.plumbing || []), run: (...a) => { (node.learned || (node.learned = [])).push(a); } }) } });
   vm.runInContext([

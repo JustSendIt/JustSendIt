@@ -110,6 +110,7 @@ const KEYLIB = require('./lib/keys.js');
 const ROUTES = require('./lib/routes.js');   // page routes: /about, not /about.html (lib/routes.js)
 const CF = require('./lib/contractfacts.js');   // a contract's powers, the dead addresses, and whether a renounce has neutralised a power
 const BUNDLES = require('./lib/bundles.js');   // who bought and moved tokens in the same block (lib/bundles.js)
+const DEVPAT = require('./lib/devpatterns.js');  // many wallets that buy, forward everything to one, and never sell (lib/devpatterns.js)
 /* "$100 bought" (owner, 2026-11-17): the coin tape (lib/tape.js) and the verdicts made from it (lib/bought.js, which joins the
    tape, the ETH/USD history and the acquisition engine to this server). Both are made once the readers they use exist
    (beside the holder ledger, below); until then — and in the ledger's hook — they are null. */
@@ -10815,6 +10816,10 @@ const RISK = {
   deadVolume:      { w: 12, sev: 'low',      label: '🥱 Almost no volume' },
   sniperDump:      { w: 28, sev: 'high',     label: '🎯 Block-0 snipers sold out' },
   sniperHeavy:     { w: 14, sev: 'medium',   label: '🎯 Block-0 snipers took a big share' },
+  /* Many wallets bought, forwarded nearly all of it to one collector, and never sold for themselves, while the
+     group as a whole finished flat. Trading seeks profit; buying the look of demand does not. Measured first on
+     $SEND: 797 wallets, 856 buys, 99% forwarded each time, the group within 2% of break-even. */
+  sweepCluster:    { w: 24, sev: 'high',     label: '🧹 Wallets funnelled into one seller' },
 };
 
 /* ===== Block-0 snipers: who bought in the very first block, and what they did with it ==================
@@ -11459,6 +11464,10 @@ async function scanBundles(token, pair) {
   const unchecked = [...unread].filter((a) => checked.includes(a)).length;
   if (unchecked) { capped = true; notes.push(unchecked + ' address' + (unchecked === 1 ? '' : 'es') + ' in these bundles could not be checked (the node did not answer), so ' + (unchecked === 1 ? 'it is' : 'they are') + ' listed without a balance.'); }
   const groups = BUNDLES.bundleGroup(fold, notWallets);
+  /* The same fold, read for the other shape: wallets that bought here, forwarded nearly all of it to one
+     collector in their own separate transactions, never sold for themselves, and left the group flat. No
+     extra chain read — it is the flows bundleFold already built (lib/devpatterns.js, tests/devpatterns.mjs). */
+  const sweep = DEVPAT.sweepFind(fold, notWallets);
 
   // what each wallet holds now (never asked of an unread address: its holding is unknown, not zero), and the pool's price
   const addrs = [...new Set([].concat(...groups.map((g) => g.wallets.map((w) => w.addr))))].filter((a) => !unread.has(a));
@@ -11480,7 +11489,7 @@ async function scanBundles(token, pair) {
   for (const l of pairLogs) { const b = parseInt(l.blockNumber, 16); if (b > lastBlock) lastBlock = b; }
   return { ...base, fromBlock: first, lastBlock, transfers: tokenLogs.length, buyTxs: fold.buyTxs, sellTxs: fold.sellTxs,
     routers: fold.routers.size, feeWallets: fold.fees.size, float: float.toString(), priceQ,
-    bundlers, totals: bundleTotals(all), notes, capped, calls: B.used };
+    bundlers, totals: bundleTotals(all), sweep, notes, capped, calls: B.used };
 }
 
 /* What this read teaches the others: its routers and fee wallets — but only on strong evidence. A router must have
@@ -11566,7 +11575,10 @@ function bundleSummary(d) {
   const t = d.totals;
   return { bundlers: t.bundlers, wallets: t.wallets, tookPct: pctOf(t.took), holdsPct: pctOf(t.holds), soldPct: pctOf(t.sold),
     pnl: t.pnl, quote: d.quote ? d.quote.symbol : null, quoteDecimals: d.quote ? d.quote.decimals : 18, capped: !!d.capped, fromBlock: d.fromBlock,
-    buyTxs: d.buyTxs == null ? null : d.buyTxs, transfers: d.transfers == null ? null : d.transfers };   // what was read, so "none found" says out of how many
+    buyTxs: d.buyTxs == null ? null : d.buyTxs, transfers: d.transfers == null ? null : d.transfers,
+    sweeps: d.sweep ? d.sweep.clusters.length : null, sweepFeeders: d.sweep ? d.sweep.feeders : null,   // the sweep shape, for applyBundleFlags
+    sweepTop: d.sweep && d.sweep.clusters[0] ? { collector: d.sweep.clusters[0].collector, feeders: d.sweep.clusters[0].feeders,
+      buys: d.sweep.clusters[0].buys, netPctOfCost: d.sweep.clusters[0].netPctOfCost, medianForwardedPct: d.sweep.clusters[0].medianForwardedPct } : null };
 }
 
 function bundleRow(token) {
@@ -11674,6 +11686,8 @@ function applyBundleFlags(e, r) {
   if (row && row.summary) { try { s = JSON.parse(row.summary); } catch { s = null; } }
   r.bundles = s ? { status: row.status === 'queued' || row.status === 'running' ? 'refreshing' : row.status, ...s, scannedAt: row.finished_at || null }
     : { status: row ? (row.status === 'failed' ? 'failed' : 'pending') : 'unscanned', bundlers: null };
+  // read, never inferred: the flag is raised only by a scan that actually found the shape
+  if (s && s.sweeps > 0) r.sweepCluster = true;
 }
 
 function num(x) { const n = Number(x); return isFinite(n) ? n : 0; }
