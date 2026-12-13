@@ -272,9 +272,11 @@ async function unlinkWallet(address) {
     const j = await api('/api/wallet/unlink', { method: 'POST', body: { address, current } });
     if (window.SFX) SFX.play('remove');
     // the server decides OG from every wallet before this one went (ogLeaveVerdict): only a sale ends or lowers a badge; unlinking pauses
-    sendToast('Wallet unlinked 🔌' + (j.ogRevoked ? ' — OG badge revoked: none of your wallets holds $Send'
-      : j.ogDropped ? ' — no $GWC left in any of your wallets, so your OG badge is now Silver'
+    sendToast('Wallet unlinked 🔌' + (j.ogRevoked ? ' — OG badge revoked: your $Send was sold out'
+      : j.ogDropped ? ' — your $GWC was sold out, so your OG badge is now Silver'
       : j.ogPaused === 'gwc' ? ' — it holds your $GWC, so your OG badge is paused at Silver until you relink it'
+      : j.ogPaused === 'gwc-moved' ? ' — no $GWC in your wallets now, so your OG badge is paused at Silver until it is back in a linked wallet'
+      : j.ogPaused === 'moved' ? ' — no $Send in your wallets now, so your OG badge is paused until it is back in a linked wallet'
       : j.ogPaused === 'all' ? ' — your OG badge is paused until a wallet holding its $Send is linked again' : ''));
     await loadMe();
     refocus('wl-status');   // the button that had focus was just re-rendered away

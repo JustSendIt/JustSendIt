@@ -118,21 +118,25 @@ try {
     const grab2 = (re, label) => { const m = SRC.match(re); if (!m) { check('EXTRACT ' + label, false); return ''; } return m[0]; };
     const PERM = 32503680000000;
     // decField: the wallet list is encrypted at rest now; the real helper passes legacy plaintext through, and so does this stand-in
-    const gate = new Function('db', 'now', 'notify', 'humanDur', 'PROOF_SELL_WINDOW_MS', 'erc20Balance', 'TOK', 'DAY_MS', 'PERM_UNTIL', 'decField',
+    /* Only a SALE is a strike (owner, 2026-12-12). What became of the missing coins is Diamond Hands' to say (dhSince; run for real in
+       tests/onlysales.mjs): every row here that is short has SOLD, confirmed, in a ledger that agrees with the chain, unless `facts` says otherwise. */
+    const facts = (over) => ({ sold: 100, soldAfter: 0, moved: 0, left: 100, away: 0, held: 0, undecided: false, pending: false, asOf: NOW + 1, ...over });
+    const gate = new Function('db', 'now', 'notify', 'humanDur', 'PROOF_SELL_WINDOW_MS', 'erc20Balance', 'TOK', 'DAY_MS', 'PERM_UNTIL', 'decField', 'walletAddresses', 'dhSince',
+      grab2(/function holdStep\(w, bal, x, t\) \{[\s\S]*?\n\}/, 'holdStep') + '\n' +
       grab2(/function flagUser\(userId, reason, costMult\) \{[\s\S]*?\n\}/, 'flagUser') + '\n' +
       grab2(/async function checkGateHold\(userId\) \{[\s\S]*?\n\}/, 'checkGateHold') + '\nreturn checkGateHold;')(
       stubDb, () => NOW, (id, e, m, k) => state.notes.push({ id, m, k }),
       (ms) => Math.round(ms / 3600000) + ' hours', DAYMS,
       async (_tok, addr) => { state.reads.push(addr); if (state.fail) throw new Error('rpc down');
                               return BigInt(Math.round((state.chain.get(addr) || 0) * 1e18)); },
-      { SEND: '0xsend' }, DAYMS, PERM, (v) => v);
+      { SEND: '0xsend' }, DAYMS, PERM, (v) => v, () => [], (_u, _c, _from, _to, own) => facts({ ledger: own.reduce((n, a) => n + (state.chain.get(a) || 0), 0), ...state.facts }));
 
     const put = (id, row, chain) => {
       state.rows.set(id, Object.assign({ gate_hold_until: 0, gate_floor: 0, gate_wallets: null, restricted_until: 0, restrict_level: 0, strikes: 0 }, row));
       for (const [a, v] of Object.entries(chain || {})) state.chain.set(a, v);
       return id;
     };
-    const reset = () => { state.notes.length = 0; state.updates.length = 0; state.reads.length = 0; state.fail = false; };
+    const reset = () => { state.facts = {}; state.notes.length = 0; state.updates.length = 0; state.reads.length = 0; state.fail = false; };
     const W = JSON.stringify(['0xaaa', '0xbbb']);
 
     reset(); put(1, { gate_hold_until: NOW + 3600000, gate_floor: 100, gate_wallets: W }, { '0xaaa': 60, '0xbbb': 40 });
@@ -195,6 +199,7 @@ try {
     check('  ...and is acknowledged', state.notes.length === 1 && state.notes[0].k === 'wallet', JSON.stringify(state.notes));
 
     reset(); put(8, { gate_hold_until: NOW - 1, gate_floor: 100, gate_wallets: W }, { '0xaaa': 0, '0xbbb': 0 });
+    state.facts = { sold: 0, soldAfter: 100 };   // the sale came after the window ended
     await gate(8);
     check('selling AFTER the window costs nothing', state.rows.get(8).restricted_until === 0);
     check('  ...but an empty wallet is not congratulated for holding', state.notes.length === 0, JSON.stringify(state.notes));

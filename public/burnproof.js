@@ -79,7 +79,7 @@
       '<li>🛑 <b>Only ever to the burn address shown here.</b> Any amount counts, so a few cents is plenty — anyone who asks you to send somewhere else, or a large amount, to prove a wallet is not us.</li>' +
       '<li>✍️ <b>It has to be the wallet’s own transaction</b>, sent from its own address (or, for $SEND, as its own smart-account UserOperation, even when a bundler carries it). A Safe or multisig run by an owner key, or a send a relayer makes for it outside a UserOperation, doesn’t count — such a wallet can usually sign a message instead.</li>' +
       '<li>⛽ <b>ETH counts only when it goes straight from the wallet to the burn address</b>, in a transaction sent from the wallet’s own address — from any wallet app, GMGN included. ETH that a smart account, a contract, a relayer or a bundler moves for the wallet isn’t traced: a smart-account wallet sends $SEND instead.</li>' +
-      '<li>⏳ Inside a day of your last buy, burning more than 2% of the $SEND bag you joined with counts like a sale in the first-day watch — dust doesn’t, and ETH never touches it.</li>' +
+      '<li>⏳ Inside a day of your last buy, burning more than 2% of the $SEND bag you joined with pauses the first-day watch — it is never a strike. Dust doesn’t, and ETH never touches it.</li>' +
     '</ul>';
 
   function viewSignedOut() {

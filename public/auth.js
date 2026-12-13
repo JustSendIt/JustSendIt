@@ -1535,10 +1535,22 @@
       document.body.insertBefore(bar, document.body.firstChild);
       document.body.classList.add('has-probation-bar');
     }
+    /* The clock stands still while the $SEND is out of the linked wallets and no sale explains it (checkProbation): say what brings
+       it back, and no countdown — the sweep starts it again, and a page load shows it. */
+    if (pr.paused) {
+      if (probTimer) { clearInterval(probTimer); probTimer = null; }
+      bar.innerHTML =
+        '<div class="pb-inner">' +
+          '<span class="pb-badge">⏸ Hold paused</span>' +
+          '<span class="pb-msg">Your linked wallets hold less $SEND than you need to keep. Moving it is not a sale: <b>bring it back</b>, or link the wallet it went to, and the clock starts again. Sell it and read-only returns, <b>doubled</b>.</span>' +
+          '<span class="pb-countdown" id="pb-countdown">⏸ ' + roFmt(Math.max(0, pr.leftMs || 0)) + ' left</span>' +
+        '</div>';
+      return;
+    }
     bar.innerHTML =
       '<div class="pb-inner">' +
         '<span class="pb-badge">💎 Holding $SEND</span>' +
-        '<span class="pb-msg">You lifted your read-only by buying $SEND — now <b>keep your $SEND</b> (don\'t sell any) to clear this for good. Sell before the timer\'s up and read-only returns, <b>doubled</b>.</span>' +
+        '<span class="pb-msg">You lifted your read-only by buying $SEND — now <b>keep your $SEND</b> (don\'t sell any) to clear this for good. Sell before the timer\'s up and read-only returns, <b>doubled</b>; moving it only pauses the clock.</span>' +
         '<span class="pb-countdown" id="pb-countdown"></span>' +
       '</div>';
     const tick = () => {

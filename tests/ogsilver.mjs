@@ -68,10 +68,12 @@ try {
     // the 2026-11-18 review: the drop proven by the badge's own grant, the leave outcomes, the pause and every note it sends
     'ogDropPick', 'ogLeaveOutcome', 'ogGoldHeldBack', 'ogPausedShown', 'ogDiamondText', 'ogPausedText', 'ogGwcPausedText', 'ogResumeText', 'ogPauseSilverText', 'ogDropOffText',
     // ...and the coordinator's follow-up: a badge paused with its wallets is revoked, not re-granted, if its $SEND was sold out while paused
-    'ogPauseHeld', 'ogPauseRevokedText'];
+    'ogPauseHeld', 'ogPauseRevokedText',
+    // 2026-12-12, "only sales": the notes for coins that moved out of the linked wallets, and for their return
+    'ogMovedText', 'ogGwcMovedText', 'ogBackText'];
   const missing = NAMES.filter((n) => !fnSrc(n));
   check('the rule is pure functions of server.js (' + NAMES.join(', ') + ')', !missing.length, missing.join(', '));
-  const ENV = { OG_TIER, OG_TIER_CLOSE, OG_TIER_NAME, OG_TIER_MULT, OG_TIER_NEEDS, OG_LAUNCH, OG_MIN_HOLD_USD, OG_DIAMOND_MULT: val(constSrc('OG_DIAMOND_MULT')) };
+  const ENV = { OG_DUST: 1, OG_TIER, OG_TIER_CLOSE, OG_TIER_NAME, OG_TIER_MULT, OG_TIER_NEEDS, OG_LAUNCH, OG_MIN_HOLD_USD, OG_DIAMOND_MULT: val(constSrc('OG_DIAMOND_MULT')) };
   const L = new Function(...Object.keys(ENV), NAMES.map(fnSrc).join('\n') + '\nreturn { ' + NAMES.join(', ') + ' };')(...Object.values(ENV));
 
   // a wallet's scan of one coin, the shape ogScan returns (tier from its earliest buy, balance in wei)
@@ -223,16 +225,18 @@ try {
       && /if \(!ogReadDecides\(pick, failed\)\) return 0;/.test(SRC) && /if \(!ogReadDecides\(hist, failed\)\) return 0;/.test(SRC) && /if \(pick\.unknown\) return 0;/.test(SRC));
     check('  ...and the note it sends is the one ogGrantText writes (or, after a pause, the resume or held-back note)', /notify\(userId, tier === OG_TIER\.DIAMOND \? '💎' : '🏅', heldBack \? ogPauseSilverText\(u\.og_paused_tier, pick\)\s*: u\.og_paused_tier >= OG_TIER\.GOLD && tier >= OG_TIER\.GOLD \? ogResumeText\(pick\) : ogGrantText\(pick\), 'og'\);/.test(SRC));
     // since 2026-11-17 (the owner's "Drop to Silver") a sell-out of $SEND revokes and a sell-out of $GWC alone drops (ogLoss); section 11 runs both
-    check('refreshHolder decides by tier, after its reads (a read that fails throws first), in ogAfterHolderRead', /if \(sendTok <= OG_DUST \|\| gwcTok <= OG_DUST\) ogAfterHolderRead\(userId, sendTok, gwcTok\);/.test(SRC)
-      && SRC.indexOf('ogAfterHolderRead(userId, sendTok, gwcTok);') > SRC.indexOf('const sendTok = Number(sendWei) / 1e18')
-      && /const gone = cur && \(cur\.og \|\| cur\.og_tier\) \? ogSoldOut\(cur\.og_tier, \{ SEND: sendTok > OG_DUST, GWC: gwcTok > OG_DUST \}\) : \[\];\n\s+const loss = ogLoss\(gone\);/.test(SRC));
+    check('refreshHolder decides by tier, after its reads (a read that fails throws first), in ogAfterHolderRead', /if \(sendTok <= OG_DUST \|\| gwcTok <= OG_DUST\) ogAfterHolderRead\(userId, sendTok, gwcTok, was\);\n\s+ogPauseWatch\(userId, sendTok, gwcTok\);/.test(SRC)
+      && SRC.indexOf('ogAfterHolderRead(userId, sendTok, gwcTok, was);') > SRC.indexOf('const sendTok = Number(sendWei) / 1e18')
+      && /const gone = cur && \(cur\.og \|\| cur\.og_tier\) \? ogSoldOut\(cur\.og_tier, \{ SEND: sendTok > OG_DUST, GWC: gwcTok > OG_DUST \}\) : \[\];/.test(SRC)
+      // ...and only a coin confirmed sales explain is a loss (owner, 2026-12-12: "only sales"); one that is gone any other way pauses (tests/onlysales.mjs)
+      && /sold = gone\.filter\(\(k\) => ogSoldCoin\(userId, k, ogSeen\(was, k\), 0, own\) === true\);\n\s+const loss = ogLoss\(sold\);/.test(SRC));
     check('the full disconnect and the single-wallet unlink both decide by tier, wallet by wallet, while every wallet is still linked — across all of them and across the ones that stay (ogLeaveVerdict, then ogOnLeave)',
       /const ogV = await ogLeaveVerdict\(me, wallets, null\), revokeOg = ogV === 'revoke';/.test(SRC) && /var ogNote = ogOnLeave\(me\.id, ogV, me\);/.test(SRC)
       && /const ogV2 = await ogLeaveVerdict\(me, linked, addr\), revokeOg = ogV2 === 'revoke';/.test(SRC) && /var ogNote2 = ogOnLeave\(me\.id, ogV2, me\);/.test(SRC)
       && SRC.indexOf('const ogV2 = await ogLeaveVerdict(me, linked, addr)') < SRC.indexOf("DELETE FROM identities WHERE user_id = ? AND type = 'wallet' AND identifier = ?")
       && /const need = ogNeeds\(me\.og_tier\), ws = /.test(SRC) && /try \{ return \(await erc20Balance\(TOK\[k\], w\)\) > OG_DUST_WEI; \} catch \{ return null; \}/.test(SRC)
-      && /return ogLeaveOutcome\(me\.og_tier, across\(\(\) => true\), lv \? across\(\(w\) => w !== lv\) : null, !lv \|\| ws\.every\(\(w\) => w === lv\)\);/.test(SRC)
-      && /ogPaused: ogV2 === 'pause-gwc' \? 'gwc' : ogV2 === 'pause' \|\| ogV2 === 'pause-capped' \? 'all' : null/.test(SRC));
+      && /const all = across\(\(\) => true\)/.test(SRC) && /return ogLeaveOutcome\(me\.og_tier, all, lv \? across\(\(w\) => w !== lv\) : null, !lv \|\| ws\.every\(\(w\) => w === lv\), sold\);/.test(SRC)
+      && /ogPaused: ogV2 === 'pause-gwc' \? 'gwc' : ogV2 === 'pause' \|\| ogV2 === 'pause-capped' \? 'all' : ogV2 === 'pause-gwc-moved' \? 'gwc-moved' : ogV2 === 'pause-moved' \? 'moved' : null/.test(SRC));
     /* every write the drop and the pause make rests on the wallets it read (Diamond-on-link's rule, 4cce098): the leave verdicts are
        refused when a wallet came or went while they were read, and the drop written at once follows refreshHolder's own check
        with nothing awaited in between */
@@ -240,7 +244,7 @@ try {
       /const ogV = await ogLeaveVerdict\(me, wallets, null\), revokeOg = ogV === 'revoke';\n(\s*\/\/[^\n]*\n)*\s+if \(walletAddresses\(me\.id\)\.join\(\) !== wallets\.join\(\)\) return bad\(res, 'your linked wallets changed while they were being read — nothing was changed; try again', 409\);/.test(SRC)
       && /const ogV2 = await ogLeaveVerdict\(me, linked, addr\), revokeOg = ogV2 === 'revoke';\n\s+if \(walletAddresses\(me\.id\)\.join\(\) !== linked\.join\(\)\) return bad\(res, 'your linked wallets changed while they were being read — nothing was changed; try again', 409\);/.test(SRC));
     {
-      const a = SRC.indexOf("if (walletAddresses(userId).slice(0, MAX_LINKED_WALLETS).join() !== addrs.join()) { db.exec('ROLLBACK');"), b = SRC.indexOf('if (sendTok <= OG_DUST || gwcTok <= OG_DUST) ogAfterHolderRead(userId, sendTok, gwcTok);');
+      const a = SRC.indexOf("if (walletAddresses(userId).slice(0, MAX_LINKED_WALLETS).join() !== addrs.join()) { db.exec('ROLLBACK');"), b = SRC.indexOf('if (sendTok <= OG_DUST || gwcTok <= OG_DUST) ogAfterHolderRead(userId, sendTok, gwcTok, was);');
       check('  ...and the drop written at once (ogAfterHolderRead) follows refreshHolder\'s wallet-set check with nothing awaited between', a > 0 && b > a && !/\bawait\b/.test(SRC.slice(a, b)), [a, b].join(','));
     }
     check('the multiplier is paid while the coins the tier needs are held', /!ogSoldOut\(tier, \{ SEND: \(h\.send_tok \|\| 0\) > OG_DUST, GWC: \(h\.gwc_tok \|\| 0\) > OG_DUST \}\)\.length\) og = OG_TIER_MULT\[tier\] \|\| 1;/.test(SRC));
@@ -293,7 +297,7 @@ try {
     const picks = [{ tier: 2, basis: 'send', capped: true }, { tier: 2, basis: 'send', capped: false }, { tier: 1, basis: 'send', capped: false }, { tier: 3, basis: 'both' }, { tier: 4, basis: 'both' }];
     for (const p of picks) { notes.push(L.ogGrantText(p)); notes.push(L.ogRestoreText(p)); }
     for (const from of [2, 1]) for (const to of [3, 4]) notes.push(L.ogGrantText({ tier: to, basis: 'both' }, from));
-    for (const t of [4, 3, 2, 1, 0]) { notes.push(L.ogRevokedText(t, ['SEND']), L.ogRevokedText(t, ['SEND', 'GWC']), L.ogPausedDropText(t), L.ogPausedText(t), L.ogGwcPausedText(t), L.ogDropOffText(t), L.ogPauseRevokedText(t)); }
+    for (const t of [4, 3, 2, 1, 0]) { notes.push(L.ogRevokedText(t, ['SEND']), L.ogRevokedText(t, ['SEND', 'GWC']), L.ogPausedDropText(t), L.ogPausedText(t), L.ogGwcPausedText(t), L.ogDropOffText(t), L.ogPauseRevokedText(t), L.ogMovedText(t), L.ogGwcMovedText(t), L.ogGwcMovedText(t, true), L.ogBackText(t, 0), L.ogBackText(2, t > 2 ? t : 0)); }
     for (const from of [4, 3]) for (const p of [{ tier: 2, capped: true }, { tier: 2, capped: false }, { tier: 1, capped: false }]) { notes.push(L.ogDropText(from, p), L.ogPauseSilverText(from, p)); }
     for (const t of [4, 3]) notes.push(L.ogResumeText({ tier: t }));
     notes.push(L.ogDiamondText());
@@ -311,8 +315,9 @@ try {
   {
     const asyncSrc = (name) => { const m = new RegExp('\\n(async function ' + name + '\\([^)]*\\) \\{\\n[\\s\\S]*?\\n\\})\\n').exec(SRC); return m ? m[1] : null; };
     const ASYNC = ['checkOg', 'liftOgSilver', 'grantDiamondUpgrade', 'restoreOg', 'ogLeaveVerdict'];
-    const SYNC = ['ogAfterHolderRead', 'ogRequalSoon', 'ogOnLeave', 'ogRequalify', 'ogRevokedWallets', 'ogRevokedWalletRows', 'ogRestoreSettle', 'ogRestoreState', 'ogAgain', 'ogOnLink',
+    const SYNC = ['ogSoldCoin', 'ogWatchOf', 'ogPauseSold', 'ogPauseWatch', 'ogAfterHolderRead', 'ogRequalSoon', 'ogOnLeave', 'ogRequalify', 'ogRevokedWallets', 'ogRevokedWalletRows', 'ogRestoreSettle', 'ogRestoreState', 'ogAgain', 'ogOnLink',
       'ogBoughtFacts', 'ogRaiseOnLink'];   // the drop, the pause and the restore (section 11), Diamond-on-link's re-run; the bought verdicts' adapter
+    const constSrc2 = (n) => 'const ' + n + ' = ' + constSrc(n) + ';';
     const missingA = ASYNC.filter((n) => !asyncSrc(n)).concat(SYNC.filter((n) => !fnSrc(n)));
     check('checkOg, liftOgSilver, grantDiamondUpgrade and the drop, pause and restore steps can be lifted out of server.js', !missingA.length, missingA.join(', '));
     const mem = new DatabaseSync(':memory:');
@@ -320,7 +325,8 @@ try {
       og_diamond_at INTEGER, og_lift INTEGER NOT NULL DEFAULT 0, og_buy_ms INTEGER NOT NULL DEFAULT 0, og_checked_at INTEGER NOT NULL DEFAULT 0, og_dq INTEGER NOT NULL DEFAULT 0,
       og_try_at INTEGER NOT NULL DEFAULT 0, system INTEGER NOT NULL DEFAULT 0,
       og_requal INTEGER NOT NULL DEFAULT 0, og_cap INTEGER NOT NULL DEFAULT 0, og_recheck INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER,
-      og_paused_tier INTEGER NOT NULL DEFAULT 0, og_paused_at INTEGER NOT NULL DEFAULT 0);
+      og_paused_tier INTEGER NOT NULL DEFAULT 0, og_paused_at INTEGER NOT NULL DEFAULT 0, og_watch TEXT);
+      CREATE TABLE holder_state (user_id INTEGER PRIMARY KEY, send_tok REAL, gwc_tok REAL, last_check INTEGER);
       CREATE TABLE identities (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, type TEXT, identifier TEXT, identifier_enc TEXT, linked_at INTEGER);
       CREATE TABLE og_claims (addr_idx TEXT PRIMARY KEY, user_id INTEGER NOT NULL, tier INTEGER NOT NULL, claimed_at INTEGER NOT NULL);`);
     const TOKS = { SEND: '0xsend', GWC: '0xgwc' };
@@ -350,12 +356,16 @@ try {
       erc20Balance: async (token, a) => { const v = BAL.get(String(a).toLowerCase() + ':' + (token === TOKS.SEND ? 'SEND' : 'GWC')); if (v === 'fail') throw new Error('rpc: no answer'); return v || 0n; },
       _ogScanning: new Set(), _ogRescan: new Set(), _ogRescanLink: new Set(), OG_DUST_WEI: 1000000000n,
       OG_MONTH_MS: 30 * DAY, OG_DUST: val(constSrc('OG_DUST')), _ogRequalQueue: { tail: Promise.resolve() },
+      /* What Diamond Hands' records say became of the coins that left (dhSince; run for real in tests/onlysales.mjs). Every fixture
+         here that loses a coin has SOLD it, confirmed, unless FACTS says otherwise (MOVED: it sits in a wallet not linked now). */
+      dhSince: (id, coin, from, to) => ({ sold: 1e12, soldAfter: 0, moved: 0, left: 1e12, away: 0, held: 0, undecided: false, pending: false, asOf: Infinity, ledger: to === Infinity ? 0 : 1e6, ...(FACTS.get(id + ':' + coin) || {}) }),
     };
+    const FACTS = new Map(), MOVED = { sold: 0, moved: 1e6, left: 1e6, away: 1e6, held: 1e6 };
     /* Since "$100 bought" checkOg reads the member's verdicts, not the explorer: the verdicts here are built from the per-wallet
        scans this section writes down (tests/_ogfake.mjs — the engine itself runs on real chain data in tests/acquire.mjs) */
     const FAKE = makeFakeBought({ mem, walletsOf: (uid) => E9.walletAddresses(uid), SCANS, PX, TOKS });
     E9.BOUGHT = FAKE.BOUGHT;
-    const K = new Function(...Object.keys(E9), [...NAMES.map(fnSrc), ...ASYNC.map(asyncSrc), ...SYNC.map(fnSrc)].join('\n') + '\nreturn { checkOg, liftOgSilver, ogAfterHolderRead, ogLeaveVerdict, ogOnLeave, ogRestoreSettle, ogRevokedWallets, ogRestoreState };')(...Object.values(E9));
+    const K = new Function(...Object.keys(E9), [constSrc2('OG_SOLD_SLACK'), constSrc2('ogSeen'), constSrc2('ogRec'), ...NAMES.map(fnSrc), ...ASYNC.map(asyncSrc), ...SYNC.map(fnSrc)].join('\n') + '\nreturn { checkOg, liftOgSilver, ogAfterHolderRead, ogLeaveVerdict, ogOnLeave, ogRestoreSettle, ogRevokedWallets, ogRestoreState };')(...Object.values(E9));
     // a scan of one coin in one wallet: bought at `ts`, holding `tokens`; month flows only when asked (the Diamond question)
     // ...held from that buy on (heldSpans, as ogScan reports them) — or, holding nothing now, sold out a day after it
     const sc = (coin, ts, tokens = 1_000_000, extra = {}) => ({ tier: L.ogTierForBuy(ts, OG_LAUNCH[coin]), firstBuyMs: ts, holds: tokens > 0, balWei: (BigInt(tokens) * 10n ** 18n).toString(),
@@ -552,18 +562,23 @@ try {
         L.ogDropPick(2, SILVER_TS).tier === 0 && L.ogDropPick(1, BRONZE_TS).tier === 0 && L.ogDropPick(3, AFTER_TS).tier === 0, JSON.stringify(L.ogDropPick(3, AFTER_TS)));
       // findings 0+4, 10: only a SALE, read across every wallet, lowers or ends a badge; unlinking pauses what the rest cannot show
       const Y = { SEND: true, GWC: true }, noG = { SEND: true, GWC: false }, noS = { SEND: false, GWC: true };
-      check('ogLeaveOutcome: no $SEND in any wallet → revoke; $GWC sold everywhere → drop (the rest hold $SEND) or a capped pause (they don\'t); $GWC in the wallet leaving → pause-gwc; $SEND in it → pause; holding everywhere → nothing',
-        L.ogLeaveOutcome(3, { SEND: false, GWC: false }, noG, false) === 'revoke' && L.ogLeaveOutcome(3, noG, noG, false) === 'drop' && L.ogLeaveOutcome(3, noG, { SEND: false, GWC: false }, false) === 'pause-capped'
+      const S2 = { SEND: true, GWC: true };   // confirmed sales explain whatever is gone
+      check('  ...and what is gone with no confirmed sale to explain it has moved: no $SEND in any wallet → pause-moved, no $GWC → pause-gwc-moved (the last wallet: a plain pause) — never revoke, drop or cap',
+        [undefined, { SEND: false, GWC: false }].every((s0) => L.ogLeaveOutcome(3, { SEND: false, GWC: false }, noG, false, s0) === 'pause-moved' && L.ogLeaveOutcome(3, { SEND: false, GWC: false }, null, true, s0) === 'pause-moved'
+          && L.ogLeaveOutcome(3, noG, noG, false, s0) === 'pause-gwc-moved' && L.ogLeaveOutcome(3, noG, null, true, s0) === 'pause' && L.ogLeaveOutcome(2, { SEND: false, GWC: false }, noG, false, s0) === 'pause-moved'));
+      check('ogLeaveOutcome: no $SEND in any wallet, sold → revoke; $GWC sold everywhere → drop (the rest hold $SEND) or a capped pause (they don\'t); $GWC in the wallet leaving → pause-gwc; $SEND in it → pause; holding everywhere → nothing',
+        L.ogLeaveOutcome(3, { SEND: false, GWC: false }, noG, false, S2) === 'revoke' && L.ogLeaveOutcome(3, noG, noG, false, S2) === 'drop' && L.ogLeaveOutcome(3, noG, { SEND: false, GWC: false }, false, S2) === 'pause-capped'
         && L.ogLeaveOutcome(3, Y, noG, false) === 'pause-gwc' && L.ogLeaveOutcome(3, Y, noS, false) === 'pause' && L.ogLeaveOutcome(3, Y, Y, false) === null
         && L.ogLeaveOutcome(2, Y, noG, false) === null && L.ogLeaveOutcome(2, Y, noS, false) === 'pause' && L.ogLeaveOutcome(2, noG, { SEND: false, GWC: false }, false) === 'pause');
       check('  ...the last wallet (or a disconnect) pauses — capped when $GWC was sold everywhere; and a read that fails is never a sale: never revoke, drop or cap',
-        L.ogLeaveOutcome(3, Y, null, true) === 'pause' && L.ogLeaveOutcome(3, noG, null, true) === 'pause-capped' && L.ogLeaveOutcome(3, { SEND: null, GWC: false }, null, true) === 'pause'
+        L.ogLeaveOutcome(3, Y, null, true) === 'pause' && L.ogLeaveOutcome(3, noG, null, true, S2) === 'pause-capped' && L.ogLeaveOutcome(3, { SEND: null, GWC: false }, null, true, S2) === 'pause'
         && L.ogLeaveOutcome(3, { SEND: null, GWC: true }, { SEND: null, GWC: true }, false) === 'pause' && L.ogLeaveOutcome(3, { SEND: true, GWC: null }, { SEND: true, GWC: null }, false) === 'pause-gwc'
         && L.ogLeaveOutcome(3, { SEND: true, GWC: null }, { SEND: true, GWC: true }, false) === null);
-      // finding 2: a paused Gold comes back only on $GWC held without a break since the pause
-      check('ogGoldHeldBack: a paused Gold or Diamond is held back by a gap in $GWC since the pause, never by an unbroken hold; a Silver pause or one with no time on record holds nothing back',
-        L.ogGoldHeldBack(3, 100, [[50, 150], [160, null]]) && L.ogGoldHeldBack(4, 100, [[120, null]]) && L.ogGoldHeldBack(3, 100, []) && !L.ogGoldHeldBack(3, 100, [[50, null]])
-        && !L.ogGoldHeldBack(3, 100, [[50, 160], [160, null]]) && !L.ogGoldHeldBack(2, 100, []) && !L.ogGoldHeldBack(3, 0, []));
+      // finding 2: a paused Gold does not come back on $GWC sold since the pause (2026-12-12: a gap that was no sale holds nothing back)
+      const S = () => true, U = () => null, M = () => false, never = () => { throw new Error('asked without a gap'); };
+      check('ogGoldHeldBack: a paused Gold or Diamond is held back by a gap in $GWC since the pause that was a sale, or may have been one; never by an unbroken hold, nor by $GWC that only moved; a Silver pause or one with no time on record holds nothing back',
+        [S, U].every((f) => L.ogGoldHeldBack(3, 100, [[50, 150], [160, null]], f) && L.ogGoldHeldBack(4, 100, [[120, null]], f) && L.ogGoldHeldBack(3, 100, [], f)) && !L.ogGoldHeldBack(3, 100, [[50, 150], [160, null]], M) && !L.ogGoldHeldBack(3, 100, [[50, null]], never)
+        && !L.ogGoldHeldBack(3, 100, [[50, 160], [160, null]], never) && !L.ogGoldHeldBack(2, 100, [], never) && !L.ogGoldHeldBack(3, 0, [], never));
       check('ogPausedShown: a paused tier above the one held now (held to og_cap), else 0',
         L.ogPausedShown({ og_paused_tier: 3, og_tier: 2 }) === 3 && L.ogPausedShown({ og_paused_tier: 3, og_tier: 0, og_cap: 2 }) === 2 && L.ogPausedShown({ og_paused_tier: 2, og_tier: 2 }) === 0
         && L.ogPausedShown({ og_paused_tier: 3, og_tier: 0, og_revoked: 1 }) === 0 && L.ogPausedShown({ og_paused_tier: 0, og_tier: 0 }) === 0);
@@ -834,7 +849,7 @@ try {
       check('(finding 10) a Gold unlinking the wallet that holds its $GWC (not sold): Gold paused at Silver — paid Silver on the $SEND the others hold, NOT capped, open for that wallet\'s return',
         v === 'pause-gwc' && r.og === 1 && r.og_tier === 2 && r.og_cap === 0 && r.og_lift === 1 && r.og_paused_tier === 3 && r.og_paused_at >= P0 && r.og_revoked === 0, JSON.stringify({ v, r }));
       check('  ...told exactly that — never "you no longer hold $GWC"',
-        /^OG Gold paused at Silver — the wallet you unlinked holds the \$GWC Gold needs; your other wallets hold \$SEND, so you keep Silver \(5×\)\. Relink it, its \$GWC held without a break, and Gold comes back\.$/.test(note) && !/no longer hold \$GWC/.test(note), note);
+        /^OG Gold paused at Silver — the wallet you unlinked holds the \$GWC Gold needs; your other wallets hold \$SEND, so you keep Silver \(5×\)\. Relink it, its \$GWC not sold meanwhile, and Gold comes back\.$/.test(note) && !/no longer hold \$GWC/.test(note), note);
       const loss = K.ogAfterHolderRead(id, 1_000_000, 0);
       check('  ...and the next holdings read (no $GWC in the wallets left) is no drop: no cap, no "no longer hold $GWC" note', loss === null && row(id).og_cap === 0 && row(id).og_tier === 2 && !/no longer hold/.test(lastNote(id)), JSON.stringify({ loss, r: row(id) }));
       await K.checkOg(id);
@@ -883,7 +898,7 @@ try {
       link(id2, '0xs2', Date.now());
       const t3 = await K.checkOg(id2);
       check('  ...rebought before relinking: Silver at once, with a note that says why — not "OG Gold unlocked!"',
-        t3 === 2 && row(id2).og_tier === 2 && /^OG Silver for now — your Gold was paused, and the wallets linked now don’t show \$GWC held without a break since then/.test(lastNote(id2)), JSON.stringify({ t3, r: row(id2), note: lastNote(id2) }));
+        t3 === 2 && row(id2).og_tier === 2 && /^OG Silver for now — your Gold was paused, and we can’t confirm its \$GWC wasn’t sold since then/.test(lastNote(id2)), JSON.stringify({ t3, r: row(id2), note: lastNote(id2) }));
       // and held without a break through the pause: Gold back on relink
       SCANS.set('0xs3:SEND', sc('SEND', GOLD_TS.SEND)); SCANS.set('0xs3:GWC', sc('GWC', GOLD_TS.GWC, 1_000_000, { heldSpans: [[GOLD_TS.GWC, null]] }));
       const id3 = user(['0xs3']);
@@ -897,10 +912,13 @@ try {
     /* the coordinator's follow-up, on finding 2's rule for $SEND: "only selling out of $SEND revokes" — a badge paused with its
        wallets whose $SEND was sold out while paused and bought back is revoked on relink, never re-granted on the buy-back */
     {
-      check('ogPauseHeld: held without a break → held; held at the pause and now with a gap between → sold; none at the pause, or none now → away; a $SEND wallet unread → unknown; no pause time on record → held',
-        L.ogPauseHeld([[1, null]], 5, true, false) === 'held' && L.ogPauseHeld([[1, 7], [9, null]], 5, true, false) === 'sold' && L.ogPauseHeld([[8, null]], 5, true, false) === 'away'
-        && L.ogPauseHeld([[1, 7]], 5, false, false) === 'away' && L.ogPauseHeld([], 5, false, false) === 'away' && L.ogPauseHeld([[1, 7], [9, null]], 5, true, true) === 'unknown'
-        && L.ogPauseHeld([], 0, false, false) === 'held' && L.ogPauseHeld([[1, 5], [5, null]], 5, true, false) === 'held');
+      check('ogPauseHeld: held without a break → held; a gap that sales explain → sold; none now → away; a $SEND wallet unread → unknown; no pause time on record → held',
+        L.ogPauseHeld([[1, null]], 5, true, false, true, 0) === 'held' && L.ogPauseHeld([[1, 7], [9, null]], 5, true, false, true, 0) === 'sold' && L.ogPauseHeld([[8, null]], 5, true, false, true, 0) === 'sold'
+        && L.ogPauseHeld([[1, 7]], 5, false, false, true, 0) === 'away' && L.ogPauseHeld([], 5, false, false, true, 0) === 'away' && L.ogPauseHeld([[1, 7], [9, null]], 5, true, true, true, 0) === 'unknown'
+        && L.ogPauseHeld([], 0, false, false, true, 0) === 'held' && L.ogPauseHeld([[1, 5], [5, null]], 5, true, false, true, 0) === 'held');
+      check('  ...a gap no sale explains is coins that moved and are back → held — unless what it had at the pause still sits in a wallet not linked → away; whether it was a sale not known yet → unknown',
+        L.ogPauseHeld([[1, 7], [9, null]], 5, true, false, false, 0) === 'held' && L.ogPauseHeld([[1, 7], [9, null]], 5, true, false, false, 1e6) === 'held' && L.ogPauseHeld([[8, null]], 5, true, false, false, 0) === 'held'
+        && L.ogPauseHeld([[8, null]], 5, true, false, false, 1e6) === 'away' && L.ogPauseHeld([[1, 7], [9, null]], 5, true, false, null, 0) === 'unknown');
       SCANS.set('0xv1:SEND', sc('SEND', GOLD_TS.SEND)); SCANS.set('0xv1:GWC', sc('GWC', GOLD_TS.GWC));
       const id = user(['0xv1']);
       await K.checkOg(id);
@@ -912,7 +930,7 @@ try {
       const t = await K.checkOg(id, { link: true });
       check('(paused $SEND) a Gold paused by a disconnect whose $SEND was sold out while paused and bought back: on relink it is revoked for good — never re-granted on the buy-back — and told why, whole',
         P > 0 && t === 0 && row(id).og_revoked === 1 && row(id).og_tier === 0 && row(id).og_paused_tier === 0 && claims(id) === '0xv1=3'
-        && /^OG Gold removed — while it was paused, the \$SEND in your linked wallets went to zero and came back \(checked on-chain\)\. That is selling out of \$SEND, which ends an OG badge for good: it can’t be reclaimed\.$/.test(lastNote(id)),
+        && /^OG Gold removed — its \$SEND was sold while the badge was paused \(checked on-chain\)\. Selling out of \$SEND ends an OG badge for good: it can’t be reclaimed\.$/.test(lastNote(id)),
         JSON.stringify({ t, r: row(id), note: lastNote(id) }));
       check('  ...and it is never asked again', await K.checkOg(id, { link: true }) === 0 && row(id).og_revoked === 1);
       const paused = (wallets, tier = 3) => { const x = user(wallets); mem.prepare('UPDATE users SET og = 0, og_tier = 0, og_buy_ms = ?, og_paused_tier = ?, og_paused_at = ? WHERE id = ?').run(GOLD_BUY, tier, P, x); return x; };
@@ -925,7 +943,7 @@ try {
       // the $SEND moved while paused into a wallet linked alone: its coins came after the pause — nothing granted, nothing revoked
       SCANS.set('0xv4:SEND', xfer(1_000_000, { heldSpans: [[P + 1000, null]] }));
       SCANS.set('0xv5:SEND', sc('SEND', GOLD_TS.SEND, 0, { heldSpans: [[GOLD_TS.SEND, P + 1000]] })); SCANS.set('0xv5:GWC', sc('GWC', GOLD_TS.GWC));
-      const id3 = paused(['0xv4']);
+      const id3 = paused(['0xv4']); FACTS.set(id3 + ':SEND', MOVED);
       const t3 = await K.checkOg(id3, { link: true });
       check('  ...a wallet whose $SEND arrived after the pause, linked alone: not re-granted on it (the $SEND it had at the pause sits in a wallet not linked) — and not revoked',
         t3 === 0 && row(id3).og_revoked === 0 && row(id3).og_tier === 0 && row(id3).og_paused_tier === 3 && row(id3).og_checked_at > 0, JSON.stringify(row(id3)));
@@ -935,18 +953,18 @@ try {
         t3b === 3 && row(id3).og_tier === 3 && row(id3).og_paused_tier === 0 && /^OG Gold is back! /.test(lastNote(id3)), JSON.stringify({ t3b, r: row(id3), note: lastNote(id3) }));
       // a wallet with no $SEND linked first (the $GWC one): not a sell-out — the $SEND wallet is still to come
       SCANS.set('0xv6:GWC', sc('GWC', GOLD_TS.GWC));
-      const id4 = paused(['0xv6']);
+      const id4 = paused(['0xv6']); FACTS.set(id4 + ':SEND', MOVED);
       await K.checkOg(id4, { link: true });
       check('  ...a wallet holding no $SEND relinked first: not a sell-out — still paused, never revoked', row(id4).og_revoked === 0 && row(id4).og_paused_tier === 3 && row(id4).og_tier === 0, JSON.stringify(row(id4)));
       // bought back into a fresh wallet while paused (a buy that earns a tier on its own), linked alone: never re-granted on it
       const BACK = P + 1000;
       SCANS.set('0xv7:SEND', sc('SEND', BACK, 1_000_000, { heldSpans: [[BACK, null]] }));
-      const id5 = paused(['0xv7']);
+      const id5 = paused(['0xv7']); FACTS.set(id5 + ':SEND', MOVED);
       const t5 = await K.checkOg(id5, { link: true });
       check('  ...$SEND bought into a fresh wallet while paused (a buy that would earn a badge on its own), linked alone: not re-granted on it, not revoked — the wallet that held its $SEND at the pause decides',
         L.ogTierForBuy(BACK, OG_LAUNCH.SEND) > 0 && t5 === 0 && row(id5).og_tier === 0 && row(id5).og === 0 && row(id5).og_revoked === 0 && row(id5).og_paused_tier === 3 && claims(id5) === '',
         JSON.stringify({ t5, r: row(id5), claims: claims(id5), tierOfBuy: L.ogTierForBuy(BACK, OG_LAUNCH.SEND) }));
-      check('  ...and the rule runs before any grant on a paused badge, after the wallet-set check (no await between)', /if \(!u\.og_tier && u\.og_paused_tier > 0\) \{\n\s+const ph = ogPauseHeld\(spans\.SEND, u\.og_paused_at, !!holdsAny\.SEND, failed\.SEND \|\| facts\.spansMissing\.SEND\);/.test(SRC)
+      check('  ...and the rule runs before any grant on a paused badge, after the wallet-set check (no await between)', /if \(!u\.og_tier && u\.og_paused_tier > 0\) \{\n\s+const pr = ogRec\(u, ogWatchOf\(u\), 'SEND'\);\n\s+if \(pr\.m\) \{[^\n]*return 0; \}\n\s+const ph = ogPauseHeld\(spans\.SEND, u\.og_paused_at, !!holdsAny\.SEND, failed\.SEND \|\| facts\.spansMissing\.SEND, ogPauseSold\(userId, u, 'SEND'\), [^\n]*\.held\);/.test(SRC)
         && SRC.indexOf('const ph = ogPauseHeld(') > SRC.indexOf("if (!same()) return u.og_tier || 0;") && SRC.indexOf('const ph = ogPauseHeld(') < SRC.indexOf('const hist = ogAccountTier({ best, holdsAny, diamondOk });'));
     }
     /* (h) the restore pass: a badge revoked before the rule, re-checked once */

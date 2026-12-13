@@ -504,7 +504,9 @@
           // since 2026-11-17 selling $GWC alone drops a both-coins badge to Silver (what its own pre-beta $Send buy earns); only $Send ends one
           : ogSendOnlyTiers(camp) ? 'Keep holding <b>both</b>: sell out of $GWC and it drops to Silver on $Send alone (' + (g.ogTierName || 'this tier') + ' doesn’t come back); sell out of $Send and it’s gone for good.'
           : 'Keep holding <b>both</b>: sell out of either and it’s gone for good.')
-        + (pausedUp ? ' <b>Your OG ' + pausedName + ' is paused:</b> the wallet holding its $GWC was unlinked, which is not a sale — relink it, its $GWC held without a break meanwhile, and ' + pausedName + ' comes back (checked on-chain).' : '')
+        + (pausedUp ? ' <b>Your OG ' + pausedName + ' is paused:</b> ' + (g.ogPausedMoved
+          ? 'your linked wallets hold no $GWC now. Moving it is not a sale — bring it back, or link the wallet it went to, and ' + pausedName + ' is back (checked on-chain).'
+          : 'the wallet holding its $GWC was unlinked, which is not a sale — relink it, its $GWC not sold meanwhile, and ' + pausedName + ' comes back (checked on-chain).') : '')
         + '</div></div>';
     }
     /* Revoked. Since 2026-11-17 only a sell-out of $Send ends a badge for good; one removed before that, when a sell-out of
@@ -522,13 +524,16 @@
         ? 'Selling out of <b>$Send</b> ends an OG badge for good (selling only $GWC drops Gold or Diamond to Silver instead), and this account’s linked wallets were found holding none'
         : 'OG requires holding <b>both</b> $Send and $GWC, and you sold out of one')
       + ' — your badge and its Send Power bonus are gone, and can’t be reclaimed.</div></div>';
-    // Paused, not lost: wallets leaving took off what the badge needs, and nothing was sold (the server's ogOnLeave)
+    // Paused, not lost: wallets leaving, or coins moving out of them, took off what the badge needs, and no sale explains it (the server's ogOnLeave)
     if (Number(g.ogPausedTier) > 0) {
       const pt = Number(g.ogPausedTier), pn = pt === 4 ? 'Diamond' : pt === 3 ? 'Gold' : pt === 2 ? 'Silver' : 'Bronze';
+      if (g.ogPausedMoved) return '<div class="og-block og-block-lost"><span class="og-block-badge">⏸ OG ' + pn + '</span><div class="og-block-body"><b>Your OG ' + pn + ' is paused.</b> '
+        + 'Your linked wallets don’t hold the coins it needs now. Moving them is not a sale: bring your <b>' + (pt >= 3 ? '$Send and $GWC' : '$Send') + '</b> back, or link the wallet they went to, and ' + pn + ' is back. '
+        + '<b>If your $Send was sold out, or is while it is paused, it ends for good.</b> No OG bonus is paid while it is paused.</div></div>';
       return '<div class="og-block og-block-lost"><span class="og-block-badge">⏸ OG ' + pn + '</span><div class="og-block-body"><b>Your OG ' + pn + ' is paused.</b> '
         + 'It follows your wallets, and the wallets linked now don’t re-verify it on their own. Relink your <b>$Send</b> wallet and it is re-verified on-chain'
-        + (pt >= 3 ? ' — ' + pn + ' also needs $GWC held without a break since it was paused; without that it comes back as Silver.' : '.')
-        + ' <b>Sell out of $Send while it is paused and it ends for good</b> — the wallets you relink must show your $Send held without a break since then. No OG bonus is paid while it is paused.</div></div>';
+        + (pt >= 3 ? ' — ' + pn + ' also needs its $GWC, not sold since it was paused; without that it comes back as Silver.' : '.')
+        + ' <b>Sell out of $Send while it is paused and it ends for good.</b> Moving it is not selling. No OG bonus is paid while it is paused.</div></div>';
     }
     // ogDq is one bit for the whole account: it says at least one wallet was ruled out by the dump
     // standard, NOT that this is the only reason there is no badge (the other coin may simply never
@@ -1087,8 +1092,9 @@
 
   // the strike ladder + this account's standing on it, and both ways back
   function restrictCard(g) {
-    const r = g.restriction, p = g.probation, rules = g.rules || {};
+    const r = g.restriction, p = g.probation, w = g.gateHold, rules = g.rules || {};
     const strikes = g.strikes || 0;
+    const leftTxt = (ms) => ms >= 48 * 36e5 ? Math.round(ms / 864e5) + ' days' : ms >= 2 * 36e5 ? Math.round(ms / 36e5) + ' hours' : ms >= 2 * 6e4 ? Math.round(ms / 6e4) + ' minutes' : 'a minute';
     const rung = (n, label, on) => '<li class="rekt-rung' + (on ? ' is-on' : '') + '"><span class="rekt-rung-n" aria-hidden="true">' + n + '</span>' +
       '<span>' + label + '</span>' + (on ? '<span class="rekt-rung-you">you are here</span>' : '') + '</li>';
     const ladder = '<ol class="rekt-ladder" aria-label="The strike ladder">' +
@@ -1100,6 +1106,7 @@
       '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Acting like a bot.</b> Write-action velocity and duplicate/copypasta posting are watched. The thresholds sit far above what a real person does.</span></li>' +
       '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Burning a whole day of Send Calls in an hour.</b> If every call in your <b>full daily allowance</b> — the boosted number, however large it is — lands inside ' + (rules.callSpamWindowMin || 60) + ' minutes, that reads as spam. It only applies while that allowance is at least ' + (rules.callSpamMin || 3) + ', so nobody down to one or two calls a day is ever punished for using them.</span></li>' +
       '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>A ring of accounts on one connection pushing the same coin.</b> Everyone in the ring is restricted, and the buy-out costs double.</span></li>' +
+      '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Selling the $SEND that got you in, inside its first day.</b> Only a sale counts: moving it to another wallet pauses the clock until it is back.</span></li>' +
     '</ul>';
     /* Both lists come from the server, whether or not a restriction is active. They are the same arrays
        restrictionOf() carries, so a person can read what read-only costs BEFORE they are in it — and the
@@ -1124,11 +1131,17 @@
         'Or you can <a href="mailto:' + esc(r.appealEmail) + '">appeal to a person at ' + esc(r.appealEmail) + '</a>, which costs nothing, ever. ' +
         'We are not telling you to buy anything: the appeal is a real route and it is free.</p>' +
       '</div>';
+    } else if (p && p.paused) {
+      live = '<div class="rekt-live" role="status"><p><b>Your probation is paused, ' + leftTxt(p.leftMs) + ' left.</b> ' +
+        'Your linked wallets hold less of the $SEND that lifted your restriction than you need to keep. Moving it is not a sale: bring it back, or link the wallet it went to, and the clock starts again. Sell it, from any wallet, and the restriction returns, doubled.</p></div>';
     } else if (p) {
       live = '<div class="rekt-live" role="status"><p><b>You are on probation until ' +
         new Date(p.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '.</b> ' +
-        'A restriction was lifted by $SEND bought since it began; keep that $SEND until then and it clears for good. Let the balance fall more than 2% below what it was when the restriction lifted and it returns, doubled.</p></div>';
+        'A restriction was lifted by $SEND bought since it began; keep that $SEND until then and it clears for good. Sell more than 2% of it and the restriction returns, doubled; moving it only pauses the clock.</p></div>';
     }
+    if (w) live += '<div class="rekt-live" role="status"><p><b>First-day watch' + (w.paused ? ' paused, ' : ': ') + leftTxt(w.leftMs) + ' left.</b> ' + (w.paused
+      ? 'The $SEND that got you in has left your wallets. Moving it is not a sale: bring it back and the clock starts again. Sell it and it is a strike.'
+      : 'Selling more than 2% of the $SEND that got you in before then is a strike. Moving it only pauses the clock.') + '</p></div>';
     const strikeLine = strikes > 0
       ? '<span class="rekt-state rekt-state-bad">' + strikes + ' strike' + (strikes === 1 ? '' : 's') + ' on record</span>'
       : '<span class="rekt-state rekt-state-safe">No strikes</span>';
@@ -1171,7 +1184,7 @@
         '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span>' + (ogSendOnlyTiers(g.ogCampaign)
           ? '<b>Sell out entirely of $SEND and your OG badge is revoked for good.</b> Sell out of $GWC alone and a Gold or Diamond badge drops to Silver on $SEND alone — Gold and Diamond don’t come back; Silver and Bronze never needed $GWC.'
           : '<b>Sell out of either $SEND or $GWC entirely and the OG badge is revoked for good.</b>') +
-          ' It cannot be re-earned. Unlinking a wallet is not a sale: it pauses what your other wallets can’t show, and relinking it brings that back (Gold or Diamond only with $GWC held without a break meanwhile).</span></li>' +
+          ' It cannot be re-earned. Moving coins is not a sale, and neither is unlinking a wallet: the badge pauses what your linked wallets can’t show, and bringing the coins back, or relinking the wallet, brings it back.</span></li>' +
         '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Sell a community’s token (or move it out) until your linked wallets no longer clear the $' + floor + '-bought floor in it, and that community’s ' + (rules.communityMult || 10) + '× is revoked,</b> along with your standing in it. Membership is re-checked from the chain, not taken on trust.</span></li>' +
         '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Let a holdings check go stale and every holding-based boost pays 1× until it is re-read.</b> Not a punishment — the site will not quote a multiplier it has not verified.</span></li>' +
       '</ul>' +
@@ -1293,9 +1306,9 @@
 
     if (g.og && g.ogRequal) items.push(recDt('OG badge', '⏳ ' + esc(g.ogTierName || ''), 'no $GWC left — moving to Silver on $Send alone, paid nothing meanwhile', 'bad'));
     else if (g.og) items.push(recDt('OG badge', '🏅 ' + esc(g.ogTierName || ''), (g.ogBonus || 1) + '× — ' + (ogNeeds(g.ogCampaign, Number(g.ogTier || g.og) || 0).length > 1 && ogSendOnlyTiers(g.ogCampaign) ? 'drops to Silver if you sell out of $GWC, revoked if you sell out of $Send' : 'revoked if you sell out')
-      + (Number(g.ogPausedTier) > (Number(g.ogTier) || 0) ? '; ' + (Number(g.ogPausedTier) === 4 ? 'Diamond' : 'Gold') + ' paused until you relink the wallet holding its $GWC' : '')));
+      + (Number(g.ogPausedTier) > (Number(g.ogTier) || 0) ? '; ' + (Number(g.ogPausedTier) === 4 ? 'Diamond' : 'Gold') + (g.ogPausedMoved ? ' paused until your $GWC is back in a linked wallet' : ' paused until you relink the wallet holding its $GWC') : '')));
     else if (g.ogRevoked) items.push(recDt('OG badge', 'Revoked', g.ogRestorePending ? 'removed under the old both-coins rule — being re-checked once' : g.ogRechecked ? 'removed under the old rule — re-checked once, not restored' : 'no $Send left in your wallets — it cannot come back', 'bad'));
-    else if (Number(g.ogPausedTier) > 0) items.push(recDt('OG badge', 'Paused', 'relink your $Send wallet to be re-verified', 'bad'));
+    else if (Number(g.ogPausedTier) > 0) items.push(recDt('OG badge', 'Paused', g.ogPausedMoved ? 'back when your coins are in a linked wallet again' : 'relink your $Send wallet to be re-verified', 'bad'));
 
     const live = (g.communities || []).filter(c => c.status === 'live' && !c.demo);
     items.push(recDt('Communities', nf(live.length), live.length ? 'a flat ' + (rules.communityMult || 10) + '× while in ≥1' : 'no ' + (rules.communityMult || 10) + '× yet'));
@@ -1459,7 +1472,7 @@
         (sendOnly
           ? '<li><b>Sell out entirely of $Send, ever, and the badge is revoked for good.</b> Sell out of $GWC alone and a Gold or Diamond badge drops to Silver — what the $Send it was earned on, bought before the beta ended, earns on its own — and Gold and Diamond don’t come back. Badges removed before this rule are re-checked once, on the wallets linked when they were removed, and restored as Silver or Bronze where $Send alone earns it.'
           : '<li><b>Sell out of either coin entirely, ever, and the badge is revoked for good.</b>') +
-        ' The badge follows your wallets: unlink the one holding a coin it needs and that part pauses until you relink it — Gold and Diamond come back only with $GWC held without a break meanwhile. Everything is read from the chain, and a read that cannot be completed is retried rather than guessed — nobody loses a badge to an outage.</li>' +
+        ' The badge follows your wallets: unlink the one holding a coin it needs and that part pauses until you relink it. Moving a coin out of them pauses it the same way until the coin is back; only selling out ends it. Everything is read from the chain, and a read that cannot be completed is retried rather than guessed — nobody loses a badge to an outage.</li>' +
       '</ul>';
   }
   /* The two community ladders, printed from the server's own tables. Before this, the community-XP rates
@@ -1649,7 +1662,7 @@
          that contradicts the section under it is worse than no summary at all */
       og: g.ogRevoked ? (g.ogRestorePending ? 'Removed under the old both-coins rule — being re-checked once' : g.ogRechecked ? 'Removed under the old rule — re-checked once, not restored' : 'Revoked — no $Send left in your wallets, and it cannot come back')
         : tier && g.ogRequal ? (g.ogTierName || 'OG') + ' · no $GWC left — moving to Silver on $Send alone'
-        : !tier && Number(g.ogPausedTier) > 0 ? 'Paused — relink your $Send wallet to be re-verified'
+        : !tier && Number(g.ogPausedTier) > 0 ? (g.ogPausedMoved ? 'Paused — back when your coins are in a linked wallet again' : 'Paused — relink your $Send wallet to be re-verified')
         : tier ? (g.ogTierName || 'OG') + ' · ' + (em.og > 1 ? em.og + '× live on everything' : (Number(g.ogBonus) || 1) + '× — paused until your holdings are re-read')
         : (g.ogCampaign && g.ogCampaign.open ? 'Not earned yet — the windows are still open' : 'The windows have closed'),
       comm: comms
