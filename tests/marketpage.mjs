@@ -226,6 +226,8 @@ function fakeCallsTop(w) {
       marketWhy: 'no price could be read for this token just now (Dexscreener, a minute at a time) — tried again on the next read' }],
     notes: ['Public Send Calls only, by members whose call met the $5,000 liquidity floor at entry; squad calls are private and never counted here.', 'Not advice, never a tip to buy. Do your own research.'] };
 }
+// a field GeckoTerminal left out arrives as null (num()), a missing time as 0 (num(null) * 1000)
+const withGaps = (rows) => rows.map((r, i) => (i === 5 ? [r[0], r[1], r[2], null, r[4], r[5]] : i === 9 ? [r[0], r[1], r[2], r[3], null, r[5]] : i === 12 ? [0, r[1], r[2], r[3], r[4], r[5]] : i === 14 ? [r[0], null, r[2], r[3], r[4], null] : r));
 function fakeOther(u) {
   const p = u.pathname, q = u.searchParams, me = FAKE.me;
   if (p === '/api/me') return me ? [200, { user: me }] : [401, { error: 'not signed in' }];
@@ -236,6 +238,13 @@ function fakeOther(u) {
     const w = q.get('window') || '24h';
     if (!['24h', '7d'].includes(w)) return [400, { error: 'bad window — one of: 24h, 7d' }];
     return [200, FAKE.callsTop ? FAKE.callsTop(w) : fakeCallsTop(w)];
+  }
+  // a token's own chart (public/chart.js): the candles of the token fixture, as the server answers for a pool drawn from GeckoTerminal
+  if (p === '/api/chart') {
+    const f = 'token-' + (q.get('chain') || 'robinhood') + '-' + String(q.get('token') || '').toLowerCase() + '.json', j = existsSync(path.join(FIXDIR, f)) ? FIX(f) : null;
+    let rows = (j && j.candles && j.candles.rows) || [];
+    if (FAKE.candleGaps) rows = withGaps(rows);
+    return [200, { tf: '1h', tfSec: 3600, hours: 168, pair: q.get('pair'), token: q.get('token'), candles: rows.map((r) => ({ t: r[0] / 1000, o: r[1], h: r[2], l: r[3], c: r[4], v: r[5], n: null })), quote: 'USD', quoteUsd: 1, via: 'geckoterminal', trades: [], traders: null, supply: null }];
   }
   if (p === '/api/pairs/lookup') return String(q.get('token') || '').toLowerCase() === SEND ? [200, { pair: scanPairOf() }] : [404, { notFound: true, error: 'No trading pool was found for this token.' }];
   return null;
@@ -331,8 +340,7 @@ function fakeAnswer(u) {
     }
     if (!j) return [404, Object.assign({ error: 'GeckoTerminal does not know this token on ' + chain }, rwaKept(chain, addr))];
     if (FAKE.zeroReserve && j.pools.length) j.pools[0].reserveUsd = 0;   // GeckoTerminal's "0" for a reserve it did not read
-    // a field GeckoTerminal left out arrives as null (num()), a missing time as 0 (num(null) * 1000)
-    if (FAKE.candleGaps && Array.isArray(j.candles.rows)) j.candles.rows = j.candles.rows.map((r, i) => (i === 5 ? [r[0], r[1], r[2], null, r[4], r[5]] : i === 9 ? [r[0], r[1], r[2], r[3], null, r[5]] : i === 12 ? [0, r[1], r[2], r[3], r[4], r[5]] : i === 14 ? [r[0], null, r[2], r[3], r[4], null] : r));
+    if (FAKE.candleGaps && Array.isArray(j.candles.rows)) j.candles.rows = withGaps(j.candles.rows);
     if (win === 'custom') {
       // as the server does: summed from the deepest pool's candles; covered when they reach back past the window's start
       const rows = FAKE.customNoCandles ? [] : (j.candles.rows || []), t0 = Date.parse(pw.w.from + 'T00:00:00Z'), t1 = Date.parse(pw.w.to + 'T00:00:00Z') + 864e5;
@@ -535,6 +543,8 @@ function findChrome() {
 /* what sits above the lists and moves them down: the bubble map, and since 2026-11-17 the movers banner (with its source line) and the
    market-at-a-glance tiles — each one's height and its margins */
 const MAPSHIFT = '(() => { let n = 0; for (const id of ["#mkt-map", "#mkt-movers", "#mkt-movers-src", "#mkt-glance", ".dex-top", "#dex-tabs"]) { const m = document.querySelector(id); if (m && m.getClientRects().length) { const cs = getComputedStyle(m); n += m.getBoundingClientRect().height + parseFloat(cs.marginBottom) + (id === "#mkt-map" ? 0 : parseFloat(cs.marginTop)); } } return n; })()';
+// the token view's price chart is the full one (public/chart.js on fastchart.js): drawn once it says a price
+const CHARTED = '/\\d/.test((document.querySelector(".mkt-pc .fc-px") || {}).textContent || "")';
 const LAYOUT = `(() => {
   const wrap = document.querySelector('.mkt-wrap'), wr = wrap.getBoundingClientRect();
   const probe = document.createElement('span'); probe.style.fontSize = 'var(--text-floor)'; document.body.appendChild(probe);
@@ -624,7 +634,7 @@ async function browserWalk() {
       for (const w of [320, 390, 1280, 1920]) {
         const a = await go('/dex', w) && await until('document.querySelectorAll(".mkt-chart[data-series] svg").length >= 3 && document.querySelectorAll("#mkt-list .mkt-row").length > 5');
         const chainL = await ev(LAYOUT);
-        const b = await go('/dex?chain=robinhood&token=' + SEND, w) && await until('!!document.querySelector("[data-candles] svg")');
+        const b = await go('/dex?chain=robinhood&token=' + SEND, w) && await until(CHARTED);
         const tokL = await ev(LAYOUT);
         fits.push({ w, ok: !!(a && b), a: !!a, b: !!b, chainL, tokL });
       }
@@ -699,11 +709,16 @@ async function browserWalk() {
         pools.holds === 'Not available' && /reserve of 0 for a pool it did not read/.test(pools.t) && !/\$0(?![.\d])/.test(pools.t) && /GeckoTerminal · /.test(pools.t), JSON.stringify(pools).slice(0, 300));
       FAKE.candleGaps = true;
       await go('/dex?chain=robinhood&token=' + USDG, 1280);
-      await until('!!document.querySelector("[data-candles] svg")');
-      const cnd = await ev('(() => { const box = document.querySelector("[data-candles] .mkt-plot"); const labels = [...box.querySelectorAll("text.mkt-ax")].map((t) => t.textContent); const sum = box.parentNode.querySelector(".mkt-readout").textContent; box.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); const first = box.parentNode.querySelector(".mkt-readout").textContent; return { labels, sum, first }; })()');
+      await until(CHARTED + ' && document.querySelectorAll(".mkt-pc .fc-ta button").length >= 4');
+      const cnd = await ev('(() => { const c = document.querySelector(".mkt-pc"), rows = [...c.querySelectorAll(".oc-table tbody tr")].map((r) => r.textContent); return { rows: rows.length, t: rows.join(" | "), read: c.querySelector(".fc-read").textContent, px: c.querySelector(".fc-px").textContent, tfs: c.querySelectorAll("[data-tf]").length, tools: [...c.querySelectorAll(".fc-ta button")].map((b) => b.textContent.trim()), svg: c.querySelectorAll("svg.mkt-svg, .mkt-plot").length }; })()');
       FAKE.candleGaps = false;
-      check('a candle missing its time, its low, its close or its open is a gap: the price axis never reaches a made-up $0, the readouts never say $0, and no candle sits at 1970',
-        cnd.labels.length > 2 && !cnd.labels.includes('$0') && !/\$0(?![.\d])/.test(cnd.sum + cnd.first) && !/^1970/.test(cnd.first) && /^2026-/.test(cnd.first), JSON.stringify(cnd).slice(0, 400));
+      check('a token\'s chart is the Market Data chart: its widths, its tools and its line of figures, on the token\'s own candles', cnd.tfs >= 6 && /Draw/.test(cnd.tools.join()) && /Indicators/.test(cnd.tools.join()) && /Patterns/.test(cnd.tools.join()) && !cnd.svg && /\$/.test(cnd.read), JSON.stringify(cnd).slice(0, 400));
+      check('a candle missing its time, its low, its close or its open is a gap: the figures never say $0, and no candle sits at 1970',
+        cnd.rows > 10 && !/\$0(?![.\d])|NaN|undefined/.test(cnd.t + cnd.read + cnd.px) && !/1970/.test(cnd.t + cnd.read), JSON.stringify(cnd).slice(0, 400));
+      // the chart's own rules, on a chart made here: a price read is not a trade
+      const tk = await ev('(() => { const d = document.createElement("div"); d.style.width = "600px"; document.querySelector(".mkt-wrap").appendChild(d); const H = 36e5, t0 = Math.floor(Date.now() / H) * H, rows = []; for (let i = 30; i > 0; i--) rows.push([t0 - i * H, 1, 1.1, 0.9, 1, 5, 2]); const said = []; const F = { tfs: [["1h", H, "1 hour"], ["4h", 4 * H, "4 hours"]], fmt: (v) => "$" + v.toFixed(3), axis: (v) => "$" + v.toFixed(3), side: "", sources: "", below: "", empty: () => "nothing", more: () => [], draw: () => [], tipAt: () => null, rows: () => rows, scale: () => 1, on: () => true, onTf: (tf) => said.push(tf), ta: { query: () => null, every: () => 3e5, name: () => "", linesKey: () => null } }; const c = FastChart.mount(d, { tf: "1h", feed: F }); c.put(rows, true); const n0 = rows.length; c.tick(Date.now(), 1.02, false); const n1 = rows.length, px = d.querySelector(".fc-px").textContent; c.tick(Date.now(), 1.05, true); const n2 = rows.length, last = rows[rows.length - 1].slice(1); c.set({ tf: "4h" }); const lean = d.querySelectorAll("[data-lean]").length, tfs = d.querySelectorAll("[data-tf]").length; c.stop(); d.remove(); return { n0, n1, n2, px, last, said, lean, tfs }; })()');
+      check('a fed chart: a price that is no trade moves the price and makes no candle; a trade makes the next one, opening at the last close, its volume unknown', tk && tk.n0 === 30 && tk.n1 === 30 && tk.px === '$1.020' && tk.n2 === 31 && JSON.stringify(tk.last) === '[1,1.05,1,1.05,null,null]', JSON.stringify(tk));
+      check('  ...it has the widths its page gives it, asks the page for another one, and has no Quantum lean', tk && tk.tfs === 2 && tk.said.join() === '4h' && tk.lean === 0, JSON.stringify(tk));
     });
 
     await step('a token over your own days', async () => {
@@ -2187,7 +2202,7 @@ async function runSuite() {
       && /window\.addEventListener\('popstate', \(\) => \{ if \(window\.FullView && FullView\.ownStep && FullView\.ownStep\(\)\) return;\n    closePick\(true\); readURL\(\);/.test(code) && /q\.get\('from'\)/.test(code) && /q\.get\('to'\)/.test(code));
     check('  ...a token on Robinhood Chain, Ethereum or Solana gets the Scanner\'s own dashboard (NPCard.dashboardHTML + mountDashboard) from /api/market/scan, only once the reader scrolls to it',
       /const SCANS = \['robinhood', 'ethereum', 'solana'\];/.test(code) && /'\/api\/market\/scan\?chain=' \+ encodeURIComponent\(chain\) \+ '&address=' \+ encodeURIComponent\(addr\)/.test(code)
-      && /NPCard\.dashboardHTML\(p, \{ kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!\$\('mkt-rwa-host'\) \}\)/.test(code) && /NPCard\.mountDashboard\(host\)/.test(code) && /new IntersectionObserver\(/.test(code));
+      && /NPCard\.dashboardHTML\(p, \{ kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!\$\('mkt-rwa-host'\), chartAt: \$\(PC_BODY\) \? PC_BODY : null \}\)/.test(code) && /NPCard\.mountDashboard\(host\)/.test(code) && /new IntersectionObserver\(/.test(code));
     check('  ...a logo is drawn only from this site (the server\'s proxy); anything else, or a logo that fails, is the monogram',
       /\/\^\\\/api\\\/\[\\w\/\.-\]\+\(\\\?\[\^"'<>\\s\]\*\)\?\$\/\.test\(logo\)/.test(code) && /img\.addEventListener\('error', \(\) => img\.remove\(\)\)/.test(code) && /class="mkt-mono"/.test(code));
     check('  ...page links in it are absolute (/dex?scan=…, /dex?… — /market?… where it still runs as Market Data)', !/href="(?!['/#]|https:)/.test(code) && /'\/dex\?scan=' \+/.test(code) && /return \(DEX \? location\.pathname : '\/market'\) \+ '\?' \+ p\.toString\(\);/.test(code));

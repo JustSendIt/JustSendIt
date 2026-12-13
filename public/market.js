@@ -1558,15 +1558,17 @@
     const oldW = view.querySelector('[aria-labelledby="mkt-tw-h"]'), newW = tmp.querySelector('[aria-labelledby="mkt-tw-h"]');
     if (oldW && newW) oldW.replaceWith(newW);
   }
+  /* The token's price is the site's full chart (chart.js, on the live chart's engine; owner, 2026-12-12), of the pool this view's own
+     candles come from: every width, the average of its pools, patterns, drawing, indicators and full screen. */
+  const PC_BODY = 'mkt-pc-body';
   function candlesHTML(d) {
-    const c = d.candles || {}, rows = Array.isArray(c.rows) ? c.rows : [];
-    const tf = c.tf || 'hour';
-    // a read that failed says so in its own words — never "no candles", which would say the token has none
-    if (rows.length < 2) return '<section class="mkt-card" aria-labelledby="mkt-pc-h"><h3 class="mkt-h3" id="mkt-pc-h">📈 Price</h3><p class="mkt-empty">' +
-      (c.why ? (c.retry ? '⏳ ' : '') + esc(cap1(String(c.why).replace(/\.$/, ''))) + '.' : rows.length === 1 ? 'Only one candle so far — a chart needs two.' : 'No candles for this token yet.') + '</p></section>';
-    return '<section class="mkt-card" aria-labelledby="mkt-pc-h"><div class="mkt-card-h"><h3 class="mkt-h3" id="mkt-pc-h">📈 Price, one candle per ' + esc(tf) + '</h3><p class="mkt-s">' + srcLine({ src: c.src, at: c.at }) + (c.pool ? ' · pool <code title="' + esc(c.pool) + '">' + esc(short(c.pool)) + '</code>' : '') + '</p></div>' +
-      '<figure class="mkt-chart mkt-candles" data-candles="1"><div class="mkt-plot mkt-plot-tall" tabindex="0" role="group" aria-label="Price chart. Use the left and right arrow keys to read each candle."></div><p class="mkt-readout"></p></figure>' +
-      '<p class="mkt-note">A ' + esc(tf) + ' with no trades has no candle. The newest candle may still be open. Hollow candles closed higher than they opened; filled ones closed lower.</p></section>';
+    const c = d.candles || {}, pool = c.pool || (Array.isArray(d.pools) && d.pools[0] && d.pools[0].pool) || null;
+    const body = pool && window.NPCard && NPCard.chartHTML
+      ? NPCard.chartHTML({ indexed: true, chain: d.chain || S.view.chain, token: { address: d.address || S.view.token, symbol: d.symbol, name: d.name }, pair: { address: pool } }) : '';
+    // a read that failed says so in its own words — never "no pool", which would say the token has none
+    return '<section class="mkt-card mkt-pc" aria-labelledby="mkt-pc-h"><h3 class="mkt-h3" id="mkt-pc-h">📈 Price chart</h3>' +
+      (body ? '<div id="' + PC_BODY + '">' + body + '</div>'
+        : '<p class="mkt-empty">' + (c.why ? (c.retry ? '⏳ ' : '') + esc(cap1(String(c.why).replace(/\.$/, ''))) + '.' : 'No pool is listed for this token, so there is no chart to draw.') + '</p>') + '</section>';
   }
   function poolsHTML(d, n) {
     const ps = Array.isArray(d.pools) ? d.pools : [], whys = new Set();
@@ -1843,14 +1845,7 @@
     wireLogos(view);
     addJump();
     if (S.view.token) {
-      const box = view.querySelector('[data-candles] .mkt-plot');
-      const c = d && d.candles;
-      if (box && c && Array.isArray(c.rows)) {
-        // a candle missing its time or any of its four prices is left out (a gap), never drawn at $0
-        const rows = c.rows.map((r) => [toMs(px(r[0])), px(r[1]), px(r[2]), px(r[3]), px(r[4]), r[5] == null ? null : px(r[5])])
-          .filter((r) => r[0] > 0 && [0, 1, 2, 3, 4].every((i) => isFinite(r[i]))).sort((a, b) => a[0] - b[0]);
-        mountChart(box, { kind: 'candle', rows, fmt: usd, tf: c.tf || 'hour' });
-      }
+      if (window.mountOnChainCharts) mountOnChainCharts(view);
       const host = $('mkt-scan-host');
       if (host) watchScan(host);
       const rh = $('mkt-rwa-host');
@@ -1860,14 +1855,14 @@
       view.querySelectorAll('.mkt-chart[data-series] .mkt-plot').forEach((box) => {
         const k = box.closest('[data-series]').dataset.series, def = SERIES.find((s) => s[0] === k);
         const all = seriesOf(h[k]).rows.map((r) => [toMs(r[0]), px(r[1])]).filter((r) => isFinite(r[0]) && isFinite(r[1])).sort((a, b) => a[0] - b[0]);
-        mountChart(box, { kind: 'line', all, rows: ranged(all), fmt: def ? def[2] : usd, tf: 'day', ranged: true });
+        mountChart(box, { all, rows: ranged(all), fmt: def ? def[2] : usd, tf: 'day', ranged: true });
       });
       const p = d && d.pulse && d.pulse.history;
       view.querySelectorAll('.mkt-chart[data-pulse] .mkt-plot').forEach((box) => {
         const k = box.closest('[data-pulse]').dataset.pulse;
         const rows = (Array.isArray(p[k]) ? p[k] : seriesOf(p[k]).rows).map((r) => [toMs(r[0]), px(r[1])]).filter((r) => isFinite(r[0]) && isFinite(r[1])).sort((a, b) => a[0] - b[0]);
         const fmt = k === 'gas' ? gwei : k === 'blockTimeMs' ? (v) => trimZ(Number(v).toFixed(1)) + ' ms' : (v) => amount(v, 'ETH');
-        mountChart(box, { kind: 'line', rows, fmt, tf: 'minute', zeroBase: false });
+        mountChart(box, { rows, fmt, tf: 'minute', zeroBase: false });
       });
       // only a chart's own table: the newest-pools card uses the same disclosure for its other pools, with its table already drawn
       view.querySelectorAll('.mkt-chart details.mkt-tbl').forEach((det) => det.addEventListener('toggle', () => {
@@ -1888,7 +1883,7 @@
   const charts = new Map();
   const NS = 'http://www.w3.org/2000/svg';
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver((es) => es.forEach((e) => { const s = charts.get(e.target); if (s && Math.abs((s.w || 0) - e.contentRect.width) > 2) draw(e.target); })) : null;
-  function destroyCharts(root) { charts.forEach((s, box) => { if (root.contains(box)) { if (ro) ro.unobserve(box); charts.delete(box); } }); }
+  function destroyCharts(root) { if (window.OnChainChart && OnChainChart.destroy) root.querySelectorAll('.onchain-chart').forEach((h) => OnChainChart.destroy(h)); charts.forEach((s, box) => { if (root.contains(box)) { if (ro) ro.unobserve(box); charts.delete(box); } }); }
   window.addEventListener('resize', () => { if (!ro) charts.forEach((s, box) => draw(box)); });
   function niceStep(span, n) { const raw = span / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
   function ticks(lo, hi, n) {
@@ -1938,18 +1933,16 @@
     const W = Math.max(200, Math.floor(box.clientWidth || 300));
     s.w = W;
     const fs = parseFloat(getComputedStyle(box).fontSize) || 16;
-    const tall = box.classList.contains('mkt-plot-tall');
-    const H = Math.round(Math.max(fs * (tall ? 11 : 8.5), Math.min(W * (tall ? 0.55 : 0.42), fs * (tall ? 16 : 12))));
+    const H = Math.round(Math.max(fs * 8.5, Math.min(W * 0.42, fs * 12)));
     const readout = box.parentNode.querySelector('.mkt-readout');
     if (rows.length < 2) { box.innerHTML = '<p class="mkt-empty">Not enough points in this range to draw a line.</p>'; if (readout) readout.textContent = ''; s.geo = null; return; }
-    const isC = s.kind === 'candle';
     let lo = Infinity, hi = -Infinity;
-    rows.forEach((r) => { const a = isC ? r[3] : r[1], b = isC ? r[2] : r[1]; if (a < lo) lo = a; if (b > hi) hi = b; });
-    if (!isC && s.zeroBase !== false && lo >= 0) lo = 0;
+    rows.forEach((r) => { if (r[1] < lo) lo = r[1]; if (r[1] > hi) hi = r[1]; });
+    if (s.zeroBase !== false && lo >= 0) lo = 0;
     const yt = ticks(lo, hi, 3), y0 = Math.min(lo, yt[0]), y1 = Math.max(hi, yt[yt.length - 1]);
     const labels = yt.map((v) => s.fmt(v) || '');
     const L = Math.ceil(Math.max(...labels.map((l) => l.length)) * fs * 0.6 + fs * 0.6), R = Math.ceil(fs * 0.8), T = Math.ceil(fs * 0.7), B = Math.ceil(fs * 1.9);
-    const pw = Math.max(40, W - L - R), volH = isC ? (H - T - B) * 0.2 : 0, ph = H - T - B - volH;
+    const pw = Math.max(40, W - L - R), ph = H - T - B;
     const t0 = rows[0][0], t1 = rows[rows.length - 1][0], span = Math.max(1, t1 - t0);
     const X = (t) => L + ((t - t0) / span) * pw, Y = (v) => T + ph - ((v - y0) / (y1 - y0 || 1)) * ph;
     const svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, class: 'mkt-svg', 'aria-hidden': 'true', focusable: 'false' });
@@ -1959,33 +1952,20 @@
       el('line', { x1: L, x2: L + pw, y1: y, y2: y, class: 'mkt-grid' }, svg);
       const t = el('text', { x: L - fs * 0.35, y: y + fs * 0.35, 'text-anchor': 'end', class: 'mkt-ax' }, svg); t.textContent = labels[i];
     });
-    el('line', { x1: L, x2: L + pw, y1: T + ph + volH, y2: T + ph + volH, class: 'mkt-base' }, svg);
+    el('line', { x1: L, x2: L + pw, y1: T + ph, y2: T + ph, class: 'mkt-base' }, svg);
     const spanDays = span / 864e5, xs = pw > fs * 22 ? [0, Math.floor((rows.length - 1) / 2), rows.length - 1] : [0, rows.length - 1];
     xs.forEach((i, k) => {
       const t = el('text', { x: X(rows[i][0]), y: H - fs * 0.45, 'text-anchor': k === 0 ? 'start' : k === xs.length - 1 ? 'end' : 'middle', class: 'mkt-ax' }, svg);
       t.textContent = xLabel(rows[i][0], s.tf, spanDays);
     });
     const geoXs = rows.map((r) => X(r[0]));
-    if (isC && pw / rows.length >= 4) {
-      const cw = Math.max(2, Math.min(18, (pw / rows.length) * 0.66));
-      let vmax = 0; rows.forEach((r) => { if (r[5] > vmax) vmax = r[5]; });
-      rows.forEach((r, i) => {
-        const x = geoXs[i], up = r[4] >= r[1];
-        el('line', { x1: x, x2: x, y1: Y(r[2]), y2: Y(r[3]), class: 'mkt-wick' + (up ? ' up' : ' dn') }, svg);
-        const yA = Y(Math.max(r[1], r[4])), yB = Y(Math.min(r[1], r[4]));
-        el('rect', { x: x - cw / 2, y: yA, width: cw, height: Math.max(1, yB - yA), class: 'mkt-body' + (up ? ' up' : ' dn') }, svg);
-        if (vmax > 0 && r[5] != null) { const vh = (r[5] / vmax) * (volH - 2); el('rect', { x: x - cw / 2, y: T + ph + volH - vh, width: cw, height: Math.max(0.5, vh), class: 'mkt-vol' }, svg); }
-      });
-    } else {
-      const k = isC ? 4 : 1;
-      const d = rows.map((r, i) => (i ? 'L' : 'M') + geoXs[i].toFixed(1) + ' ' + Y(r[k]).toFixed(1)).join(' ');
-      if (!isC) el('path', { d: d + ' L' + geoXs[geoXs.length - 1].toFixed(1) + ' ' + (T + ph) + ' L' + geoXs[0].toFixed(1) + ' ' + (T + ph) + ' Z', class: 'mkt-area' }, svg);
-      el('path', { d, class: 'mkt-line' }, svg);
-    }
-    s.guide = el('line', { x1: 0, x2: 0, y1: T, y2: T + ph + volH, class: 'mkt-guide', visibility: 'hidden' }, svg);
+    const d = rows.map((r, i) => (i ? 'L' : 'M') + geoXs[i].toFixed(1) + ' ' + Y(r[1]).toFixed(1)).join(' ');
+    el('path', { d: d + ' L' + geoXs[geoXs.length - 1].toFixed(1) + ' ' + (T + ph) + ' L' + geoXs[0].toFixed(1) + ' ' + (T + ph) + ' Z', class: 'mkt-area' }, svg);
+    el('path', { d, class: 'mkt-line' }, svg);
+    s.guide = el('line', { x1: 0, x2: 0, y1: T, y2: T + ph, class: 'mkt-guide', visibility: 'hidden' }, svg);
     s.dot = el('circle', { cx: 0, cy: 0, r: Math.max(3, fs * 0.22), class: 'mkt-dot', visibility: 'hidden' }, svg);
     box.appendChild(svg);
-    s.svg = svg; s.geo = { xs: geoXs, Y, isC };
+    s.svg = svg; s.geo = { xs: geoXs, Y };
     // the date being read, on the time axis, and its value on the value axis (as on every chart here): placed by show()
     s.tag = ['x', 'y'].map(() => { const g = el('g', { class: 'mkt-tag', visibility: 'hidden' }, svg), box = el('rect', { rx: 4 }, g), t = el('text', { class: 'mkt-ax', 'text-anchor': 'middle' }, g); return { g, put(text, x, y, w) { t.textContent = text; const n = Math.max(w || 0, text.length * fs * 0.6 + fs * 0.6), h = fs * 1.4, cx = clampTo(x, n / 2, W - n / 2), cy = clampTo(y, h / 2, H - h / 2); box.setAttribute('x', cx - n / 2); box.setAttribute('y', cy - h / 2); box.setAttribute('width', n); box.setAttribute('height', h); t.setAttribute('x', cx); t.setAttribute('y', cy + fs * 0.35); g.setAttribute('visibility', 'visible'); } }; });
     s.geo.foot = H - fs * 0.8; s.geo.side = L;
@@ -1994,10 +1974,10 @@
   }
   function summary(s) {
     const rows = s.rows; if (!rows.length) return '';
-    const k = s.kind === 'candle' ? 4 : 1, last = rows[rows.length - 1];
+    const last = rows[rows.length - 1];
     let mi = 0, ma = 0;
-    rows.forEach((r, i) => { if (r[k] < rows[mi][k]) mi = i; if (r[k] > rows[ma][k]) ma = i; });
-    return 'Latest ' + xLong(last[0], s.tf) + ': ' + s.fmt(last[k]) + ' · in view, low ' + s.fmt(rows[mi][k]) + ' (' + xLong(rows[mi][0], s.tf) + '), high ' + s.fmt(rows[ma][k]) + ' (' + xLong(rows[ma][0], s.tf) + ')';
+    rows.forEach((r, i) => { if (r[1] < rows[mi][1]) mi = i; if (r[1] > rows[ma][1]) ma = i; });
+    return 'Latest ' + xLong(last[0], s.tf) + ': ' + s.fmt(last[1]) + ' · in view, low ' + s.fmt(rows[mi][1]) + ' (' + xLong(rows[mi][0], s.tf) + '), high ' + s.fmt(rows[ma][1]) + ' (' + xLong(rows[ma][0], s.tf) + ')';
   }
   const clampTo = (v, a, b) => Math.max(a, Math.min(Math.max(a, b), v));
   function show(box, i, announce) {
@@ -2008,13 +1988,11 @@
       if (s.readout) s.readout.textContent = summary(s);
       return;
     }
-    const r = s.rows[i], x = s.geo.xs[i], k = s.kind === 'candle' ? 4 : 1;
+    const r = s.rows[i], x = s.geo.xs[i];
     s.guide.setAttribute('x1', x); s.guide.setAttribute('x2', x); s.guide.setAttribute('visibility', 'visible');
-    s.dot.setAttribute('cx', x); s.dot.setAttribute('cy', s.geo.Y(r[k])); s.dot.setAttribute('visibility', 'visible');
-    s.tag[0].put(xLong(r[0], s.tf), x, s.geo.foot); s.tag[1].put(s.fmt(r[k]) || '—', 0, s.geo.Y(r[k]), s.geo.side);
-    const t = s.kind === 'candle'
-      ? xLong(r[0], s.tf) + ' · opened ' + s.fmt(r[1]) + ', high ' + s.fmt(r[2]) + ', low ' + s.fmt(r[3]) + ', closed ' + s.fmt(r[4]) + ' (' + (r[4] >= r[1] ? 'up' : 'down') + ')' + (r[5] != null ? ' · volume ' + usd(r[5]) : '')
-      : xLong(r[0], s.tf) + ' · ' + s.fmt(r[1]);
+    s.dot.setAttribute('cx', x); s.dot.setAttribute('cy', s.geo.Y(r[1])); s.dot.setAttribute('visibility', 'visible');
+    s.tag[0].put(xLong(r[0], s.tf), x, s.geo.foot); s.tag[1].put(s.fmt(r[1]) || '—', 0, s.geo.Y(r[1]), s.geo.side);
+    const t = xLong(r[0], s.tf) + ' · ' + s.fmt(r[1]);
     if (s.readout) s.readout.textContent = t;
     if (announce) say(t);
   }
@@ -2043,8 +2021,8 @@
       const meta = '<p class="sc-hit-s">' + (sc.readAt ? (sc.stale ? 'Last read ' : 'Read ') + agoEl(sc.readAt) : 'Read just now') + ' · this read is not added to the Scanner’s public “recently scanned” list.' +
         (sc.stale ? ' <span class="sc-stale">⏳ This is the last snapshot — the chain could not be reached just now. Nothing on it is live.</span>' : '') + '</p>';
       if (!(window.NPCard && NPCard.dashboardHTML)) { host.innerHTML = '<p class="mkt-empty">The Scanner’s dashboard did not load on this page — paste the address into the search at the top instead.</p>'; return; }
-      // its real-world-asset card is left out where this view already shows the RWA's facts, under its stats (hideRwa)
-      host.innerHTML = NPCard.dashboardHTML(p, { kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!$('mkt-rwa-host') });
+      // left out where this view already shows them above: its real-world-asset card (hideRwa) and its chart (chartAt)
+      host.innerHTML = NPCard.dashboardHTML(p, { kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!$('mkt-rwa-host'), chartAt: $(PC_BODY) ? PC_BODY : null });
       if (NPCard.mountDashboard) NPCard.mountDashboard(host);
     } catch (e) {
       if (my !== seq.scan || !document.contains(host)) return;

@@ -131,7 +131,7 @@ html .cmp-val small { white-space: normal; }
 }
 @media (pointer: coarse) {
   .switch::before, .ll-toggle button::after, .swatch::after { width: max(100%, 44px); height: max(100%, 44px); }
-  .np-search-clear, .oc-tf, .oc-reset, .oc-data > summary, .sc-senders-toggle, .oc-w, .oc-tx { min-height: 44px; }
+  .np-search-clear, .oc-data > summary, .sc-senders-toggle, .oc-w, .oc-tx { min-height: 44px; }
   .react-btn { min-height: 44px; }   /* avatar radios reached 44px only at ≤560px; coarse-pointer tablets were at ~31px */
   .gobj-primary a, .gobj-primary .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 }
@@ -311,7 +311,7 @@ html .cmp-val small { white-space: normal; }
 .glevel-lbl, .eq-chip small, .np-rail-count, .np-f-moved::after, .np-feed-dyor, .wc-badge, .rekt-rung-you, .oc-tip-note, .oc-mk-out, .g1-w-tag, .og-badge,
 .rec-k, .rekt-state, .gd-text, .wl-tag, .cmb-l, .trk-w-badge { font-size: max(var(--text-floor), 0.72rem); }
 /* mouse-size floor for the chart and senders controls (24px, WCAG 2.5.8) */
-.np-search-clear, .oc-tf, .oc-reset, .oc-data > summary, .sc-senders-toggle, .oc-w, .oc-tx { min-height: 24px; min-width: 24px; }
+.np-search-clear, .oc-data > summary, .sc-senders-toggle, .oc-w, .oc-tx { min-height: 24px; min-width: 24px; }
 
 /* targets the coarse-pointer list missed: the media-preview remover (the only way to drop an attachment),
    the leaderboard window pills, the tracker's wallet buttons, the modal close */
@@ -400,7 +400,7 @@ html :is(.post-avatar, .search-hit .h-ava, .sc-sender-ava-emoji, .gb-ava, .post-
 /* Forced colours (Windows High Contrast): the system repaints backgrounds and text. The drawn marks keep their own
    ink in the system's button-text colour; the ▾ glyphs the drawings stand in for are shown instead of a drawing. */
 @media (forced-colors: active) {
-  #music-player .mp-ico, .oc-grab-ico { forced-color-adjust: none; color: ButtonText; background-color: ButtonText; }
+  #music-player .mp-ico { forced-color-adjust: none; color: ButtonText; background-color: ButtonText; }
   #music-player .mp-btn.is-playing .mp-ico { background-color: transparent; }   /* the two bars are a gradient in currentColor */
   #music-player .mp-title .eq span { forced-color-adjust: none; background-color: CanvasText; }   /* the drawn equaliser bars stay visible too */
   .np-chev::before, .np-caret::before { display: none; }

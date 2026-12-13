@@ -115,6 +115,10 @@
       keywords: ['indicator', 'indicators', 'rsi', 'macd', 'bollinger', 'bollinger bands', 'moving average', 'ema', 'sma', 'vwap', 'ichimoku', 'stochastic', 'atr', 'adx', 'supertrend', 'parabolic sar', 'obv'],
       answer: 'Press 📊 Indicators under any price chart. Type to search the list, or scroll it: 43 indicators, A to Z, such as RSI, MACD, Bollinger Bands, moving averages, VWAP and Ichimoku. Tap one to switch it on or off, up to eight at once. It is open to everyone and worked in your browser from the chart’s own candles. An indicator is arithmetic on past prices, not a forecast. Not advice.'
     },
+    'token chart': {
+      keywords: ['token chart', 'chart on a token', 'chart for a token', 'chart of a token', 'full chart', 'scanner chart', 'chart tools on a token'],
+      answer: 'Every token has the full chart. Scan it, or open its details, for the same chart Market Data uses: 1s to 1d, candles or line, drag and zoom, Patterns, Draw, Alerts and 43 indicators. Press ⤢ for full screen. The chart names where its candles come from: the pool’s own swaps, or GeckoTerminal for pools this site can’t read itself and for other chains. The Quantum lean stays on the ETH, BTC and SOL chart. Not advice.',
+    },
     'pool average': {
       keywords: ['pool average', 'average price', 'aggregate price', 'aggregate average', 'all pools', 'all venues', 'which pools', 'this pool', 'price source', 'average of pools'],
       answer: 'Charts open on an average. A pool chart is one price from the token\'s pools, each counted by its size: press This pool to chart one pool alone, or Pools to see every pool in the average and every one left out, with the reason. The live chart on Market Data averages Coinbase, Kraken and Hyperliquid the same way, and each venue can be tapped to chart it alone. An average is worked out here, so no pool or venue printed exactly that price. It is never advice.',

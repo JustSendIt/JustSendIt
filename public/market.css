@@ -228,12 +228,6 @@ body:has(#mkt-tchain-p:not([hidden])) > .mv-strip { z-index: 299; }   /* the top
 .mkt-dot { fill: var(--green-bright); stroke: var(--ink-1); stroke-width: 2; }
 .mkt-tag rect { fill: var(--text); }
 .mkt-tag .mkt-ax { fill: var(--ink-1); font-weight: 800; }
-.mkt-wick { stroke-width: 1.2; }
-.mkt-wick.up { stroke: var(--green-bright); }
-.mkt-wick.dn { stroke: var(--red); }
-.mkt-body.up { fill: var(--ink-1); stroke: var(--green-bright); stroke-width: 1.5; }
-.mkt-body.dn { fill: var(--red); stroke: var(--red); stroke-width: 1; }
-.mkt-vol { fill: var(--ink-5); }
 .mkt-readout { margin: 0.45rem 0 0; min-height: 2.8em; color: var(--text-dim); font-size: max(var(--text-floor), 0.8rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mkt-chart.is-empty .mkt-empty { margin: 0.6rem 0; }
 .mkt-tbl { margin-top: 0.4rem; }

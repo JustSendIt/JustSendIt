@@ -77,8 +77,10 @@ const b = [{ t: 20, o: 110, h: 112, l: 108, c: 109, n: 3 }, { t: 30, o: 109, h: 
 }
 
 /* ---------- 3. the chart answer ---------- */
+const RAW = { a, b };
 {
   let T = 1e12, asked = 0, candleAsks = [];
+  const near1 = (cs) => cs.map((c) => Object.assign({}, c, { t: c.t + T / 1000 - 3600 })), a = near1(RAW.a), b = near1(RAW.b);   // the same candles, inside the last week on this clock
   const deps = { now: () => T, rows: async () => { asked++; return rows(); }, candles: async (q, pool) => { candleAsks.push(pool.toLowerCase()); return pool.toLowerCase() === B ? { candles: b } : { error: 'nope' }; }, spot: async (q, pool) => (pool.toLowerCase() === B ? 110 : null) };
   const pa = P.createPoolAvg(deps), q = { chain: 'ethereum', pair: A, token: TOK, tf: '1h', hours: 168, quoteAddr: W };
   const d = { pair: A, token: TOK, tf: '1h', candles: a, quote: 'WETH', trades: [{ hash: 'x' }] };
@@ -114,6 +116,10 @@ const b = [{ t: 20, o: 110, h: 112, l: 108, c: 109, n: 3 }, { t: 30, o: 109, h: 
   check('  ...and its live price falls back to this pool’s own', (await dead.price(q, 100)).price === 100);
   const quiet = P.createPoolAvg({ now: () => T, rows: async () => rows(), candles: async () => ({ candles: [] }), spot: async () => null });
   check('a pool with no trade in the window is left out with that reason', (await quiet.chart(q, d, 'avg')).avg.out.some((p) => p.why === 'no trade in this window'));
+  const back = P.createPoolAvg({ now: () => T, rows: async () => rows(), candles: async () => ({ candles: [{ t: T / 1000 - 200 * 3600, o: 1, h: 1, l: 1, c: 1 }].concat(b) }), spot: async () => null });
+  const bk = await back.chart(q, d, 'avg');
+  check('a quieter pool’s candles from before the window are left out (GeckoTerminal sends a number of candles, not a stretch of time)', bk.avg.n === 2 && bk.candles.length === 3 && bk.candles[0].t === a[0].t, bk.candles[0]);
+  check('  ...and an opened pool that has not traded in the window is charted alone, with its own last candles', (await back.chart(q, Object.assign({}, d, { candles: [{ t: 10, o: 1, h: 1, l: 1, c: 1 }] }), 'avg')).avg.why === 'This pool has not traded in this window, so this is this pool alone.');
 }
 
 /* ---------- 4. another chain: another pool's candles alone ---------- */
@@ -139,7 +145,9 @@ const b = [{ t: 20, o: 110, h: 112, l: 108, c: 109, n: 3 }, { t: 30, o: 109, h: 
   mode = 'flip';
   check('a pool the source prices the other way round is refused', (await mc.poolCandles('ethereum', E, '5m', 24, TOK, WETH)).error === 'the chart source did not price this pool in this token');
   const n = asked.length;
-  check('the home chain, or a quote token that is not known, reads nothing', !!(await mc.poolCandles('robinhood', A, '1h', 1, TOK, WETH)).error && !!(await mc.poolCandles('ethereum', A, '1h', 1, TOK, null)).error && asked.length === n);
+  check('a quote token that is not known, or a chain with no chart, reads nothing', !!(await mc.poolCandles('nochain', A, '1h', 1, TOK, WETH)).error && !!(await mc.poolCandles('ethereum', A, '1h', 1, TOK, null)).error && asked.length === n);
+  mode = 'ok'; const v4 = '0x' + '9c'.repeat(32), hc = await mc.poolCandles('robinhood', v4, '1h', 168, TOK, WETH);
+  check('  ...a home-chain v4 pool is read by its 32-byte id, on GeckoTerminal’s own name for the chain', hc.candles.length === 2 && asked[asked.length - 1].includes('/networks/robinhood/pools/' + v4 + '/ohlcv/hour'), asked[asked.length - 1]);
   const M = LIB('multichain.js');
   check('a chart answer on another chain carries its quote token’s address, for the match', /let quoteSym = null, quoteUsd = null, quoteAddr = null;/.test(M) && /quoteAddr = dQuote;/.test(M) && /quoteAddr = dBase;/.test(M) && /quote: quoteSym, quoteUsd, quoteAddr,/.test(M));
 }
@@ -171,10 +179,10 @@ const b = [{ t: 20, o: 110, h: 112, l: 108, c: 109, n: 3 }, { t: 30, o: 109, h: 
   check('the list names each pool, its size, its share and its own last price, and any pool can be charted alone', /' in it' : 'size not read'/.test(CH) && /'% of the average'/.test(CH) && /data-avg-pool="' \+ esc\(p\.pool\) \+ '" data-tip="Charts this one pool’s own trades alone">Chart alone</.test(CH) && /Left out of the average:/.test(CH));
   check('  ...two pools with one name are told apart by address, and a long left-out list is folded after the first four', /\(p\.name \? ' · ' \+ esc\(short\(p\.pool\)\) : ''\)/.test(CH) && /AVG_OUT_SHOWN = 4;/.test(CH) && /<details class="oc-avg-more"><summary>' \+ rest\.length \+ ' more left out<\/summary>/.test(CH) && /\.oc-avg-more summary \{[^}]*min-height: 44px;[^}]*font-size: max\(var\(--text-floor\), 0\.85rem\)/.test(CSS));
   check('  ...and says an average is the site’s own figure, and never advice', /An average is worked out here: no pool printed exactly this price\. The trades and markers below are one pool’s own\. Not advice\./.test(CH));
-  check('the live price, the patterns and an alert read the average only while it truly is one (two pools or more)', /const avgMany = \(host\) => \{ const a = host\._data && host\._data\.avg; return !!\(avgOn\(host\) && a && a\.on && a\.n > 1\); \};/.test(CH) && (CH.match(/\(avgMany\(host\) \? '&avg=1' : ''\)/g) || []).length === 2);
+  check('the live price, the patterns and an alert read the average only while it truly is one (two pools or more)', /const avgMany = \(host\) => \{ const a = host\._data && host\._data\.avg; return !!\(avgOn\(host\) && a && a\.on && a\.n > 1\); \};/.test(CH) && /const avg = avgMany\(host\);/.test(CH) && /\+ \(avg \? '&avg=1' : ''\),/.test(CH) && /\(avgMany\(host\) \? '&avg=1' : ''\)/.test(CH) && /if \(host\.dataset\.pair !== pair \|\| avgMany\(host\) !== avg\) return;/.test(CH));
   check('the status line says when the chart is an average', /\(avgMany\(host\) \? 'Average of ' \+ d\.avg\.n \+ ' pools\. ' : ''\) \+ summarise\(d\)/.test(CH));
   check('pool text is escaped before it reaches the page', /esc\(p\.name \|\| 'Pool ' \+ short\(p\.pool\)\)/.test(CH) && /esc\(p\.dex\)/.test(CH) && /esc\(p\.why \|\| 'left out'\)/.test(CH) && /esc\(head\)/.test(CH));
-  check('its controls are 44px and its text keeps the floor', /\.oc-avg \.oc-mk, \.oc-avg-box \.oc-mk \{ min-height: 44px;/.test(CSS) && /\.oc-avg-list \{[^}]*font-size: max\(var\(--text-floor\), 0\.85rem\)/.test(CSS) && /\.oc-avg-say \{[^}]*font-size: max\(var\(--text-floor\), 0\.85rem\)/.test(CSS));
+  check('its controls are 44px and its text keeps the floor', /\.lm-range \{ min-height: 44px;/.test(CSS) && /\.oc-avg-box \.oc-mk \{ min-height: 44px;/.test(CSS) && /\.oc-avg-list \{[^}]*font-size: max\(var\(--text-floor\), 0\.85rem\)/.test(CSS) && /\.oc-avg-say \{[^}]*font-size: max\(var\(--text-floor\), 0\.85rem\)/.test(CSS));
 
   const docs = { about: PUB('about.html'), paper: PUB('whitepaper.html'), readme: readFileSync(path.join(ROOT, 'README.md'), 'utf8'), llms: PUB('llms.txt'), sendy: PUB('sendy.js') };
   check('About says it short', /<b>⚖️ One price from every pool\.<\/b> A pool chart opens on the average of the token’s pools, each counted by its size\./.test(docs.about));

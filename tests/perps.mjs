@@ -239,7 +239,7 @@ try {
   check('both pages load the map script and its stylesheet; nothing inline', /src="liqmap\.js"/.test(page) && /src="perps\.js"/.test(page) && /href="perps\.css"/.test(page) && /src="liqmap\.js"/.test(mk) && /src="liqpage\.js"/.test(mk) && /href="perps\.css"/.test(mk));
   check('the server wires both: the routes, the two-second perps tick, the collector only where collectors run, and the account export and deletion', /p\.startsWith\('\/api\/liquidity\/'\)/.test(SRC) && /p\.startsWith\('\/api\/perps\/'\)/.test(SRC) && /PERPS\.tick\(\)/.test(SRC) && /const LIQ_ON = process\.env\.LIQ_COLLECT === '1' \|\| \(MKT_COLLECT_ON && process\.env\.LIQ_COLLECT !== '0'\);\nif \(LIQ_ON\) LIQ\.start\(\);/.test(SRC) && /paperPerps: PERPS\.exportOf\(u\.id\)/.test(SRC) && /PERPS\.forget\(uid\)/.test(SRC));
   { // the map's scales (owner, 2026-12-09: "show the full chart liquidity and make the x and y scales adjustable")
-    const lm = PUB('liqmap.js'), lcss = PUB('perps.css');
+    const lm = PUB('liqmap.js'), lcss = PUB('styles.css');   // the chart's rules are every page's: styles.css section 13
     check('the map offers six windows of time, 15 minutes to the 48 hours the server keeps', /SPANS = \[\['15m', 15, /.test(lm) && /\['48h', 2880, '48 hours'\]\]/.test(lm) && /SPAN_HI = 48 \* HOUR/.test(lm));
     check('  ...and buttons for the price scale: in, out, fit, wide, reset', ['in', 'out', 'fit', 'wide', 'reset'].every((k) => lm.includes('data-y="' + k + '"')));
     const tips = [...lm.matchAll(/data-tip="([^"]*)"/g)].map((x) => x[1]);

@@ -18,6 +18,7 @@ import { ROOT, SERVER_JS } from './_paths.mjs';
 const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
 const SRC = readFileSync(SERVER_JS, 'utf8');
 const CHART = readFileSync(path.join(ROOT, 'public', 'chart.js'), 'utf8');
+const FAST = readFileSync(path.join(ROOT, 'public', 'fastchart.js'), 'utf8');   // the chart itself: Market Data's, drawing this pool's candles
 const CSS = readFileSync(path.join(ROOT, 'public', 'styles.css'), 'utf8');
 const INDEX = readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 
@@ -97,30 +98,30 @@ try {
      deleting a history candle per second. The window silently shrank to the last few minutes while the
      timeframe button still said 1h, and every marker older than the surviving head vanished. */
   {
-    check('client: the tick trims only what the tick appended', /const head = host\._hist \|\| 0;[\s\S]{0,160}pts\.splice\(head, pts\.length - head - TAIL_MAX\)/.test(CHART));
-    check('client: and load() records where the history ends', /host\._hist = d\.points\.length/.test(CHART));
-    check('client: splice(0, …) is gone from the tick', !/pts\.splice\(0,/.test(CHART));
+    check('client: a live price adds to the end of the candles and never takes one from the front', /else if \(t > last\[0\]\) cs\.push\(\[t, last\[4\], Math\.max\(last\[4\], price\), Math\.min\(last\[4\], price\), price, null, null\]\);/.test(FAST) && !/splice\(/.test(CHART));
+    // the pool's price at rest sits a fee away from the last trade: drawing it as a candle put one in an hour nobody traded
+    check('client: a price that has not moved since the last one read makes no candle', /const at = r\.at \|\| Date\.now\(\), rows = host\._data\.rows \|\| \[\], s = host\._spot, was = s && s\.pair === pair && s\.avg === avg \? s : null, moved = !!was && was\.price !== r\.price;/.test(CHART) && /host\._fc\.tick\(at, r\.price, moved\);/.test(CHART) && /if \(!traded\) \{/.test(FAST));
+    check('client: a candle made from a price claims no volume: it is read from the swaps a minute later', /host\._data \|\|/.test(CHART) && /if \(host\._moved && Date\.now\(\) - \(host\._readAt \|\| 0\) >= REREAD_MS\) \{[^\n]*load\(host, \{ again: true \}\); \}/.test(CHART) && /c\[5\] > 0\) \? '—'/.test(CHART));
   }
 
   /* ═══════════ 9. the client: absent and null are different answers ═══════════ */
   {
     check('client: quoteUsd treats a present null as "cannot be valued"', /if \('quoteUsd' in d\) return d\.quoteUsd;/.test(CHART));
     check('client: a rate-limited tick says so instead of freezing under a green light', /res\.status === 429/.test(CHART) && /const res = await fetch\('\/api\/price/.test(CHART));
-    check('client: what the pointer is on is written under the plot, never on a card over it', /'<div class="oc-read"><\/div>'/.test(CHART) && !/showTip|className = 'oc-tip'/.test(CHART));
+    check('client: what the pointer is on is written under the plot, never on a card over it', /'<div class="lm-read fc-read"><\/div>'/.test(FAST) && !/showTip|className = 'oc-tip'/.test(CHART));
   }
 
   /* ═══════════ 10. the client: both scales can be dragged, and put back ═══════════ */
   {
-    check('client: there is a view, and it starts fitted', /const defaultView = \(\) => \(\{ x: 1, y: 1, tEnd: null \}\)/.test(CHART));
-    check('client: zoom is clamped at both ends', /const ZOOM_MIN = 1, ZOOM_MAX = 60/.test(CHART) && /clamp\(v\.x, ZOOM_MIN, ZOOM_MAX\)/.test(CHART));
-    check('client: dragging a scale is exponential, so a drag means the same thing at every span', /Math\.exp\(\(d \/ reach\) \* ZOOM_RATE\)/.test(CHART));
-    check('client: the scales answer the keyboard too', /g\.addEventListener\('keydown'/.test(CHART) && /k === 'Home' \|\| \(k === 'Escape' && isZoomed\(host\._view\)\)/.test(CHART));
-    check('client: panning exists only once the window no longer fits', /if \(!g \|\| view\(\)\.x <= 1\) return;/.test(CHART));
-    check('client: letting go at the live edge re-pins the view to it', /view\(\)\.tEnd = \(t1 >= g\.fullT1 - 1\) \? null : t1;/.test(CHART));
-    check('client: a timeframe change starts fitted again', /host\._view = defaultView\(\);\s+\/\/ a new timeframe/.test(CHART));
-    check('client: the series is clipped so a zoomed line cannot paint over the axis', /ctx\.rect\(PAD\.l, PAD\.t, W - PAD\.l - PAD\.r, H - PAD\.t - PAD\.b\); ctx\.clip\(\)/.test(CHART));
-    check('css: the two grab strips claim the touch; the canvas leaves the page scrollable', /\.oc-canvas \{ touch-action: pan-y; \}/.test(CSS) && /touch-action: none;/.test(CSS));
-    check('css: the strips are laid over exactly the margins the renderer reserves', /\.oc-grab-x \{ left: 8px; right: 70px; bottom: 0; height: 46px/.test(CSS) && /const PAD = \{ l: 8, r: 70, t: 12, b: 46 \}/.test(CHART));
+    check('client: the chart opens fitted to its candles, and Reset, Home and another width put it back', /function home\(\) \{\n\s+span = opens\(\); tEnd = null; ahead = false; yMode = 'fit'; moved1 = false;/.test(FAST) && /b\.dataset\.act === 'reset'\) \{ home\(\); moved\(\); \}/.test(FAST) && /k === 'Home'\) \{ home\(\); moved\(\); \}/.test(FAST) && /if \(fresh \|\| !moved1\) home\(\);/.test(FAST));
+    check('client: the chart opens on a dozen candles at least, and never wider than 720', /return clamp\(\(t - Math\.max\(cs\[0\]\[0\] - ms\(\), Math\.min\(t - n \* ms\(\), cs\[Math\.max\(0, cs\.length - 12\)\]\[0\] - ms\(\)\)\)\) \/ 0\.96, 24 \* ms\(\), 720 \* ms\(\)\);/.test(FAST));
+    check('client: both scales can be dragged', /scaleDrag\(axY, true\); scaleDrag\(axX, false\);/.test(FAST));
+    check('client: the same moves from the keyboard', /cv\.addEventListener\('keydown'/.test(FAST) && /const f = k === 'ArrowUp' \? 0\.8 : 1\.25; if \(e\.shiftKey\) zoomP\(f\); else zoomT\(f\);/.test(FAST) && /tabindex="0"/.test(FAST));
+    check('client: the wheel stays the page’s own, except with Ctrl or ⌘ held', /if \(!\(e\.ctrlKey \|\| e\.metaKey\) \|\| !layout\) return;/.test(FAST));
+    check('client: a chart read again keeps the place the visitor moved it to; another width opens fitted', /show\(host, !again\);/.test(CHART) && /host\._fc\.put\(d\.rows, fresh\);/.test(CHART));
+    check('client: the candles are clipped so a stretched one cannot paint over the axis', /ctx\.rect\(0, 0, plotW, plotH\); ctx\.clip\(\);/.test(FAST));
+    check('css: the two scale strips claim the touch; the canvas leaves the page scrollable', /\.lm-canvas \{[^}]*touch-action: pan-y;/.test(CSS) && /\.lm-ax \{[^}]*touch-action: none; \}/.test(CSS));
+    check('client: the strips are laid over exactly the margins the draw left', /axX\.style\.right = AXIS \+ 'px'; axX\.style\.height = FOOT \+ 'px'; axY\.style\.width = AXIS \+ 'px'; axY\.style\.bottom = FOOT \+ 'px';/.test(FAST));
   }
 
   /* ═══════════ 11a. the early-buyer layer says what the scan actually measured ═══════════
@@ -142,8 +143,9 @@ try {
 
   /* ═══════════ 11. the markers are drawn where they belong ═══════════ */
   {
-    check('client: an entry outside the visible price range goes to the rail, not off the canvas', /m\._offScale = true;/.test(CHART));
-    check('client: the rail sits inside the plot, clear of the axis labels and their drag strip', /const RAIL = H - PAD\.b - 12;/.test(CHART));
+    check('client: an entry outside the visible price range goes to the rail, not off the canvas', /off = at != null && \(at < geo\.top \|\| at > geo\.bottom\);\n\s+m\._offScale = !!off;/.test(CHART) && /if \(at == null \|\| off\) for \(let k = 0; k < 6; k\+\+\) tries\.push\(RAIL - k \* step\);/.test(CHART));
+    check('client: no marker sits on a candle, on a pattern’s label or on another marker; one with no clear place is left off and still counted', /&& !\(s && y \+ R \+ 2 > s\[0\] && y - R - 2 < s\[1\]\) && !boxes\.concat\(taken \|\| \[\]\)\.some\(/.test(CHART) && /const y = tries\.find\(\(v\) => free\(x, v\)\); if \(y == null\) continue;/.test(CHART));
+    check('client: the rail sits inside the plot, above the volume bars and the time scale', /RAIL = geo\.bottom - R - 2/.test(CHART) && /top: 0, bottom: priceH,/.test(FAST));
     check('client: the legend counts what is actually drawn, and names the rest as outside', /filter\(m => m\.t >= t0 && m\.t <= t1\)/.test(CHART) && /outside this timeframe/.test(CHART));
     check('client: every marker layer can be turned off, and all of them at once', /k === '__clean'/.test(CHART) && /MARKER_ORDER\.forEach\(x => \{ host\._toggles\[x\] = !anyOn; \}\)/.test(CHART));
   }
@@ -205,7 +207,7 @@ try {
 
   /* ═══════════ 13. nothing claims a market cap it cannot stand behind ═══════════ */
   {
-    check('copy: the line under the chart says which supply the market cap used, and the numbers say what that can get wrong', /<span>Market cap at today’s supply<\/span>/.test(CHART) && /A market cap here is the price × today’s supply/.test(CHART) && /if the token has minted or burned since, an older figure is wrong/.test(CHART));
+    check('copy: the line under the chart says which supply the market cap used, and the numbers say what that can get wrong', /<i>market cap at today’s supply<\/i> ≈/.test(CHART) && /A market cap here is the price × today’s supply/.test(CHART) && /if the token has minted or burned since, an older figure is wrong/.test(CHART));
     check('copy: ...and that the chain keeps no archival state to check it against', /keeps no archival state/.test(CHART));
     check('copy: a pool we cannot value says so instead of inventing a dollar figure', /this pool prices in a token we can’t value/.test(CHART));
     check('copy: a stale rate is named as stale', /our ETH\/USD rate is more than ten minutes old/.test(CHART));
@@ -220,12 +222,17 @@ try {
      threw the host away (its 60 s re-ask and its window listeners lived on, holding the detached subtree). */
   {
     check('far: one test for "another chain", and the home-chain words kept byte for byte', /const farChain = \(host\) => !!\(host && host\.dataset && host\.dataset\.chain && host\.dataset\.chain !== 'robinhood'\);/.test(CHART)
-      && /const readingWords = \(host\) => farChain\(host\) \? 'Reading GeckoTerminal…' : 'Reading the chain…';/.test(CHART) && /const againWords = \(host\) => farChain\(host\) \? 'Asking GeckoTerminal again…' : 'Asking the chain again…';/.test(CHART)
-      && /const silentWords = \(host\) => farChain\(host\) \? 'GeckoTerminal is not answering just now' : 'The chain is not answering reads just now';/.test(CHART));
+      && /const readingWords = \(host\) => fromGT\(host\) \? 'Reading GeckoTerminal…' : 'Reading the chain…';/.test(CHART) && /const againWords = \(host\) => fromGT\(host\) \? 'Asking GeckoTerminal again…' : 'Asking the chain again…';/.test(CHART)
+      && /const silentWords = \(host\) => fromGT\(host\) \? 'GeckoTerminal is not answering just now' : 'The chain is not answering reads just now';/.test(CHART));
+    {
+      const line = (CHART.match(/const farChain = [^\n]*\n/) || [''])[0] + (CHART.match(/const fromGT = [^\n]*\n/) || [''])[0], f = new Function(line + 'return fromGT;')(), h = (o, d) => ({ dataset: o, _data: d });
+      check('far: ...and a home pool this site does not read itself (a v4 pool’s 32-byte id, or an answer that came from GeckoTerminal) gets GeckoTerminal’s words; a pool read from the chain keeps the chain’s',
+        f(h({ pair: '0x' + 'ab'.repeat(32) })) === true && f(h({ pair: '0x' + 'ab'.repeat(20) }, { via: 'geckoterminal' })) === true && f(h({ pair: '0x' + 'ab'.repeat(20) }, {})) === false && f(h({ pair: '0x' + 'ab'.repeat(20), chain: 'robinhood' })) === false && f(h({ pair: 'x', chain: 'base' })) === true);
+    }
     check('legend: no .oc-legend is built for a far host, and renderLegend stands down before it builds a button', /\(farChain\(host\) \? '' : '<div class="oc-legend" role="group" aria-label="Which markers to show"><\/div>'\)/.test(CHART)
       && /function renderLegend\(host\) \{[\s\S]{0,700}?\n    if \(farChain\(host\)\) return;\n    const bar = host\.querySelector\('\.oc-legend'\); if \(!bar\) return;/.test(CHART));
     check('words: the status line, the canvas sentence, the retry line and the stale line are the host\'s own source', /status\.textContent = readingWords\(host\);/.test(CHART) && /else if \(host\._retries\) status\.textContent = againWords\(host\);/.test(CHART)
-      && /if \(!again\) host\._data\._msg = readingWords\(host\);/.test(CHART) && /d\._reading = readingWords\(host\);/.test(CHART) && /\|\| \(data && data\._reading\) \|\| 'Reading the chain…';/.test(CHART)
+      && /host\._data = \{ rows: \[\], _msg: readingWords\(host\) \};/.test(CHART) && /empty: \(\) => d\(\)\._msg \|\| readingWords\(host\),/.test(CHART)
       && /: silentWords\(host\);/.test(CHART) && /'⚠️ ' \+ silentWords\(host\) \+ ', so this is the chart as it stood '/.test(CHART) && !/status\.textContent = 'Reading the chain…'/.test(CHART) && !/'The chain is not answering reads just now'\s*:/.test(CHART.replace(/const silentWords[^\n]*\n/, '')));
     check('sources: the chart answer\'s listings reach the switch (booleans only), and a GeckoTerminal miss (retry false) takes its view away while Dexscreener\'s stays',
       /if \(farChain\(host\) && d\.sources\) markSources\(host, d\.sources\);/.test(CHART) && /if \(farChain\(host\) && d\.retry === false\) markSources\(host, \{ geckoterminal: false \}\);/.test(CHART)
@@ -270,7 +277,7 @@ try {
      contract" count nobody counted. An empty OHLCV answer said "the pool exists; nobody traded it", a chain fact only where
      the swaps were read from the chain. The tape renderer is sliced out of chart.js and RUN here. */
   {
-    const a = CHART.indexOf('  const short = (a) =>'), b = CHART.indexOf('\n  // History becomes a point series');
+    const a = CHART.indexOf('  const short = (a) =>'), b = CHART.indexOf('\n  }\n', CHART.indexOf('  function tapeHTML(data, host) {')) + 4;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const farChain = (h) => !!(h && h.dataset && h.dataset.chain && h.dataset.chain !== 'robinhood');
     let tapeHTML = null;
@@ -287,20 +294,20 @@ try {
         && /The address shown is the one the pool paid: on a buy whoever received the tokens/.test(H0) && /This is a contract — a router/.test(H0) && !/not followed/.test(H0), H0.slice(0, 200));
       check('tape: traders: null gives every row a neutral "not followed" chip, never "no entry here"; no contract count; the column and the tip name the signer',
         (F.match(/<span class="oc-w-s">not followed<\/span>/g) || []).length === 2 && !/no entry here|bag from before|oc-w is-up|oc-w is-down|is-first/.test(F.replace(/<p class="oc-tape-note">[\s\S]*$/, '')) && !/paid to the contract|None of these rows/.test(F)
-        && />Signer<\/th>/.test(F) && !/Address paid/.test(F) && /title="Profit and loss are followed on Robinhood Chain’s own tape only\. This is the address that signed the transaction\. Opens this address on the explorer\."/.test(F)
+        && />Signer<\/th>/.test(F) && !/Address paid/.test(F) && /title="Profit and loss are followed only where this site reads a pool’s swaps itself, on Robinhood Chain\. This is the address that signed the transaction\. Opens this address on the explorer\."/.test(F)
         && /The address shown is the one that signed the transaction — not necessarily the one the tokens or the proceeds went to\./.test(F) && /GeckoTerminal’s record of public chain data/.test(F) && !/This is a contract/.test(F) && !/do not follow the live price/.test(F), F.slice(0, 300));
       check('  ...and a pool on another chain is never followed, whatever its answer carries; without tapeAddr the column is just "Address"',
         (F2.match(/<span class="oc-w-s">not followed<\/span>/g) || []).length === 2 && />Address<\/th>/.test(F2) && !/paid to the contract|None of these rows|no entry here/.test(F2) && /The address shown is the one the chart source records for the trade\./.test(F2));
-      check('  ...the neutral chip lives outside STATE (no server word can map onto it) and is a word, not a colour', /const UNFOLLOWED = \{ cls: 'is-unknown', word: 'not followed', tip: 'Profit and loss are followed on Robinhood Chain’s own tape only\.' \};/.test(CHART)
+      check('  ...the neutral chip lives outside STATE (no server word can map onto it) and is a word, not a colour', /const UNFOLLOWED = \{ cls: 'is-unknown', word: 'not followed', tip: 'Profit and loss are followed only where this site reads a pool’s swaps itself, on Robinhood Chain\.' \};/.test(CHART)
         && !/'not followed'[^\n]*\n[^\n]*STATE\b/.test(CHART.slice(CHART.indexOf('const STATE = {'), CHART.indexOf('const stateFor'))) && /const followed = data\.traders != null && !farChain\(host\);/.test(CHART) && /tape\.innerHTML = tapeHTML\(d, host\);/.test(CHART));
     }
     check('empty window: at home it is the chain saying nobody traded; elsewhere it is GeckoTerminal having no candles, said as that, whatever the answer\'s note claims',
-      /d\._msg = !farChain\(host\) \? \(d\.note \|\| 'No swaps on this pool in this window\. The pool exists; nobody traded it\.'\)/.test(CHART)
-      && /: !d\.points\.length \? 'GeckoTerminal has no candles for this pool in this window — that says nothing about whether it traded\.'/.test(CHART) && /'GeckoTerminal has a single candle for this pool in this window/.test(CHART));
+      /d\._msg = !\(farChain\(host\) \|\| d\.via\) \? \(d\.note \|\| 'No swaps on this pool in this window\. The pool exists; nobody traded it\.'\)/.test(CHART)
+      && /: !d\.rows\.length \? 'GeckoTerminal has no candles for this pool in this window — that says nothing about whether it traded\.'/.test(CHART));
     check('refresh: a far chart says how often it is asked for again and that the data is GeckoTerminal\'s, cached up to 90 s — never a bare "refreshed"',
-      /const farEveryMs = \(host\) => Math\.max\(30000, Number\(host\.dataset\.poll\) \|\| 60000\);/.test(CHART) && /return s === 60 \? 'every minute' : 'every ' \+ s \+ ' s';/.test(CHART)
-      && /asked for again ' \+ farEveryWords\(host\) \+ ' \(GeckoTerminal’s data, cached up to 90 s\)">📊 GeckoTerminal · ' \+ farEveryWords\(host\) \+ '<\/span>'/.test(CHART) && /\(far \? '📊 GeckoTerminal · ' \+ farEveryWords\(host\) : '⛓️ on-chain · live'\)/.test(CHART)
-      && !/GeckoTerminal · refreshed/.test(CHART) && /const every = Math\.max\(30000, Number\(host\.dataset\.poll\) \|\| 60000\);/.test(CHART));   // the same rule the 60 s re-ask itself uses
+      /const farEveryMs = \(host\) => farChain\(host\) \? Math\.max\(30000, Number\(host\.dataset\.poll\) \|\| 60000\) : 60000;/.test(CHART) && /return s === 60 \? 'every minute' : 'every ' \+ s \+ ' s';/.test(CHART)
+      && /\['📊 GeckoTerminal · ' \+ farEveryWords\(host\), 'Candles and trades for this pool from GeckoTerminal, drawn by this site and asked for again ' \+ farEveryWords\(host\) \+ ' \(GeckoTerminal’s data, cached up to 90 s\)'\]/.test(CHART) && /\(far \? '📊 GeckoTerminal · ' \+ farEveryWords\(host\) : '⛓️ on-chain · live'\)/.test(CHART)
+      && !/GeckoTerminal · refreshed/.test(CHART) && /const every = farEveryMs\(host\);/.test(CHART));   // the 60 s re-ask itself uses the same rule
   }
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n').slice(1, 3).join('\n'));

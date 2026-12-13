@@ -59,26 +59,6 @@ header.np-hero.mkt-hero > .np-hero-warn { font-size: max(var(--text-floor), 0.85
 .md-fg-now span { font-size: max(var(--text-floor), 0.9rem); font-weight: 700; color: var(--text-dim); text-transform: none; letter-spacing: 0; display: inline; }
 .md-fg-now b { display: inline; }
 
-/* ---------- the live chart (fastchart.js); its bar, stage, scale strips, tip and chips are the Liquidity Map's (perps.css) ---------- */
-.fc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7rem; min-width: 0; }
-.fc > * { min-width: 0; }
-.fc-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
-.fc-price { margin: 0; }
-.fc-px { font-size: max(var(--text-floor), clamp(1.7rem, 4.5vw, 2.6rem)); font-variant-numeric: tabular-nums; line-height: 1.1; }
-.fc-chg { font-weight: 800; font-size: max(var(--text-floor), 0.95rem); font-variant-numeric: tabular-nums; }
-.fc-live { margin: 0; display: flex; align-items: center; gap: 0.45rem; color: var(--text-dim); font-size: max(var(--text-floor), 0.85rem); font-variant-numeric: tabular-nums; }
-.fc-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-mute); }
-.fc-dot.is-on { background: var(--green-bright); box-shadow: 0 0 0 4px rgba(198, 240, 0, 0.18); }
-.fc-dot.is-off { background: var(--red); }
-.fc .lm-range i { font-style: normal; font-weight: 600; opacity: 0.75; }
-.fc-stage { height: clamp(340px, 58vh, 640px); }
-.fc-stage .lm-ax-x { right: 74px; }
-.fc-venue b { font-variant-numeric: tabular-nums; margin-left: 0.2rem; }
-.fc-venue.is-off { color: var(--text-mute); }
-.fc-venue .fc-v-s { color: var(--green-bright); }
-.fc-venue.is-off .fc-v-s { color: var(--red); }
-.fc-venue .fc-v-sh { font-variant-numeric: tabular-nums; }   /* a venue's share of the average right now */
-
 /* ---------- the Fear & Greed Index (fgpage.js) ---------- */
 .fg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; min-width: 0; }
 .fg > * { min-width: 0; }

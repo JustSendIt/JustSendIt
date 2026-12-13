@@ -20,7 +20,15 @@
    candle being made is a dashed line at the close it is measured from, tagged with its width, an arrow and its chance;
    its record and its 30-day test are said under the chart. Dragged ahead of now, every width's guess runs out to its own
    candle's close (the day's the furthest).
-   FastChart.mount(box, { sym, venue, tf, onPrice }) draws one; .set({ sym, venue, tf }) changes it; .stop() ends it. */
+   A token's chart is this chart too (owner, 2026-12-12: "put a chart view similar to the market data page chart views to
+   every token that is scanned with the same functions as the market data charts"). There the page brings the candles
+   (`feed`, public/chart.js: a pool's own swaps, or GeckoTerminal's candles) and this file draws them: the same candles,
+   volume, scales, dragging, tools and line of figures. What only a followed market has is left out of it: the venues, the
+   trades as they print, and the Quantum lean, whose model has been scored on those markets alone.
+   The keyboard works it too: with the chart focused, ← → move through time, ↑ ↓ zoom it, with Shift the price scale, Home puts it back.
+   FastChart.mount(box, { sym, venue, tf, onPrice }) draws one; .set({ sym, venue, tf }) changes it; .stop() ends it.
+   FastChart.mount(box, { feed }) draws the page's own candles: .put(rows, fresh) gives them ([t, o, h, l, c, v] in ms, in any
+   unit the feed can put in words), .tick(at, price, traded) a price read since, .redraw(), .refresh() (the patterns), .canvas. */
 (function () {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -48,7 +56,7 @@
   const FONT = (wt, n) => wt + ' ' + n + 'px Rubik, system-ui, sans-serif';
   const TICKS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 604800, 2592000];   // seconds between two time labels
   const dp = (p) => (p >= 1000 ? 2 : p >= 1 ? 2 : 4);
-  const px = (n) => (n == null || !Number.isFinite(n) ? '—' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: dp(n), maximumFractionDigits: dp(n) }));
+  const money = (n) => (n == null || !Number.isFinite(n) ? '—' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: dp(n), maximumFractionDigits: dp(n) }));
   const qty = (n) => (n == null || !Number.isFinite(n) ? '—' : n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : n >= 1 ? n.toFixed(2) : n.toFixed(4));
   const clock = (t, secs) => new Date(t).toLocaleTimeString([], secs ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' });
   const dayOf = (t) => new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -68,48 +76,67 @@
 
   function mount(box, opt) {
     opt = opt || {};
+    const F = opt.feed || null;   // the page's own candles (a token's pool), or null: a market this site follows
+    const WIDTHS = F ? F.tfs : TFS, WIDE = F ? Object.fromEntries(F.tfs.map((t) => [t[0], t[1]])) : TF_MS;
+    const px = F ? (n) => (n == null || !Number.isFinite(n) ? '—' : F.fmt(n)) : money;
     let sym = opt.sym || 'ETH', venue = opt.venue || ALL, tf = opt.tf || '1m', style = 'candles';
     let cs = [], meta = null, es = null, dead = false, layout = null, hover = null, gen = 0;
-    let span = SHOWN * TF_MS[tf], tEnd = null, ahead = false, yMode = 'fit', yLo = 0, yHi = 0;
+    let span = SHOWN * WIDE[tf], tEnd = null, ahead = false, yMode = 'fit', yLo = 0, yHi = 0;
     let got = false, pend = null, lean = null, leanKey = '', leanAt = 0, leanWhy = '', leanHits = [], leanPick = null;
     let leanOn = false; try { leanOn = localStorage.getItem(LEAN_KEY) === '1'; } catch {}
+    if (F) leanOn = false;   // no model has been scored on a token's pool, so none is guessed there
+    let moved1 = false;      // the visitor has moved this chart: it is no longer fitted to its box by itself
     let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, avgNow = null, opened = 0, state = 'loading', why = '';
     let drawT = null, drawnAt = 0, factT = null;
     box.classList.add('fc');
+    const venuesHTML = () => '<div class="lm-ranges fc-venues" role="group" aria-label="Price source">' +
+        '<button type="button" class="lm-range fc-venue fc-avg" data-venue="' + ALL + '" aria-pressed="' + (venue === ALL) + '" data-tip="Charts one price from every venue, each counted by what it traded in the last minute"><span class="fc-v-s" aria-hidden="true">·</span> Average <b class="fc-v-p">—</b><span class="sr-only fc-v-w"></span></button>' +
+        VENUES.map(([id, n, kind]) => '<button type="button" class="lm-range fc-venue" data-venue="' + id + '" aria-pressed="' + (id === venue) + '" data-tip="Charts ' + n + '’s own ' + kind + ' trades and candles"><span class="fc-v-s" aria-hidden="true">·</span> ' + n + (kind === 'perps' ? ' <i>perps</i>' : '') + ' <b class="fc-v-p">—</b><i class="fc-v-sh"></i><span class="sr-only fc-v-w"></span></button>').join('') + '</div>';
     box.innerHTML =
       '<div class="fc-head"><p class="fc-price"><b class="fc-px">—</b> <span class="fc-chg"></span></p>' +
-        '<p class="fc-live"><span class="fc-dot" aria-hidden="true"></span><span class="fc-live-t">Opening the feed…</span></p></div>' +
+        (F ? F.side || '' : '<p class="fc-live"><span class="fc-dot" aria-hidden="true"></span><span class="fc-live-t">Opening the feed…</span></p>') + '</div>' +
       // one row above the chart (the candle's width) so the candles are on the first screen; the venue and the drawing are under it
-      '<div class="lm-bar"><div class="lm-ranges" role="group" aria-label="Candle width">' + TFS.map(([n, , words]) => '<button type="button" class="lm-range" data-tf="' + n + '" aria-pressed="' + (n === tf) + '" data-tip="Each candle is ' + words + ' of trades">' + n + '</button>').join('') + '</div></div>' +
-      '<div class="lm-stage fc-stage"><canvas class="lm-canvas" role="img" aria-label="Live price chart"></canvas>' +
+      '<div class="lm-bar"><div class="lm-ranges" role="group" aria-label="Candle width">' + WIDTHS.map(([n, , words]) => '<button type="button" class="lm-range" data-tf="' + n + '" aria-pressed="' + (n === tf) + '" data-tip="Each candle is ' + words + ' of trades">' + n + '</button>').join('') + '</div></div>' +
+      '<div class="lm-stage fc-stage"><canvas class="lm-canvas" role="img" tabindex="0" aria-label="' + (F ? 'Price chart' : 'Live price chart') + '. Arrow keys move and zoom it, Home puts it back."></canvas>' +
         '<div class="lm-ax lm-ax-y" aria-hidden="true"></div>' +
         '<div class="lm-ax lm-ax-x" aria-hidden="true"></div>' +
         '<p class="lm-empty" hidden></p></div>' +
-      '<p class="lm-read fc-read"></p>' +   // what the pointer is on, in words: the newest candle while it is on nothing
+      '<div class="lm-read fc-read"></div>' +   // what the pointer is on, in words: the newest candle while it is on nothing
       // the average first, then every venue it is made from: each button carries that venue's own last trade, its share of the
       // average and whether its feed is up, and pressing one charts that venue alone
-      '<div class="lm-bar fc-under"><div class="lm-ranges fc-venues" role="group" aria-label="Price source">' +
-        '<button type="button" class="lm-range fc-venue fc-avg" data-venue="' + ALL + '" aria-pressed="' + (venue === ALL) + '" data-tip="Charts one price from every venue, each counted by what it traded in the last minute"><span class="fc-v-s" aria-hidden="true">·</span> Average <b class="fc-v-p">—</b><span class="sr-only fc-v-w"></span></button>' +
-        VENUES.map(([id, n, kind]) => '<button type="button" class="lm-range fc-venue" data-venue="' + id + '" aria-pressed="' + (id === venue) + '" data-tip="Charts ' + n + '’s own ' + kind + ' trades and candles"><span class="fc-v-s" aria-hidden="true">·</span> ' + n + (kind === 'perps' ? ' <i>perps</i>' : '') + ' <b class="fc-v-p">—</b><i class="fc-v-sh"></i><span class="sr-only fc-v-w"></span></button>').join('') + '</div>' +
+      '<div class="lm-bar fc-under">' + (F ? F.sources || '' : venuesHTML()) +
         '<div class="lm-ranges" role="group" aria-label="Chart">' +
           '<button type="button" class="lm-range" data-style="candles" aria-pressed="true" data-tip="Draws each stretch of time as a candle">Candles</button>' +
           '<button type="button" class="lm-range" data-style="line" aria-pressed="false" data-tip="Draws the closing prices as one line">Line</button>' +
           '<button type="button" class="lm-range" data-act="reset" data-tip="Back to the newest trades, fitted to the screen">Reset</button>' +
         '</div>' +
         // chart tools (public/chartta.js fills these): patterns and signal dots for verified members, and lines anyone can draw
-        '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools">' + LEAN_BTN + '</div></div>' +
+        '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools">' + (F ? '' : LEAN_BTN) + '</div></div>' +
+      (F ? F.below || '' : '') +
       '<div class="cta-box" hidden></div>' +
-      '<p class="sr-only fc-sr"></p>' +
+      (F ? '' : '<p class="sr-only fc-sr"></p>' +
       '<p class="lm-note fc-lean" hidden></p>' +
-      '<p class="lm-note fc-note"></p>';
+      '<p class="lm-note fc-note"></p>');
     const $ = (q) => box.querySelector(q);
     const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), read = $('.fc-read'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
-    const ms = () => TF_MS[tf], nowS = () => Date.now() + skew;
+    const ms = () => WIDE[tf], nowS = () => Date.now() + skew;
     // a time under the pointer, read as its candle's start (a day's candle: the day pointed at), and that time with its date
     const slot = (t) => (ms() >= 1440 * MIN ? t : Math.floor(t / ms()) * ms());
     const stamp = (t) => (ms() >= 1440 * MIN ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : dayOf(t) + ', ' + clock(t, ms() < MIN));
     const edge = () => (cs.length ? Math.max(nowS(), cs[cs.length - 1][0]) : nowS());   // the live edge: now, on the server's clock
 
+    /* How much time the chart opens on: SHOWN candles of it. A pool's chart opens on what its box has room to draw as candles,
+       on a dozen candles at least however far apart its trades are, and on all of a new pool's without a blank stretch before it. */
+    function opens() {
+      if (!F || !cs.length) return SHOWN * ms();
+      const n = clamp(Math.floor((stage.clientWidth - 80) / 6), 36, SHOWN), t = edge();
+      return clamp((t - Math.max(cs[0][0] - ms(), Math.min(t - n * ms(), cs[Math.max(0, cs.length - 12)][0] - ms()))) / 0.96, 24 * ms(), 720 * ms());
+    }
+    function home() {
+      span = opens(); tEnd = null; ahead = false; yMode = 'fit'; moved1 = false;
+      const last = F && cs.length ? cs[cs.length - 1][0] + ms() : 0;
+      if (last && edge() - last > span * 0.8) { span = clamp((last - cs[0][0]) / 0.9, 24 * ms(), SHOWN * ms()); tEnd = last + span * 0.06; }   // nobody has traded in a long while: it opens on the last trades there were
+    }
     function win() {
       const e = edge() + span * 0.04;                             // a little room after the candle being made
       if (ahead && e >= tEnd) { tEnd = null; ahead = false; }     // dragged ahead, and now has caught up: follow the price again
@@ -123,7 +150,7 @@
     }
     function draw() {
       clearTimeout(drawT); drawT = null; drawnAt = Date.now();
-      const w = Math.max(200, Math.floor(stage.clientWidth)), h = Math.max(220, Math.floor(stage.clientHeight)), dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(200, Math.floor(stage.clientWidth)), h = Math.max(140, Math.floor(stage.clientHeight)), dpr = Math.min(2, window.devicePixelRatio || 1);
       if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       layout = null; leanHits = [];
@@ -135,19 +162,23 @@
       if (ahead && cs.length) { const from = edge() - span * 0.3; if (from < W.t0) { fit = []; for (const c of cs) if (c[0] + m > from && c[0] < W.t1) fit.push(c); } }
       // the pattern lines ahead of now fit on the price scale too (owner, 2026-12-11: "Scale the charts to fit the patterns ahead"), until the scale is dragged by hand
       const far = yMode !== 'own' && ta && ta.range ? ta.range(W.t0, W.t1) : null;
-      // the price scale is as wide as the widest price on it (each digit measured as a 0, so the scale holds still as prices tick)
-      let top = yMode === 'own' ? yHi : far ? far[1] : 0; for (const c of fit) if (c[2] > top) top = c[2];
-      ctx.font = FONT(800, fs);
-      const gs = leans(), wide = (s) => ctx.measureText(s.replace(/\d/g, '0')).width;
-      const AXIS = Math.max(56, Math.ceil((Math.max(wide(px(top * 1.01)), ...gs.map((G) => wide(leanTag(G))), gs.length ? wide('now −0.00%') : 0) + 12) / 6) * 6), plotW = w - AXIS, plotH = h - FOOT;
-      axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
-      empty.hidden = fit.length > 0;
-      if (!fit.length) { empty.textContent = state === 'loading' || (!got && state === 'live') ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); say(); return; }
       let lo = Infinity, hi = -Infinity, vmax = 0;
       for (const c of fit) { if (c[3] < lo) lo = c[3]; if (c[2] > hi) hi = c[2]; if (c[5] > vmax) vmax = c[5]; }
       if (far) { lo = Math.min(lo, far[0]); hi = Math.max(hi, far[1]); }
       if (yMode === 'own') { lo = yLo; hi = yHi; } else { const pad = Math.max((hi - lo) * 0.08, hi * 0.0004); lo = Math.max(0, lo - pad); hi += pad; }
-      const priceH = plotH * (1 - VOL), y = (p) => priceH - ((p - lo) / (hi - lo)) * priceH, x = (t) => ((t - W.t0) / (W.t1 - W.t0)) * plotW;
+      const plotH = h - FOOT, priceH = plotH * (1 - VOL);
+      const want = (hi - lo) / clamp(Math.floor(priceH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
+      // a token can cost a millionth of a dollar, so a feed writes its scale in the digits that scale needs: its gridlines' prices, and the finer ones on it (the last price, the pointer's)
+      const onGrid = (p) => (F ? F.axis(p, tick) : px(p)), onAxis = (p) => (F ? F.axis(p, tick / 10) : px(p));
+      // the price scale is as wide as the widest price on it (each digit measured as a 0, so the scale holds still as prices tick)
+      let top = yMode === 'own' ? yHi : far ? far[1] : 0; for (const c of fit) if (c[2] > top) top = c[2];
+      ctx.font = FONT(800, fs);
+      const gs = leans(), wide = (s) => ctx.measureText(s.replace(/\d/g, '0')).width, widest = F ? (fit.length ? Math.max(wide(onAxis(hi)), wide(onAxis(lo + tick))) : 0) : wide(px(top * 1.01));
+      const AXIS = Math.max(56, Math.ceil((Math.max(widest, ...gs.map((G) => wide(leanTag(G))), gs.length ? wide('now −0.00%') : 0) + 12) / 6) * 6), plotW = w - AXIS;
+      axX.style.right = AXIS + 'px'; axX.style.height = FOOT + 'px'; axY.style.width = AXIS + 'px'; axY.style.bottom = FOOT + 'px';
+      empty.hidden = fit.length > 0;
+      if (!fit.length) { empty.textContent = F && !cs.length ? F.empty() : !F && (state === 'loading' || (!got && state === 'live')) ? 'Reading the chart…' : why || (cs.length ? 'No trades in this stretch of time.' : 'No trades heard yet.'); say(); return; }
+      const y = (p) => priceH - ((p - lo) / (hi - lo)) * priceH, x = (t) => ((t - W.t0) / (W.t1 - W.t0)) * plotW;
       const cw = (m / (W.t1 - W.t0)) * plotW;
       const spanMs = W.t1 - W.t0;
       /* where the pointer is, on both scales (owner, 2026-12-11: "show the date of where a user is hovering over a chart on the
@@ -176,9 +207,8 @@
       const under = (yy) => (open && yy > open.y - fs * 0.75 && yy < open.y + open.h + fs * 0.75) || (lpOn && Math.abs(yy - yl) < fs * 1.5) || tags.some((k) => Math.abs(yy - k.y) < fs * 1.5) || (hv && hv.y != null && Math.abs(yy - hv.y) < fs * 1.5);
       // the grid and the price scale
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-      const want = (hi - lo) / clamp(Math.floor(priceH / (fs * 3.4)), 2, 6), mag = Math.pow(10, Math.floor(Math.log10(want))), tick = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((t) => t >= want) || want;
       ctx.fillStyle = 'rgba(2,3,1,0.72)'; ctx.fillRect(plotW, 0, AXIS, h); ctx.fillRect(0, plotH, plotW, FOOT);
-      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); if (under(yy)) continue; ctx.fillStyle = '#b6beac'; ctx.fillText(px(p), w - 6, yy); }
+      for (let p = Math.ceil(lo / tick) * tick; p < hi; p += tick) { const yy = y(p); if (yy < fs * 0.8 || yy > priceH - 4) continue; ctx.fillStyle = 'rgba(242,246,236,0.08)'; ctx.fillRect(0, yy, plotW, 1); if (under(yy)) continue; ctx.fillStyle = '#b6beac'; ctx.fillText(onGrid(p), w - 6, yy); }
       // the time scale: labels on round local times
       const tk = (TICKS.find((s) => (spanMs / (s * SEC)) * 7.7 * fs <= plotW) || 2592000) * SEC, tz = new Date(W.t1).getTimezoneOffset() * MIN;
       ctx.font = FONT(600, fs); ctx.textAlign = 'center';
@@ -200,6 +230,12 @@
         const g = ctx.createLinearGradient(0, 0, 0, priceH); g.addColorStop(0, 'rgba(198,240,0,0.22)'); g.addColorStop(1, 'rgba(198,240,0,0)'); ctx.fillStyle = g; ctx.fill();
       } else {
         const bw = Math.max(1, Math.min(cw * 0.7, 28));
+        // a pool's price stands still while nobody trades: a faint level line joins its candles across such a stretch
+        if (F) {
+          ctx.fillStyle = 'rgba(242,246,236,0.3)'; const i0 = cs.indexOf(seen[0]), run = (i0 > 0 ? [cs[i0 - 1]] : []).concat(seen), flat = (c, t) => { const a = x(c[0] + m), b = x(t); if (b - a > cw * 0.5) ctx.fillRect(a, Math.round(y(c[4])), b - a, 1); };
+          for (let i = 1; i < run.length; i++) flat(run[i - 1], run[i][0]);
+          if (run[run.length - 1] === cs[cs.length - 1]) flat(run[run.length - 1], Math.min(edge(), W.t1));
+        }
         for (const c of seen) {
           const up = c[4] >= c[1], xx = x(c[0] + m / 2), yo = y(c[1]), yc = y(c[4]);
           ctx.fillStyle = up ? UP : DOWN;
@@ -210,12 +246,13 @@
       const geo = { x: (t) => x(t + m / 2), y, left: 0, right: plotW, top: 0, bottom: priceH, useClose: style === 'line' || cw < 2.4, fs,
         // where the price runs between two pixels (highs to lows, or the closes on a line chart): a label keeps off it
         span: (x0, x1) => { const ln = style === 'line' || cw < 2.4; let a = Infinity, b = -Infinity; for (const c of seen) { const xa = x(c[0]); if (xa + cw < x0 || xa > x1) continue; const t = y(ln ? c[4] : c[2]), u = y(ln ? c[4] : c[3]); if (t < a) a = t; if (u > b) b = u; } return b >= a ? [a, b] : null; },
-        lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) };
+        foot: plotH, lx: x, tAt: (xx) => W.t0 + (xx / plotW) * (W.t1 - W.t0), pAt: (yy) => lo + (1 - yy / priceH) * (hi - lo) };
       // indicators first (public/indicators.js), then the patterns, dots and drawn lines over them
       if (ind) ind.draw(ctx, geo); if (ta) ta.draw(ctx, geo);
       /* Every word on the plot keeps off the candles and off the other words. `taken` is the labels already drawn
          ({ x, y, w, hh }: left edge and middle), the patterns' and levels' first. */
       const taken = ta && ta.placed ? ta.placed().slice() : [];
+      if (F && F.draw) taken.push(...F.draw(ctx, geo, taken));   // the page's own marks (a pool's Send Calls and Sent Its), which keep off them too
       const clearOf = (x0, x1, yy, hh) => { const b = geo.span(x0 - 3, x1 + 3); return !(b && yy + hh + 3 > b[0] && yy - hh - 3 < b[1]) && !taken.some((r) => x0 < r.x + r.w + 4 && x1 + 4 > r.x && yy + hh + 3 > r.y - r.hh && yy - hh - 3 < r.y + r.hh); };
       ctx.font = FONT(600, fs); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       // "now", at the foot of its line: after the candle being made when that is under it
@@ -236,7 +273,7 @@
       if (lpOn) {
         const up = prevPrice == null || lp >= prevPrice;
         ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(242,246,236,0.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, yl); ctx.lineTo(plotW, yl); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.textAlign = 'right'; ctx.fillText(px(lp), w - 6, yl);
+        ctx.fillStyle = up ? UP : DOWN; ctx.fillRect(plotW, yl - half, AXIS, half * 2); ctx.fillStyle = '#020301'; ctx.font = FONT(800, fs); ctx.textAlign = 'right'; ctx.fillText(onAxis(lp), w - 6, yl);
       }
       // the leans, beside it: outlined, so none reads as a price
       for (const k of tags) {
@@ -256,7 +293,7 @@
         ctx.fillStyle = 'rgba(242,246,236,0.35)'; if (hx != null) ctx.fillRect(hx, 0, 1, plotH); if (hy != null) ctx.fillRect(0, hy, plotW, 1);
         ctx.font = FONT(800, fs); ctx.textBaseline = 'middle';
         if (hx != null) { ctx.fillStyle = INK; ctx.fillRect(hv.x - hv.w / 2, plotH + 1, hv.w, FOOT - 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'center'; ctx.fillText(hv.when, hv.x, plotH + FOOT / 2); }
-        if (hy != null) { ctx.fillStyle = INK; ctx.fillRect(plotW, hv.y - hv.half, AXIS, hv.half * 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'right'; ctx.fillText(px(hp), w - 6, hv.y); }
+        if (hy != null) { ctx.fillStyle = INK; ctx.fillRect(plotW, hv.y - hv.half, AXIS, hv.half * 2); ctx.fillStyle = '#020301'; ctx.textAlign = 'right'; ctx.fillText(onAxis(hp), w - 6, hv.y); }
       }
       layout = { lo, hi, plotW, plotH, priceH, W, seen };
       say();
@@ -268,8 +305,9 @@
     function facts() {
       const p = lastPrice != null ? lastPrice : cs.length ? cs[cs.length - 1][4] : null;
       $('.fc-px').textContent = px(p);
-      const L = layout, first = L && L.seen.length ? L.seen[0][1] : null, chg = p != null && first ? (p / first - 1) * 100 : null, c = $('.fc-chg');
-      c.textContent = chg == null ? '' : (chg >= 0 ? '+' : '') + chg.toFixed(2) + '% on screen'; c.className = 'fc-chg ' + (chg == null ? '' : chg >= 0 ? 'lm-bid' : 'lm-ask');
+      const L = layout, first = L && L.seen.length ? L.seen[0][1] : null, chg = p != null && first ? (p / first - 1) * 100 : null, c = $('.fc-chg'), flat = chg != null && Math.abs(chg) < 0.005;   // too small to round to a figure: flat, never "-0.00%"
+      c.textContent = chg == null ? '' : (flat ? '0.00' : (chg > 0 ? '+' : '') + chg.toFixed(2)) + '% on screen'; c.className = 'fc-chg ' + (chg == null || flat ? '' : chg > 0 ? 'lm-bid' : 'lm-ask');
+      if (F) return;   // the page says where its candles come from and how fresh they are
       const t = Date.now(); heard = heard.filter((x) => t - x < 10e3);
       const dot = $('.fc-dot'), lt = $('.fc-live-t'), age = lastAt ? (nowS() - lastAt) / 1000 : null, vn = nameOf(venue);
       const live = state === 'live' && age != null && age < 30;
@@ -302,9 +340,10 @@
       const k = leanPick && leanHits.find((q) => q.G.tf === leanPick); if (k) return line(leanTip(k.G));
       const at = hover && hover.x != null ? hover.x : null, th = at != null && hover.y != null && ta ? ta.tipAt(at, hover.y) : null;
       if (th) return line(th.html);
+      const mark = F && F.tipAt && at != null && hover.y != null ? F.tipAt(at, hover.y) : null; if (mark) return mark;
       const m = ms(), t = at == null ? null : L.W.t0 + (at / L.plotW) * (L.W.t1 - L.W.t0), c = t == null ? cs[cs.length - 1] : L.seen.find((q) => t >= q[0] && t < q[0] + m);
       return '<b>' + esc(t == null ? 'Newest candle' : stamp(c && m < 1440 * MIN ? c[0] : slot(t))) + '</b> · ' +
-        (c ? 'O ' + px(c[1]) + ' · H ' + px(c[2]) + ' · L ' + px(c[3]) + ' · C <span class="' + (c[4] >= c[1] ? 'lm-bid' : 'lm-ask') + '">' + px(c[4]) + '</span> · <i>volume ' + qty(c[5]) + ' ' + esc(sym) + '</i>' : t > edge() ? '<i>time to come</i>' : '<i>no trades in this ' + (m < MIN ? 'second' : 'stretch') + '</i>');
+        (c ? 'O ' + px(c[1]) + ' · H ' + px(c[2]) + ' · L ' + px(c[3]) + ' · C <span class="' + (c[4] >= c[1] ? 'lm-bid' : 'lm-ask') + '">' + px(c[4]) + '</span> · ' + (F ? F.more(c, t == null || c === cs[cs.length - 1]) : '<i>volume ' + qty(c[5]) + ' ' + esc(sym) + '</i>') : t > edge() ? '<i>time to come</i>' : '<i>no trades in this ' + (m < MIN ? 'second' : 'stretch') + '</i>');
     }
     // while the pointer is on the chart the line only grows, so the buttons under it do not jump about
     let said = null, tall = 0;
@@ -329,7 +368,7 @@
     function moved() { hover = null; leanPick = null; drawSoon(); }
     function zoomT(f, at, from) {
       const W = from ? from.W : layout && layout.W; if (!W) return;
-      const s0 = W.t1 - W.t0, s1 = clamp(s0 * f, ms() * 8, ms() * 720), a = at == null ? W.t1 : at;
+      const s0 = W.t1 - W.t0, s1 = clamp(s0 * f, ms() * 8, ms() * 720), a = at == null ? W.t1 : at; moved1 = true;
       span = s1; setEnd(a + (W.t1 - a) * (s1 / s0)); moved();
     }
     function zoomP(f, at, from) {
@@ -364,7 +403,7 @@
       }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.on && Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
-      drag.on = true; cv.classList.add('lm-drag');
+      drag.on = true; moved1 = true; cv.classList.add('lm-drag');
       span = g.W.t1 - g.W.t0; setEnd(g.W.t1 - (dx / g.plotW) * span);
       if (yMode === 'own') { const dpx = (dy / g.priceH) * (g.hi - g.lo); yLo = g.lo + dpx; yHi = g.hi + dpx; }
       moved();
@@ -378,6 +417,15 @@
       e.preventDefault(); const r = cv.getBoundingClientRect(), L = layout, f = Math.exp(clamp(e.deltaY, -60, 60) / 120);
       if (e.shiftKey) zoomP(f, L.lo + (1 - (e.clientY - r.top) / L.priceH) * (L.hi - L.lo)); else zoomT(f, L.W.t0 + ((e.clientX - r.left) / L.plotW) * (L.W.t1 - L.W.t0));
     }, { passive: false });
+    // the same hands from the keyboard, for anyone who cannot drag
+    cv.addEventListener('keydown', (e) => {
+      const L = layout, k = e.key; if (!L || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (k === 'ArrowLeft' || k === 'ArrowRight') { moved1 = true; setEnd(L.W.t1 + (k === 'ArrowLeft' ? -0.1 : 0.1) * (L.W.t1 - L.W.t0)); moved(); }
+      else if (k === 'ArrowUp' || k === 'ArrowDown') { const f = k === 'ArrowUp' ? 0.8 : 1.25; if (e.shiftKey) zoomP(f); else zoomT(f); }
+      else if (k === 'Home') { home(); moved(); }
+      else return;
+      e.preventDefault();
+    });
     function scaleDrag(el, isY) {
       let g = null, at = 0, on = false;   // on: moved far enough to be a drag, not a tap
       el.addEventListener('pointerdown', (e) => { g = grab(); if (!g) return; on = false; at = isY ? e.clientY : e.clientX; try { el.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); });
@@ -403,7 +451,7 @@
       if (b.dataset.tf) api.set({ tf: b.dataset.tf });
       else if (b.dataset.venue) api.set({ venue: b.dataset.venue });
       else if (b.dataset.style) { style = b.dataset.style; press(); moved(); }
-      else if (b.dataset.act === 'reset') { span = SHOWN * ms(); tEnd = null; ahead = false; yMode = 'fit'; moved(); }
+      else if (b.dataset.act === 'reset') { home(); moved(); }
       else if ('lean' in b.dataset) {   // the Quantum lean switch: kept on this device
         leanOn = !leanOn; try { localStorage.setItem(LEAN_KEY, leanOn ? '1' : '0'); } catch {}
         leanBtn(); leanKey = '';
@@ -415,12 +463,12 @@
     let ta = null, ind = null;
     withTA((TA) => {
       if (dead) return;
-      ta = TA.attach({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), width: () => ms(), redraw: () => drawSoon(),
+      ta = TA.attach(Object.assign({ bar: $('.fc-ta'), box: $('.cta-box'), btnClass: 'lm-range', fmt: px, every: () => ms(), width: () => ms(), redraw: () => drawSoon(),
         canvas: cv, linesKey: () => 'live:' + sym, quiet: () => moved(),
-        query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) });
+        query: () => (cs.length && state !== 'loading' ? 'kind=live&sym=' + sym + '&venue=' + venue + '&tf=' + tf : null) }, F ? F.ta : null));   // a pool's chart asks about its own candles
       leanBtn();   // the tools' row was written afresh: the lean's switch goes back in it
       // the 📊 Indicators switch joins the same row of tools: worked in the browser from these candles, open to everyone
-      withInd((I) => { if (dead || ind) return; ind = I.attach({ bar: $('.fc-ta'), after: $('.cta-box'), btnClass: 'lm-range', stage: $('.fc-stage'), candles: () => cs, redraw: () => drawSoon() }); drawSoon(); });
+      withInd((I) => { if (dead || ind) return; ind = I.attach({ bar: $('.fc-ta'), after: $('.cta-box'), btnClass: 'lm-range', stage: $('.fc-stage'), candles: F ? F.rows : () => cs, scale: F ? F.scale : null, redraw: () => drawSoon() }); drawSoon(); });
     });
 
     /* ----- a trade heard: into the candle being made, or a new one ----- */
@@ -457,11 +505,13 @@
     }
     const leanTip = (G) => '<b>⚛️ Quantum lean · ' + esc(G.tf) + '</b><br>' + leanWord(G) + ' that this ' + esc(G.tf) + ' candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + '<br>It closes ' + esc(whenT(G.until)) + (G.record ? '<br>Live record: ' + (G.record.n ? G.record.right.toLocaleString('en-US') + ' of ' + G.record.n.toLocaleString('en-US') + ' right (' + G.record.pct.toFixed(1) + '%)' : 'none scored yet') : '') + (venue === ALL ? '' : '<br>Guessed on the average of all venues') + '<br><i>A test model’s guess. Not advice.</i>';
     function leanBtn() {
+      if (F) return;
       const bar = $('.fc-ta'); let b = bar.querySelector('[data-lean]');
       if (!b) { const edit = bar.querySelector('.cta-edit'); if (edit) edit.insertAdjacentHTML('beforebegin', LEAN_BTN); else bar.insertAdjacentHTML('beforeend', LEAN_BTN); b = bar.querySelector('[data-lean]'); }
       b.setAttribute('aria-pressed', String(leanOn)); b.classList.toggle('is-on', leanOn);
     }
     function sayLean() {
+      if (F) return;
       const el = $('.fc-lean'), L = lean, w = leanTf();
       let text = '';
       if (leanOn && !L) text = '⚛️ Quantum lean · ' + (leanWhy || 'Reading the model’s guesses…');
@@ -546,22 +596,41 @@
       if (state === 'down' && j && es) { try { es.close(); } catch {} es = null; }   // the collectors are off: there is no feed to wait on
       if (!quiet) askLean();
     }
+    // a fed chart between two reads: nothing of the last one is left on it
+    function clear() { cs = []; got = false; lastPrice = prevPrice = null; home(); press(); draw(); facts(); }
     const api = {
       set(o) {
         const was = sym + venue + tf;
-        if (o.sym) sym = o.sym; if (o.venue) venue = o.venue; if (o.tf && TF_MS[o.tf]) tf = o.tf;
-        if (sym + venue + tf !== was) load(false);
+        if (o.sym) sym = o.sym; if (o.venue) venue = o.venue; if (o.tf && WIDE[o.tf]) tf = o.tf;
+        if (sym + venue + tf !== was) { if (F) { clear(); F.onTf(tf); } else load(false); }
       },
+      // the page's own candles: `fresh` is another width or another pool, so the chart opens again; the same chart read again keeps the visitor's place
+      put(rows, fresh) {
+        cs = rows || []; got = true; lastPrice = cs.length ? cs[cs.length - 1][4] : null; prevPrice = cs.length > 1 ? cs[cs.length - 2][4] : null;
+        if (fresh || !moved1) home();
+        draw(); facts();
+      },
+      /* a price read since the last candles. It moves the price line; only one the page says was traded at (`traded`) makes or
+         stretches a candle, the next one opening where the last one closed. How much was traded is not known from a price, so a
+         candle made here says so. */
+      tick(at, price, traded) {
+        const m = ms(), t = Math.floor(at / m) * m, last = cs[cs.length - 1]; if (!(price > 0) || !last || t < last[0] || (price === lastPrice && !traded)) return;
+        if (!traded) { /* the pool's price at rest: a trade is struck a little off it (the fee), so it is never drawn as one */ }
+        else if (t > last[0]) cs.push([t, last[4], Math.max(last[4], price), Math.min(last[4], price), price, null, null]);
+        else { last[2] = Math.max(last[2], price); last[3] = Math.min(last[3], price); last[4] = price; }
+        prevPrice = lastPrice; lastPrice = price; drawSoon(); facts();
+      },
+      redraw: () => drawSoon(), refresh: () => { if (ta) ta.refresh(); }, clear: () => clear(), canvas: cv,
       get: () => ({ sym, venue, tf }),
       stop() { dead = true; gen++; if (ta) ta.stop(); if (ind) ind.stop(); if (es) { try { es.close(); } catch {} es = null; } clearTimeout(drawT); clearInterval(factT); if (ro) ro.disconnect(); document.removeEventListener('visibilitychange', vis); },
     };
-    const ro = 'ResizeObserver' in window ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(stage);
+    const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { if (F && !moved1) span = opens(); draw(); }) : null; if (ro) ro.observe(stage);
     // a hidden tab lets its stream go and reads the chart again when it is looked at
-    const vis = () => { if (dead) return; if (document.hidden) { if (es) { try { es.close(); } catch {} es = null; } } else load(false); };
+    const vis = () => { if (dead) return; if (F) { if (!document.hidden) draw(); return; } if (document.hidden) { if (es) { try { es.close(); } catch {} es = null; } } else load(false); };
     document.addEventListener('visibilitychange', vis);
-    factT = setInterval(() => { facts(); if (tEnd == null || ahead) drawSoon(); if (leanOn) { askLean(); sayLean(); } }, 1000);
-    load(false);
+    factT = setInterval(() => { if (F && (document.hidden || !F.on())) return; facts(); if (tEnd == null || ahead) drawSoon(); if (leanOn) { askLean(); sayLean(); } }, 1000);
+    if (F) clear(); else load(false);
     return api;
   }
-  window.FastChart = { mount, px, TFS: TFS.map((t) => t[0]) };
+  window.FastChart = { mount, px: money, TFS: TFS.map((t) => t[0]) };
 })();

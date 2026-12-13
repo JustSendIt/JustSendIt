@@ -9096,6 +9096,16 @@ function swapPrice(log, tokenIsZero, decToken, decQuote) {
   return q / t;
 }
 
+/* The size of one Swap log in the pool's quote token: what went in on that side less what came out, so a log that carries both
+   legs is counted once. The volume under a home-chain chart's candles is the sum of these. null: the log could not be read. */
+function swapQuote(log, tokenIsZero, decQuote) {
+  const d = String(log.data || '').replace(/^0x/, '');
+  if (d.length < 256) return null;
+  const at = tokenIsZero ? 1 : 0, net = hexToBig(d.slice(at * 64, at * 64 + 64)) - hexToBig(d.slice(128 + at * 64, 192 + at * 64));
+  const v = Number(net < 0n ? -net : net) / Math.pow(10, decQuote);
+  return v > 0 ? v : null;
+}
+
 /* Spot price for the live line. This is what a 1-second poll hits, so it has to be genuinely cheap:
    ONE eth_call for getReserves, and price = quoteReserve / tokenReserve adjusted for decimals.
    Coalesced and cached for 900ms, so a hundred viewers of the same pair cost the chain one call per
@@ -9632,6 +9642,29 @@ async function buildCandlesPatiently(pairAddr, tokenAddr, tfKey, hours, key) {
   if (st) return st;
   throw err;
 }
+/* A home-chain pool this site does not read swap by swap. Its own reader knows the v2-style pair, which answers getReserves().
+   A v4 pool is a 32-byte id with no contract of its own, and a v3 pool prices another way and writes another Swap event: read
+   as a v2 pair, the first was refused and the second looked as if nobody had ever traded it. Most of this chain's most-traded
+   tokens are in such pools (measured 2026-12-12), so their charts are GeckoTerminal's candles, and say so. */
+const _geckoPools = new Map();
+async function homeFromGecko(pair) {
+  const k = String(pair || '').toLowerCase();
+  if (/^0x[0-9a-f]{64}$/.test(k)) return true;
+  if (_geckoPools.has(k)) return _geckoPools.get(k);
+  const r = await rpcRetry(() => ethCallStrict(k, '0x0902f1ac')).catch((e) => { if (/revert|invalid opcode/i.test(String((e && e.message) || e))) return '0x'; throw e; });
+  const v = !(r && r.length >= 130);
+  pruneCache(_geckoPools, 20000); _geckoPools.set(k, v);
+  return v;
+}
+// a home-chain pool's chart, from its own swaps where this site reads them and from GeckoTerminal's candles where it does not
+async function homeChart(pair, token, tf, hours) {
+  if (!(await homeFromGecko(pair))) return buildCandles(pair, token, tf, hours);
+  const d = await mc().candles('robinhood', pair, tf, hours, token);
+  if (!d || d.error) return d;
+  let supply = null; try { const sup = await totalSupply(token), dec = await tokenDecimals(token); if (sup > 0n) supply = Number(sup) / Math.pow(10, dec == null ? 18 : dec); } catch {}
+  return Object.assign({}, d, { supply, supplyAsOf: supply != null ? now() : null });   // today's supply is the chain's own, so a market cap can be said
+}
+
 async function buildCandlesFresh(pairAddr, tokenAddr, tfKey, hours, budget) {
   const tf = CHART_TF[tfKey] || 3600;
   const key = candleKey(pairAddr, tokenAddr, tfKey, hours);
@@ -9745,10 +9778,12 @@ async function buildCandlesFresh(pairAddr, tokenAddr, tfKey, hours, budget) {
     const ts = tsFor(parseInt(l.blockNumber, 16));
     const b = Math.floor(ts / 1000 / tf) * tf;
     const c = buckets.get(b);
-    if (!c) buckets.set(b, { t: b, o: px, h: px, l: px, c: px, n: 1 });
-    else { c.h = Math.max(c.h, px); c.l = Math.min(c.l, px); c.c = px; c.n++; }
+    const v = swapQuote(l, tokenIsZero, decQuote);   // the size of this swap in the pool's quote token: the same log, no further read
+    if (!c) buckets.set(b, { t: b, o: px, h: px, l: px, c: px, n: 1, v });
+    else { c.h = Math.max(c.h, px); c.l = Math.min(c.l, px); c.c = px; c.n++; if (v != null) c.v = (c.v || 0) + v; }
   }
   const candles = [...buckets.values()].sort((a, b) => a.t - b.t);
+  for (const c of candles) if (c.v != null) c.v = Number(c.v.toPrecision(8));
 
   /* ===== THE TAPE: the recent transactions behind the line ==========================================
      Every figure here is decoded from the SAME Swap logs the candles are built from, so the tape costs
@@ -18002,12 +18037,15 @@ const POOLAVG = require('./lib/poolavg.js').createPoolAvg({
   },
   candles: async (q, pool) => {
     if (q.chain !== 'robinhood') return mc().poolCandles(q.chain, pool, q.tf, q.hours, q.token, q.quoteAddr);
-    if (!/^0x[0-9a-f]{40}$/.test(pool)) return { error: 'not a pool this site can read from the chain' };
+    // a pool drawn from GeckoTerminal has no live price here, so it joins an average only where the opened pool is drawn from there too
+    const gecko = await homeFromGecko(pool);
+    if (gecko !== (await homeFromGecko(q.pair))) return { error: gecko ? 'drawn from GeckoTerminal, so it has no live price to average' : 'read live from the chain, and this average is GeckoTerminal’s candles' };
+    if (gecko) return mc().poolCandles('robinhood', pool, q.tf, q.hours, q.token, q.quoteAddr);
     if ((await pairQuote(pool, q.token)) !== q.quoteAddr) return { error: 'the chain does not show it paired with this pool’s quote token' };
     const d = await buildCandles(pool, q.token, q.tf, q.hours);
     return d && !d.stale && Array.isArray(d.candles) ? { candles: d.candles } : { error: 'could not be read just now' };
   },
-  spot: async (q, pool) => (/^0x[0-9a-f]{40}$/.test(pool) && (await pairQuote(pool, q.token)) === q.quoteAddr ? spotPrice(pool, q.token) : null),
+  spot: async (q, pool) => (/^0x[0-9a-f]{40}$/.test(pool) && !(await homeFromGecko(pool)) && (await pairQuote(pool, q.token)) === q.quoteAddr ? spotPrice(pool, q.token) : null),
 });
 const avgMode = (v) => (v === '1' ? 'avg' : v === 'list' ? 'list' : null);   // ?avg=1: the average; ?avg=list: this pool alone, with the pools listed
 /* The two readers behind the Signals switch: a live chart's candles and a pool chart's. Signal alerts (lib/taalerts.js)
@@ -18029,19 +18067,19 @@ const TA_READ = {
     // ?avg=1: the chart is drawing the average of the token's pools, so the patterns and dots are read on those candles too
     const avg = q.get('avg') === '1', avgWords = (d) => (avg && d && d.avg && d.avg.n > 1 ? 'the average of ' + d.avg.n + ' pools of this token' : null);
     if (chain !== 'robinhood') {
-      if (!MC.SCAN_CHAINS.includes(chain)) return { bad: 'unknown chain' };
-      const pp = chain === 'ethereum' && /^0x[0-9a-f]{64}$/i.test(rawPair) ? { addr: rawPair.toLowerCase() } : MC.parseAddress(rawPair, chain);
-      if (!pp) return { bad: 'bad pool address' };
-      const tq = MC.parseAddress(q.get('token'), chain);
-      let d = await mc().candles(chain, pp.addr, tf, hours, tq ? tq.addr : undefined);
+      if (!MC.CHART_CHAINS.includes(chain)) return { bad: 'unknown chain' };
+      const pp = { addr: MC.chartAddress(rawPair, chain, true) };
+      if (!pp.addr) return { bad: 'bad pool address' };
+      const tq = { addr: MC.chartAddress(q.get('token'), chain) };
+      let d = await mc().candles(chain, pp.addr, tf, hours, tq.addr || undefined);
       if (avg && d && !d.error) d = await POOLAVG.chart({ chain, pair: pp.addr, token: d.token, tf, hours, quoteAddr: d.quoteAddr || null }, d, 'avg');
       return shape(d, avgWords(d) || 'GeckoTerminal’s candles for this pool');
     }
     const pair = rawPair.toLowerCase(), token = String(q.get('token') || '').toLowerCase().trim();
-    if (!/^0x[0-9a-f]{40}$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return { bad: 'bad pair or token address' };
-    let d = await buildCandles(pair, token, tf, hours);
-    if (avg && d) d = await POOLAVG.chart({ chain: 'robinhood', pair, token, tf, hours, quoteAddr: await pairQuote(pair, token).catch(() => null) }, d, 'avg');
-    return shape(d, avgWords(d) || 'this pool’s own swaps, read from the chain');
+    if (!/^0x[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return { bad: 'bad pair or token address' };
+    let d = await homeChart(pair, token, tf, hours);
+    if (avg && d && !d.error) d = await POOLAVG.chart({ chain: 'robinhood', pair, token, tf, hours, quoteAddr: d.via ? d.quoteAddr || null : await pairQuote(pair, token).catch(() => null) }, d, 'avg');
+    return shape(d, avgWords(d) || (d && d.via ? 'GeckoTerminal’s candles for this pool' : 'this pool’s own swaps, read from the chain'));
   },
 };
 /* Who is shown the signal dots (owner, 2026-12-11): an admin while they are in testing, verified members once lib/predict.js
@@ -21121,16 +21159,15 @@ const server = http.createServer(async (req, res) => {
         /* a pool on Ethereum or Solana (owner, 2026-10-23): GeckoTerminal's candles and trades, in this chart's shape (lib/multichain.js) */
         const chainQ = String(url.searchParams.get('chain') || 'robinhood').toLowerCase().trim();
         if (chainQ !== 'robinhood') {
-          if (!MC.SCAN_CHAINS.includes(chainQ)) return bad(res, 'unknown chain');
-          // a Uniswap v4 pool on Ethereum is a 32-byte id, not an address (GeckoTerminal serves its candles by that id — measured 2026-10-24)
-          const rawPair = String(url.searchParams.get('pair') || '').trim();
-          const pp = chainQ === 'ethereum' && /^0x[0-9a-f]{64}$/i.test(rawPair) ? { addr: rawPair.toLowerCase() } : MC.parseAddress(rawPair, chainQ);
-          if (!pp) return bad(res, 'bad pool address');
-          const tq = MC.parseAddress(url.searchParams.get('token'), chainQ);   // the token the candles are priced in — GeckoTerminal is asked for exactly that side
+          if (!MC.CHART_CHAINS.includes(chainQ)) return bad(res, 'unknown chain');   // the Scanner's chains, and the others Market Data reads tokens on
+          // a Uniswap v4 pool is a 32-byte id, not an address (GeckoTerminal serves its candles by that id — measured 2026-10-24)
+          const pp = { addr: MC.chartAddress(url.searchParams.get('pair'), chainQ, true) };
+          if (!pp.addr) return bad(res, 'bad pool address');
+          const tq = { addr: MC.chartAddress(url.searchParams.get('token'), chainQ) };   // the token the candles are priced in — GeckoTerminal is asked for exactly that side
           if (!rateLimit('chart:' + clientIp(req), 240, 6e4)) return bad(res, 'slow down', 429);
           const tfq = Object.prototype.hasOwnProperty.call(CHART_TF, url.searchParams.get('tf')) ? url.searchParams.get('tf') : '1h';
           const hoursq = Math.min(720, Math.max(0.02, Number(url.searchParams.get('hours')) || 168));
-          let d = null; try { d = await mc().candles(chainQ, pp.addr, tfq, hoursq, tq ? tq.addr : undefined); } catch (e) { console.error('[chart:' + chainQ + '] ' + String((e && e.message) || e)); }
+          let d = null; try { d = await mc().candles(chainQ, pp.addr, tfq, hoursq, tq.addr || undefined); } catch (e) { console.error('[chart:' + chainQ + '] ' + String((e && e.message) || e)); }
           if (!d) return bad(res, 'could not read the chart source', 502);
           if (d.error) return send(res, 200, { pair: pp.addr, tf: tfq, chain: chainQ, error: d.error, retry: !!d.retry });
           // ?avg: the average of the token's pools, or this pool alone with the pools listed (lib/poolavg.js); a failure there leaves this pool's own chart
@@ -21140,7 +21177,7 @@ const server = http.createServer(async (req, res) => {
         }
         const pair = String(url.searchParams.get('pair') || '').toLowerCase().trim();
         const token = String(url.searchParams.get('token') || '').toLowerCase().trim();
-        if (!/^0x[0-9a-f]{40}$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return bad(res, 'bad pair or token address');
+        if (!/^0x[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(pair) || !/^0x[0-9a-f]{40}$/.test(token)) return bad(res, 'bad pair or token address');   // a v4 pool is a 32-byte id
         /* 90/min was sized for charts that poll every second or two at wide candles. A 1s chart polls
            once a second by design — 60/min from one chart — so two of them open at once tripped it. 240
            is the bucket /api/spot already uses for exactly this, once-a-second reads from one visitor. */
@@ -21151,7 +21188,7 @@ const server = http.createServer(async (req, res) => {
            need short windows — that is what makes them honest — so fractional hours are allowed, with a
            floor of about seventy seconds so the parameter still cannot be used to ask for nothing. */
         const hours = Math.min(720, Math.max(0.02, Number(url.searchParams.get('hours')) || 168));
-        let data; try { data = await buildCandles(pair, token, tf, hours); }
+        let data; try { data = await homeChart(pair, token, tf, hours); }
         catch (e) {
           /* A passing failure answers 200 with { retry: true }: Cloudflare swaps an origin 502's JSON for its own
              "error code: 502", and every 5xx is a red line in the visitor's console. The widget reads retry and asks again. */
@@ -21159,12 +21196,13 @@ const server = http.createServer(async (req, res) => {
           return bad(res, 'could not read the chain', 502);
         }
         if (!data) return bad(res, 'could not read the chain', 502);
+        if (data.error) return send(res, 200, { pair, token, tf, error: data.error, retry: !!data.retry });   // GeckoTerminal's answer about a pool it draws
         const mode = avgMode(url.searchParams.get('avg'));
-        if (mode) { try { data = await POOLAVG.chart({ chain: 'robinhood', pair, token, tf, hours, quoteAddr: await pairQuote(pair, token).catch(() => null) }, data, mode); } catch (e) { console.error('[chart avg] ' + String((e && e.message) || e)); } }
+        if (mode) { try { data = await POOLAVG.chart({ chain: 'robinhood', pair, token, tf, hours, quoteAddr: data.via ? data.quoteAddr || null : await pairQuote(pair, token).catch(() => null) }, data, mode); } catch (e) { console.error('[chart avg] ' + String((e && e.message) || e)); } }
         /* The HTTP cache follows the candle for the same reason the server cache does: thirty seconds in
            front of a one-second chart is thirty stale candles served as live. A stale answer is barely
            cached at all, so the widget's next ask reaches the server once the node answers again. */
-        const maxAge = data.stale ? 5 : CHART_TF[tf] <= 60 ? 2 : 30;
+        const maxAge = data.stale ? 5 : CHART_TF[tf] <= 60 && !data.via ? 2 : 30;
         return send(res, 200, data, { 'Cache-Control': 'public, max-age=' + maxAge });
       }
       /* ----- Market Data (lib/marketdata.js): the page's reads, same-origin. /api/market/scan is the Scanner's route, quiet. ----- */

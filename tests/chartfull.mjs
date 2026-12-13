@@ -13,7 +13,7 @@ const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
 
 try {
-  const APP = read('app.js'), CJ = read('chart.js'), NP = read('newpairs.js'), WL = read('watchlist.js'), WC = read('walletchart.js'),
+  const APP = read('app.js'), CJ = read('chart.js'), FCJ = read('fastchart.js'), NP = read('newpairs.js'), WL = read('watchlist.js'), WC = read('walletchart.js'),
     ADM = read('admin.js'), GM = read('gamify.js'), CSS = read('styles.css'), IDX = read('index.html'), TOUR = read('tour.js');
 
   /* ═══ 1. every chart has the ⤢, in its unit ═══ */
@@ -29,7 +29,7 @@ try {
   check('  ...the switch is the unit (with its title), and its own ⤢ beside the source buttons stands in for the head\'s when another site lists the pool',
     /'<div class="chart-switch" data-pair="' \+ esc\(p\.pair\.address\) \+ '" data-sym="' \+ esc\(p\.token\.symbol \|\| ''\) \+ '" data-chain="' \+ esc\(ch\.slug\) \+ '" data-ds="' \+ esc\(ch\.ds \|\| ''\) \+ '" data-gt="' \+ esc\(ch\.gt \|\| ''\) \+ '" data-cf-unit data-cf-title="/.test(NP)   // the chain rides on the switch too (2026-10-23)
     && /'<div class="chart-src-row">' \+/.test(NP) && /wrap\.classList\.toggle\('has-src', any\);/.test(CJ)
-    && /\.chart-switch\.has-src > \.chart-src-row \{ display: flex;/.test(CSS) && /\.chart-switch\.has-src \.oc-head \.cf-open \{ display: none; \}/.test(CSS) && /\.chart-src-row \{ display: none; \}/.test(CSS));
+    && /\.chart-switch\.has-src > \.chart-src-row \{ display: flex;/.test(CSS) && /\.chart-switch\.has-src \.fc-head \.cf-open \{ display: none; \}/.test(CSS) && /\.chart-src-row \{ display: none; \}/.test(CSS));
   check('  ...every chart is named in the pop-up: $SEND on the home page (its one chart since 2026-11-17), the token\'s symbol elsewhere, "Value over time", the admin chart\'s title',
     /data-cf-title="\$SEND price chart"/.test(IDX) && (IDX.match(/data-cf-title=/g) || []).length === 1 && /data-cf-title="' \+ esc\(p\.token\.symbol \? '\$' \+ p\.token\.symbol \+ ' price chart' : 'Price chart'\) \+ '"/.test(WL)
     && /host\.setAttribute\('data-cf-title', 'Value over time'\);/.test(WC) && /data-cf-unit="clone" data-cf-title="' \+ esc\(title\) \+ '"/.test(ADM));
@@ -39,7 +39,7 @@ try {
     /<figure class="adm-chart ' \+ cls \+ '" data-cf-unit="clone"/.test(ADM) && /'<div class="np-vol-wrap" data-cf-unit="clone" data-cf-title="'/.test(NP)
     && /const full = bd\.length \? '<button class="cf-open"/.test(GM) && /return '<div class="loot"' \+ \(bd\.length \? ' data-cf-unit="clone"/.test(GM) && /'<li class="ll-nudge" data-cf-drop>/.test(GM));
   check('the price chart redraws sharp whenever its own box changes size (opened full screen, put back), not only when the window does',
-    /new ResizeObserver\(\(\) => \{\n        const r = host\.querySelector\('\.oc-canvas'\)\.getBoundingClientRect\(\)/.test(CJ) && /if \(host\._data\) paint\(host, true\);/.test(CJ));
+    /new ResizeObserver\(\(\) => \{ if \(F && !moved1\) span = opens\(\); draw\(\); \}\) : null; if \(ro\) ro\.observe\(stage\);/.test(FCJ) && /host\._ro = new ResizeObserver\(host\._onResize\); host\._ro\.observe\(host\);/.test(CJ));
 
   /* ═══ 2. the viewer ═══ */
   check('the pop-up is a labelled modal dialog, built once on first use, with a "✕ Close" button that says Esc and Back work too',
@@ -75,7 +75,7 @@ try {
     /\.cf \{ position: fixed; inset: 0; z-index: 460;/.test(CSS) && cfZ > tmZ && cfZ > compZ && cfZ < toastZ && cfZ < tipZ && !/showModal\(|requestFullscreen\(/.test(APP.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), [cfZ, tmZ, compZ, toastZ, tipZ].join(' '));
   check('  ...closed, it has no box at all (agegate.js and arcade.js find an open dialog by its box)', /\.cf\[hidden\] \{ display: none; \}/.test(CSS));
   check('  ...the chart takes the room: the plot grows to fill the screen and never under a readable height; an outside chart\'s frame and the wallet chart too',
-    /\.cf \.oc-plot \{ flex: 1 1 auto; min-height: 240px;/.test(CSS) && /\.cf \.oc-canvas \{ position: absolute; inset: 0; width: 100%; height: 100%; \}/.test(CSS)
+    /\.cf \.oc-chart \{ flex: 1 1 auto; display: flex; flex-direction: column; \}/.test(CSS) && /\.cf \.fc-stage \{ flex: 1 1 auto; height: auto; min-height: 240px;/.test(CSS) && /\.cf \.lm-canvas \{ position: absolute; inset: 0; width: 100%; height: 100%; \}/.test(CSS)
     && /\.cf \.chart-embed \{ position: relative; height: auto;/.test(CSS) && /\.cf \.trk-dash \.wc-plot \{ flex: 1 1 auto; aspect-ratio: auto;/.test(CSS)
     && /\.cf \.adm-chart-plot \{ flex: 1 1 auto; height: auto;/.test(CSS) && /\.cf \.np-vol \{ flex: 1 1 auto; height: auto;/.test(CSS) && /\.cf \.cf-open \{ display: none; \}/.test(CSS));
   check('  ...edge to edge on a phone, with a hint to turn it sideways (on a phone only, not a narrow desktop window); a fade in that the ⏸ and reduced motion switch off',
@@ -85,8 +85,8 @@ try {
   check('  ...the ⤢ is a 34px square (44px for a finger), drawn as an icon, never colour alone', /\.cf-open \{ flex: 0 0 auto; display: inline-flex;[^}]*width: 34px; height: 34px;/.test(CSS) && /@media \(pointer: coarse\) \{ \.cf-open \{ width: 44px; height: 44px; \} \}/.test(CSS) && /\.cf-ico \{ display: block; width: 1em; height: 1em; background: currentColor;/.test(CSS));
 
   /* ═══ 4. after the first review (2026-10-14) ═══ */
-  check('Esc is the chart\'s only when it has something to clear (a zoom, a crosshair); otherwise it closes the full-screen view',
-    /else if \(k === 'Home' \|\| \(k === 'Escape' && isZoomed\(host\._view\)\)\) \{ host\._view = defaultView\(\); redraw\(\); \}/.test(CJ)
+  check('Esc on the price chart closes the full-screen view (Home puts a moved chart back); on the wallet chart it clears a crosshair first',
+    /else if \(k === 'Home'\) \{ home\(\); moved\(\); \}/.test(FCJ) && !/'Escape'/.test(FCJ) && !/'Escape'/.test(CJ)
     && /else if \(e\.key === 'Escape'\) \{ if \(C\.hover == null\) return; setHover\(C, null\); e\.preventDefault\(\); return; \}/.test(WC));
   check('  ...a chart moved with moveBefore is restyled where it lands (Chrome kept the pop-up\'s layout on the wallet chart, and its ⤢ hidden)',
     /parent\.moveBefore\(node, before \|\| null\);\n        const d = node\.style\.display; node\.style\.display = 'none'; void node\.offsetWidth; node\.style\.display = d;/.test(APP));
@@ -94,10 +94,10 @@ try {
     /details > summary,iframe,video\[controls\],audio\[controls\],\[tabindex\]/.test(APP) && /document\.addEventListener\('focusin', \(e\) => \{\n    if \(!view \|\| !root \|\| root\.contains\(e\.target\)\) return;/.test(APP)
     && /e\.target\.closest\('#age-gate, \.wc-overlay, \.bp-overlay, #auth-modal, #invite-overlay, #toast-zone, \.tip-bubble'\)/.test(APP));
   check('  ...on a short screen (a phone held sideways) every chart is sized to the room under it, its time axis on screen',
-    /@media \(max-height: 520px\) \{\n  \.cf \{ padding: 0; \}/.test(CSS) && /  \.cf \.oc-plot \{ min-height: 150px; min-height: max\(150px, calc\(100vh - 205px\)\); min-height: max\(150px, calc\(100dvh - 205px\)\); \}/.test(CSS)
+    /@media \(max-height: 520px\) \{\n  \.cf \{ padding: 0; \}/.test(CSS) && /  \.cf \.fc-stage \{ min-height: 150px; min-height: max\(150px, calc\(100vh - 190px\)\); min-height: max\(150px, calc\(100dvh - 190px\)\); \}/.test(CSS)
     && /  \.cf \.chart-embed \{ min-height: 180px;/.test(CSS) && /  \.cf \.trk-dash \.wc-plot \{ min-height: 150px;/.test(CSS) && /  \.cf \.adm-chart-plot \{ min-height: 140px;/.test(CSS) && /  \.cf \.np-vol \{ min-height: 130px;/.test(CSS));
-  check('  ...a resize drops the old crosshair and its words, and decides again whether the transactions tape scrolls (and so is a Tab stop)',
-    /cv\._hover = null; cv\.style\.cursor = '';\n        if \(host\._data\) paint\(host, true\);[^\n]*\n        fitTape\(host\);/.test(CJ) && /draw\(cv, d\); say\(host\);/.test(CJ) && /function fitTape\(host\) \{/.test(CJ) && /requestAnimationFrame\(\(\) => fitTape\(host\)\);/.test(CJ));
+  check('  ...a resize decides again whether the transactions tape scrolls (and so is a Tab stop)',
+    /host\._onResize = \(\) => \{ clearTimeout\(rt\); rt = setTimeout\(\(\) => \{ if \(!host\._dead\) fitTape\(host\); \}, 150\); \};/.test(CJ) && /function fitTape\(host\) \{/.test(CJ) && /requestAnimationFrame\(\(\) => fitTape\(host\)\);/.test(CJ));
   check('  ...each ⤢ is named after its own chart, so two on a page can be told apart',
     /aria-label="Show the ' \+ esc\(host\.closest\('\[data-cf-unit\]'\)\.getAttribute\('data-cf-title'\) \|\| 'price chart'\) \+ ' full screen"/.test(CJ)
     && /aria-label="Show the ' \+ esc\(p\.token\.symbol \? '\$' \+ p\.token\.symbol \+ ' price chart' : 'price chart'\) \+ ' full screen"/.test(NP) && /aria-label="Show the value over time chart full screen"/.test(WC)
@@ -108,8 +108,8 @@ try {
     && /<figcaption>' \+ esc\(title\) \+ ' <small>' \+ esc\(sub\) \+ '<\/small><\/figcaption>' \+\n      '<button class="cf-open"/.test(ADM));
   check('  ...the switch\'s ⤢ stays at the top right on a phone, the source buttons wrapping beside it',
     /\.chart-switch\.has-src > \.chart-src-row \{ display: flex; align-items: flex-start; justify-content: space-between; gap: 0\.5rem; min-width: 0; \}/.test(CSS) && /\.chart-src-row > \.chart-src \{ flex: 0 1 auto; min-width: 0; \}/.test(CSS));
-  check('a price chart is drawn at its own box\'s size (a phone\'s under 240px wide, a sideways phone\'s under 160px tall), not squeezed from a bigger picture',
-    /const W = r\.width >= 1 \? Math\.round\(r\.width\) : 240, H = r\.height >= 1 \? Math\.round\(r\.height\) : 160;/.test(CJ));
+  check('a price chart is drawn at its own box\'s size (a phone\'s under 240px wide, a sideways phone\'s), not squeezed from a bigger picture',
+    /const w = Math\.max\(200, Math\.floor\(stage\.clientWidth\)\), h = Math\.max\(140, Math\.floor\(stage\.clientHeight\)\)/.test(FCJ));
 } catch (e) {
   check('the suite ran to the end', false, e && e.message);
 }

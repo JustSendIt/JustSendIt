@@ -883,6 +883,8 @@
     ethereum: { slug: 'ethereum', name: 'Ethereum', emoji: 'Ξ', color: '#627eea', evm: true, native: 'ETH', explorer: 'https://etherscan.io', paths: { token: '/token/', address: '/address/', tx: '/tx/' }, ds: 'ethereum', gt: 'eth' },
     solana: { slug: 'solana', name: 'Solana', emoji: '◎', color: '#9945ff', evm: false, native: 'SOL', explorer: 'https://solscan.io', paths: { token: '/token/', address: '/account/', tx: '/tx/' }, ds: 'solana', gt: 'solana' },
   };
+  // the other chains Market Data reads tokens on: what a token's chart there needs (lib/multichain.js CHART_ONLY), and nothing else
+  const CHART_META = Object.fromEntries([['base', 'Base', 'base'], ['bsc', 'BSC', 'bsc'], ['arbitrum', 'Arbitrum', 'arbitrum'], ['polygon', 'Polygon', 'polygon_pos'], ['avalanche', 'Avalanche', 'avax'], ['optimism', 'OP Mainnet', 'optimism']].map(([slug, name, gt]) => [slug, { slug, name, ds: slug, gt }]));
   const chainOf = (p) => (p && p.chain && CHAIN_META[p.chain]) ? CHAIN_META[p.chain] : CHAIN_META.robinhood;
   const foreignChain = (p) => chainOf(p).slug !== 'robinhood';
   function tokVars(p) {
@@ -1116,7 +1118,8 @@
     // minus the tracking surface and the extra hop. Dexscreener's and CoinGecko's are a tap away, never loaded unasked.
     const dex = p.links && p.links.dex;   // a stored snapshot can carry no link (the server drops any that is not plain http/https)
     // the whole switch is what opens full screen (ChartFull, app.js): ours, or the outside chart picked, with the buttons to swap
-    const ch = chainOf(p), far = foreignChain(p);
+    // a chain only Market Data reads (CHART_META) has a chart and no Scanner page; a v4 pool is a 32-byte id, drawn from GeckoTerminal on every chain
+    const ch = CHART_META[p.chain] || chainOf(p), far = ch.slug !== 'robinhood' || /^0x[0-9a-f]{64}$/i.test(p.pair.address);
     return '<div class="chart-switch" data-pair="' + esc(p.pair.address) + '" data-sym="' + esc(p.token.symbol || '') + '" data-chain="' + esc(ch.slug) + '" data-ds="' + esc(ch.ds || '') + '" data-gt="' + esc(ch.gt || '') + '" data-cf-unit data-cf-title="' + esc(p.token.symbol ? '$' + p.token.symbol + ' price chart' : 'Price chart') + '">' +
       // the source row shows only where another site lists the pool (chart.js applySources sets .has-src); its ⤢ then stands in
       // for the one in our chart's head, so a Dexscreener or CoinGecko view can go full screen too
@@ -2103,7 +2106,8 @@
         : '<div class="np-contract" data-dash="1" data-token="' + esc(t.address) + '" data-pair="' + esc(pr.address || '') + '"><p class="np-contract-load"><span class="np-live-dot" aria-hidden="true"></span> Reading the contract code…</p></div>'),
       addrRowsHTML(p) + (foreignChain(p) || !tgTokenLink(t.address) ? '' : '<p class="np-tg-row">' + tgTokenLink(t.address) + '</p>'), '📋 Token, pool and deployer addresses');
     const cScore = ns ? '' : dashCard(u, 'score', hc, '🎯 Score breakdown', breakdownHTML(p, true), '', '', '<b' + ratingInk(health) + '>' + health + '</b>/100');   // a real-world asset: no score to break down
-    const cChart = dashCard(u, 'chart', hc, '📈 Price chart', chartHTML(p));
+    // opts.chartAt: the page already has this token's chart, in the element of that id; the pools' 📈 Chart buttons work that one
+    const cChart = opts.chartAt ? '' : dashCard(u, 'chart', hc, '📈 Price chart', chartHTML(p));
     const flow = flowHTML(p);
     const cActivity = dashCard(u, 'activity', hc, '🔁 Trading activity',
       (flow || noTradesHTML(p)) + (p.indexed ? volWrapHTML(p, 'Volume by window') : ''),
@@ -2147,7 +2151,7 @@
       (socialsHTML(p) || '<p class="tkd-note">No website or socials are listed for this token.</p>') + brandStatusHTML(p));
 
     dashLast.set(t.address, p);   // for the pools card's chart switch (mountDashboard reads it back by the token)
-    return '<div class="tkd" data-token="' + esc(t.address) + '" data-pair="' + esc(pr.address || '') + '" data-chain="' + esc(chainOf(p).slug) + '" style="' + tokVars(p) + '">' +
+    return '<div class="tkd" data-token="' + esc(t.address) + '" data-pair="' + esc(pr.address || '') + '" data-chain="' + esc(chainOf(p).slug) + '"' + (opts.chartAt ? ' data-chart-at="' + esc(opts.chartAt) + '"' : '') + ' style="' + tokVars(p) + '">' +
       '<div class="tkd-in">' +
         head + (opts.meta ? '<div class="tkd-meta">' + opts.meta + '</div>' : '') + flagstripHTML(p) + stats + acts +
         // source order is the phone's reading order: the chart and the trading, then the safety read, the contract, the market,
@@ -2170,6 +2174,7 @@
   }
   // everything a freshly inserted dashboard needs to come alive: the ring, the chart, the community slot,
   // the contract read (straight away — it is not behind a pop-down here) and the ☆ state
+  const samePool = (a, b) => (/^0x/i.test(String(a)) ? String(a).toLowerCase() === String(b || '').toLowerCase() : a === b);   // a Solana address is case-sensitive
   function mountDashboard(root) {
     if (!root) return;
     animateRings(root);
@@ -2179,9 +2184,12 @@
       if (dash._poolsWired) return; dash._poolsWired = true;
       dash._pair = dashLast.get(dash.dataset.token) || null;
       if (dashLast.size > 50) dashLast.delete(dashLast.keys().next().value);
+      const mark = (addr) => dash.querySelectorAll('[data-pool-chart]').forEach((x) => { const on = samePool(x.dataset.poolChart, addr); x.setAttribute('aria-pressed', String(on)); x.textContent = on ? '📈 Charted' : '📈 Chart'; x.closest('.tkd-pool').classList.toggle('is-on', on); });
+      const at = dash.dataset.chartAt && document.getElementById(dash.dataset.chartAt), drawn = at && at.querySelector('.onchain-chart');
+      if (drawn) mark(drawn.dataset.pair);   // the page's own chart may have opened on another pool than this read's
       dash.addEventListener('click', (e) => {
         const b = e.target.closest('[data-pool-chart]'); if (!b || !dash.contains(b)) return;
-        const card = dash.querySelector('.tkd-card--chart .tkd-card-b'); if (!card) return;
+        const away = dash.dataset.chartAt ? document.getElementById(dash.dataset.chartAt) : null, card = away || dash.querySelector('.tkd-card--chart .tkd-card-b'); if (!card) return;
         const p2 = dash._pair; if (!p2) return;
         const q = Object.assign({}, p2, { pair: Object.assign({}, p2.pair, { address: b.dataset.poolChart, quoteSymbol: b.dataset.poolQuote || p2.pair.quoteSymbol }), links: Object.assign({}, p2.links, { dex: b.dataset.poolUrl || null }) });
         // the chart being replaced is torn down first — its poll timer, observer and listeners (chart.js OnChainChart.destroy) —
@@ -2189,7 +2197,8 @@
         if (window.OnChainChart && OnChainChart.destroy) card.querySelectorAll('.onchain-chart').forEach((h) => OnChainChart.destroy(h));
         card.innerHTML = chartHTML(q);
         mountCharts(card);
-        dash.querySelectorAll('[data-pool-chart]').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', String(on)); x.textContent = on ? '📈 Charted' : '📈 Chart'; x.closest('.tkd-pool').classList.toggle('is-on', on); });
+        if (away) away.scrollIntoView({ block: 'nearest' });
+        mark(b.dataset.poolChart);
         if (window.announce) announce('Chart switched to the ' + (b.dataset.poolQuote || '') + ' pool.');
       });
     });
@@ -3674,6 +3683,7 @@
     detailHTML: (p, opts) => bodyHTML(p, (opts && opts.sections) || { why: true, chart: true, score: true, market: true, activity: false, holders: false, contract: false }, Object.assign({}, opts)),
     // the dashboard — the default view wherever someone reads more about a token; insert it, then call mountDashboard(root)
     dashboardHTML,
+    chartHTML,   // a token's chart alone, with its source switch (Market Data's token view): insert it, then mountOnChainCharts(root)
     mountDashboard,
     animateRings,
     bundleSummaryHTML,   // bundlers.js redraws the bundler card with these when a read comes back
