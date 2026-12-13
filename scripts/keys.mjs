@@ -45,6 +45,7 @@ try {
 } catch {}
 const DATA_DIR = process.env.JSI_DATA_DIR || path.join(ROOT, 'data');
 const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups');
+const ESCROW_MIRROR = K.mirrorDirOf(process.env.KEY_ESCROW_MIRROR);
 const RING = process.env.DATA_KEY_FILE ? path.resolve(process.env.DATA_KEY_FILE) : null;
 const PORT = process.env.PORT || 8642;
 const [cmd, ...rest] = process.argv.slice(2);
@@ -125,7 +126,7 @@ if (cmd === 'status') {
   try { dbId = K.ensureDbId(d); } finally { d.close(); }
   const fresh = K.newRingFromLegacy(kf.key); fresh.owner = { dbId, dataDir: fs.realpathSync(DATA_DIR) };
   markBackups(dbFile, dbId);
-  const ring = K.writeRing(RING, fresh, { escrowDir: path.join(BACKUP_DIR, 'keyring-escrow') });
+  const ring = K.writeRing(RING, fresh, { escrowDir: path.join(BACKUP_DIR, 'keyring-escrow'), escrowMirror: ESCROW_MIRROR });
   console.log('✓ ' + RING + ' is now a keyring (data key 1 = the old key, fingerprint ' + K.fingerprint(kf.key) + '; index epoch 0). Generation ' + ring.generation + '.');
   console.log('  The previous file is kept beside it as keyring.prev.json until the first key is dropped.');
   console.log('  Owner: the database in ' + ring.owner.dataDir + ' — the only one that rotates this ring. Any other server reading it only decrypts.');
@@ -141,7 +142,7 @@ if (cmd === 'status') {
   const r = JSON.parse(JSON.stringify(kf.ring)), before = r.owner ? r.owner.dataDir : 'none';
   r.owner = { dbId, dataDir: fs.realpathSync(DATA_DIR) };
   markBackups(dbFile, dbId);
-  K.writeRing(RING, r, { escrowDir: path.join(BACKUP_DIR, 'keyring-escrow') });
+  K.writeRing(RING, r, { escrowDir: path.join(BACKUP_DIR, 'keyring-escrow'), escrowMirror: ESCROW_MIRROR });
   console.log('✓ owner: ' + before + ' → ' + r.owner.dataDir + '. Only a server on this database rotates the keyring now; make sure no server still runs on the old one.');
 } else if (cmd === 'escrow-init') {
   needRing();
@@ -169,6 +170,7 @@ if (cmd === 'status') {
   if (json) {
     const sealed = K.escrowWrite(path.join(BACKUP_DIR, 'keyring-escrow'), e.pub, json, kf.ring.generation);
     if (K.escrowOpen(e.priv, fs.readFileSync(sealed)).toString('utf8') !== json) die('the sealed copy did not open again — escrow is NOT set up');
+    K.escrowMirror(path.join(BACKUP_DIR, 'keyring-escrow'), ESCROW_MIRROR);
   }
   if (toFile) {
     const fd = fs.openSync(toFile, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);

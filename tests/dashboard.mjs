@@ -151,7 +151,8 @@ try {
     const blocked = SRC.match(/const READONLY_BLOCKED = \[[\s\S]*?\];/);
     check('EXTRACT READONLY_BLOCKED', !!blocked);
     const b = blocked ? blocked[0] : '';
-    for (const item of ['Playing Rocket Run', 'Minting a Data API key', 'Editing your profile',
+    check('  ...and no longer a game that is gone (Rocket Run, retired 2026-11-29)', !/Rocket Run/.test(b));
+    for (const item of ['Minting a Data API key', 'Editing your profile',
                         'Uploading images or video', 'Starting, joining or posting in a community',
                         'Creating or voting on proposals'])
       check('blocked list names: ' + item, b.includes(item));

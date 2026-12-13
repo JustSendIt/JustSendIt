@@ -135,7 +135,7 @@
         stat('Next index key', k.schedule.indexEveryDays ? esc(until(k.nextIndexAfter)) + ', at ' + esc(k.schedule.atHour) + ':00 server time (restarts the site for about 10 s)' : 'off') +
         stat('Old data keys still held', old.length ? old.map((x) => '#' + esc(x.id)).join(', ') + ' — dropped once nothing needs them' : 'none') +
         stat('Keys dropped so far', esc(k.droppedKeys) + (k.lastDroppedAt ? ' · last ' + esc(ageOf(k.lastDroppedAt)) : '')) +
-        stat('Escrow copy of the keyring', k.escrow.configured ? '✅ set up' + (k.escrow.lastSealedAt ? ' · last sealed ' + esc(ageOf(k.escrow.lastSealedAt)) : '') : (k.escrow.allowedWithout ? '⚠️ not set up — the key volume is the only copy' : '⚠️ not set up — rotation paused')) +
+        stat('Escrow copy of the keyring', k.escrow.configured ? '✅ set up' + (k.escrow.lastSealedAt ? ' · last sealed ' + esc(ageOf(k.escrow.lastSealedAt)) : '') + (k.escrow.mirror ? (k.escrow.mirror.error ? ' · ⚠️ second folder: ' + esc(k.escrow.mirror.error) : ' · second folder ✅ ' + (k.escrow.mirror.lastAt ? esc(ageOf(k.escrow.mirror.lastAt)) : 'nothing yet')) : '') : (k.escrow.allowedWithout ? '⚠️ not set up — the key volume is the only copy' : '⚠️ not set up — rotation paused')) +
         (k.indexFlipFailed ? stat('Last index rotation', '⚠️ did not run, ' + esc(ageOf(k.indexFlipFailed.at)) + ': ' + esc(k.indexFlipFailed.why) + ' — tried again tomorrow') : '') +
         stat('Backup files on the current key', lm ? (files.length - failed.length - foreign.length) + ' of ' + files.length + (failed.length || blocked.length ? '' : ' ✅') +
           (failed.length ? ' · ⚠️ could not check: ' + failed.map((f) => esc(f.file) + ' (' + esc(f.why || '') + ')').join('; ') : '') +

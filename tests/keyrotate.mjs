@@ -133,6 +133,30 @@ function scrubRule(t, list) {
   check('  ...and a JSON list of indexes moves element by element', K.rewrapValue(jspec, JSON.stringify([h0, 'x']), R, 0, 1) === JSON.stringify([h1, 'x']));
   const e = K.escrowKeygen(), sealed = K.escrowSeal(e.pub, 'ring');
   check('escrow: a sealed ring opens with the recovery key and with no other', K.escrowOpen(e.priv, sealed).toString() === 'ring' && (() => { try { K.escrowOpen(K.escrowKeygen().priv, sealed); return false; } catch { return true; } })());
+  // the second folder for the sealed copies (KEY_ESCROW_MIRROR): same bytes, 600, the same keep time, and it can only warn
+  { const md = path.join(T, 'mirror'), kv = path.join(md, 'kv'), A = path.join(md, 'a'), B = path.join(md, 'b'); fs.mkdirSync(kv, { recursive: true, mode: 0o700 });
+    const rf = path.join(kv, 'data_key'); fs.writeFileSync(rf, key.toString('hex') + '\n', { mode: 0o600 }); fs.writeFileSync(path.join(kv, 'escrow.pub'), e.pub + '\n');
+    const warn = console.warn, said = []; console.warn = (x) => said.push(String(x));
+    const ls = (x) => fs.readdirSync(x).filter((n) => n.endsWith('.jsie')).sort(), age = (p, days) => { const t = new Date(Date.now() - days * 864e5); fs.utimesSync(p, t, t); };
+    try {
+      let r = K.writeRing(rf, ring, { escrowDir: A });                       // sealed before there was a second folder
+      age(path.join(A, ls(A)[0]), 2);
+      r = K.writeRing(rf, r, { escrowDir: A, escrowMirror: B });
+      const b1 = ls(B);
+      check('KEY_ESCROW_MIRROR: each sealed ring is written to the second folder too — the same bytes, mode 600 in a 700 folder, and it opens with the recovery key', b1.length === 1 && ls(A).length === 2 && fs.readFileSync(path.join(B, b1[0])).equals(fs.readFileSync(path.join(A, b1[0]))) && (fs.statSync(path.join(B, b1[0])).mode & 0o777) === 0o600 && (fs.statSync(B).mode & 0o777) === 0o700
+        && JSON.parse(K.escrowOpen(e.priv, fs.readFileSync(path.join(B, b1[0])))).generation === r.generation && said.length === 0, JSON.stringify([b1, ls(A), said]));
+      fs.renameSync(B, B + '.away'); fs.writeFileSync(B, 'a file in the way');
+      const r3 = K.writeRing(rf, r, { escrowDir: A, escrowMirror: B });
+      check('  ...a second folder that cannot be written only warns: the ring changes, the first copy is there, and the reason is kept for /admin', r3.generation === r.generation + 1 && K.readKeyFile(rf).ring.generation === r3.generation && ls(A).length === 3 && said.length === 1 && /second folder \(KEY_ESCROW_MIRROR\)/.test(said[0]) && !!K.escrowMirrorError(), JSON.stringify(said));
+      fs.unlinkSync(B); fs.renameSync(B + '.away', B); fs.writeFileSync(path.join(B, 'READ ME.txt'), 'mine');
+      const gone = path.join(B, 'escrow-g0-2025-01-01T000000000Z.jsie'); fs.writeFileSync(gone, 'x'); 
+      K.writeRing(rf, r3, { escrowDir: A, escrowMirror: B });
+      check('  ...once it works again it gets the copy it missed too, and the reason clears', ls(A).slice(-3).every((n) => ls(B).includes(n)) && K.escrowMirrorError() === null, JSON.stringify([ls(A), ls(B)]));
+      age(gone, 366); K.escrowMirror(A, B);
+      check('  ...a copy past the same 365 days goes; nothing else in the folder is touched', !fs.existsSync(gone) && fs.readFileSync(path.join(B, 'READ ME.txt'), 'utf8') === 'mine' && ls(B).length >= 3);
+      check('  ...the first folder itself is refused as the second; unset means none; ~ is the home folder', /already in/.test(K.escrowMirror(A, A) || '') && K.escrowMirror(A, K.mirrorDirOf('')) === null && K.mirrorDirOf('~/x') === path.join(os.homedir(), 'x') && K.mirrorDirOf(' ') === null);
+      K.escrowMirror(A, B);
+    } finally { console.warn = warn; } }
   // the ring file: atomic write, prev copy, checksum, permissions, lock, the test guard
   const d = path.join(T, 'unit'); fs.mkdirSync(d, { mode: 0o700 });
   const f = path.join(d, 'data_key'); fs.writeFileSync(f, key.toString('hex') + '\n', { mode: 0o600 });
@@ -275,7 +299,7 @@ async function freePort() {
 const PORT = await freePort(), BASE = 'http://localhost:' + PORT;
 const ENV = { ...process.env, PORT: String(PORT), JSI_DATA_DIR: DATA, DATA_DIR: DATA, BASE_URL: BASE, NODE_ENV: 'test', SEED_INVITE_CODE: '12345', TOS_GATE: '1',
   TRUST_PROXY: '1', TRUST_PROXY_FROM: 'loopback', SEED_CODES_OPEN: '1', ADMIN_USER_IDS: '', RPC_URL: 'http://127.0.0.1:9/',
-  DATA_KEY: '', DATA_KEY_FILE: KEYFILE, BACKUP_DIR: BK, KEY_ROTATE_EXTRA_DBS: EXTRA, KEY_MAINT_DELAY_MS: '200', KEY_TICK_SEC: '1',
+  DATA_KEY: '', DATA_KEY_FILE: KEYFILE, BACKUP_DIR: BK, KEY_ESCROW_MIRROR: path.join(T, 'escrow-mirror'), KEY_ROTATE_EXTRA_DBS: EXTRA, KEY_MAINT_DELAY_MS: '200', KEY_TICK_SEC: '1',
   KEY_DROP_GRACE_MIN: '0', IDX_ROTATE_DAYS: '0', KEY_ROTATE_HOURS: '24', JSI_ROTATE_CRASH_AT: '' };
 let proc = null, log = '';
 async function start(extra = {}) {
@@ -516,6 +540,8 @@ try {
   const escFiles = fs.readdirSync(path.join(BK, 'keyring-escrow')).sort();
   const opened = escFiles.map((n) => { try { return K.validateRing(JSON.parse(K.escrowOpen(ESCROW_PRIV, fs.readFileSync(path.join(BK, 'keyring-escrow', n))).toString())); } catch { return null; } });
   check('  ...every keyring change was sealed to escrow, and a sealed copy from before the drop still holds key 1', escFiles.length >= 3 && opened.every(Boolean) && opened.some((r) => r.dek.keys.some((k) => k.id === 1 && k.hex === K1.toString('hex'))), escFiles.length);
+  { const M = path.join(T, 'escrow-mirror'), mir = fs.existsSync(M) ? fs.readdirSync(M).sort() : [];
+    check('  ...and to the second folder the .env names (KEY_ESCROW_MIRROR): the server and scripts/keys.mjs both write it, byte for byte', mir.length >= 3 && mir.every((n) => fs.readFileSync(path.join(M, n)).equals(fs.readFileSync(path.join(BK, 'keyring-escrow', n)))) && mir.includes(escFiles[escFiles.length - 1]), mir.length + ' of ' + escFiles.length); }
   let k2 = keysNow(); k2.setEpoch(1);
   check('every seeded index now matches under epoch 1 — including the IP indexes and the award marker for a wallet no longer linked', expectIndexes(k2, 1, uid).length === 0, expectIndexes(k2, 1, uid).join(', '));
   const PLAIN1 = plainOf(k2);

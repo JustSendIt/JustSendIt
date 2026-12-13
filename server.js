@@ -1803,6 +1803,7 @@ function histRestore(r, adminId) {
    The backups and dropping old keys follow once the site is up (part 2, beside the backups). */
 const KEY_BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups');   // = BACKUP_DIR, which is declared further down
 const KEY_ESCROW_DIR = path.join(KEY_BACKUP_DIR, 'keyring-escrow');
+const KEY_ESCROW_MIRROR = KEYLIB.mirrorDirOf(process.env.KEY_ESCROW_MIRROR);   // a second folder for the sealed copies (optional), for a disk that is itself backed up
 const KEY_TEST_CRASH = process.env.NODE_ENV === 'test' ? String(process.env.JSI_ROTATE_CRASH_AT || '') : '';   // tests/keyrotate.mjs kills a rotation at each step
 const KEY_ROT = { lastError: null, lastMaintenance: null, boot: [], restarting: false };
 const keyRotWhy = (e) => String((e && e.message) || e).slice(0, 300);
@@ -1820,7 +1821,7 @@ function keyRingWrite(mutate, opts = {}) {
   try { const disk = KEYLIB.readKeyFile(KEY_RING_FILE); if (disk.kind === 'ring' && disk.ring.sha256 !== base.sha256) { if (keyIdsOf(disk.ring) !== keyIdsOf(base)) throw new Error('the keyring on disk no longer matches the keys this server holds — restart the server before rotating'); base = disk.ring; } } catch (e) { if (/no longer matches/.test(e.message)) throw e; }
   const next = JSON.parse(JSON.stringify(base));
   mutate(next);
-  const written = KEYLIB.writeRing(KEY_RING_FILE, next, { escrowDir: KEY_ESCROW_DIR, dropping: !!opts.dropping, crashAt: KEY_TEST_CRASH });
+  const written = KEYLIB.writeRing(KEY_RING_FILE, next, { escrowDir: KEY_ESCROW_DIR, escrowMirror: KEY_ESCROW_MIRROR, dropping: !!opts.dropping, crashAt: KEY_TEST_CRASH });
   KEYS.adopt(written);
   return written;
 }
@@ -15006,12 +15007,16 @@ function competitionRows(win) {
 
      'decay' is excluded because it is a NEGATIVE base: a penalty for being away was being subtracted from
      the race total as though the account had done negative work that week, on top of the Send Power it
-     had already cost them. A week's standing counts what you did, and doing nothing is worth zero. */
+     had already cost them. A week's standing counts what you did, and doing nothing is worth zero.
+
+     Arcade results (games, a free stack made real, poker, Paper Perps) carry comp_amount 0 but no comp_base, so until
+     2026-12-13 the COALESCE counted their win or loss in full: a member down at the tables left the board. Found before
+     2026-W50 settled; tests/weekrace.mjs holds every such kind out. */
   return db.prepare(`SELECT u.id, u.username, u.avatar, u.avatar_img, u.accent, u.og_tier,
       SUM(COALESCE(e.comp_base, e.base)) pts, COUNT(*) n       -- what you DID: every boost, prize and position-size scaling taken out
     FROM points_events e JOIN users u ON u.id = e.user_id
     WHERE e.created_at >= ? AND e.created_at < ? AND u.system = 0
-      AND e.kind NOT IN ('commxp','convxp','commact','decay','squadxp')  -- community/squad XP is not Send Power; decay is not an action
+      AND e.kind NOT IN ('commxp','convxp','commact','decay','squadxp','arcade','arcade_free','poker','perps')  -- community/squad XP is not Send Power; decay is not an action; a game's or a paper trade's result is not work
     GROUP BY e.user_id HAVING pts > 0 ORDER BY pts DESC, u.id ASC`).all(win.startsAt, win.endsAt)
     .map((r, i, arr) => { // competition ranking: ties share a rank, as the all-time board does
       let rank = i + 1; while (rank > 1 && arr[rank - 2].pts === r.pts) rank--;
@@ -16812,7 +16817,7 @@ const READONLY_BLOCKED = [
   'Posting', 'Commenting', 'Reacting', 'Upvoting / downvoting', 'Following',
   'Tracking wallets', 'Editing your profile or wall', 'Uploading images or video',
   'Starting, joining or posting in a community', 'Creating or voting on proposals',
-  'Playing Rocket Run', 'Minting a Data API key',
+  'Minting a Data API key',
 ];
 
 // in-memory behavioral windows (the durable restriction lives in the DB). Heavy = content creation
@@ -23751,7 +23756,8 @@ function keyStatus() {
     nextDataAt: KEY_ROTATE_HOURS > 0 && dataAt ? dataAt + KEY_ROTATE_HOURS * 3600e3 : null,
     nextIndexAfter: IDX_ROTATE_DAYS > 0 ? (idxAt || t) + (idxAt ? IDX_ROTATE_DAYS * 864e5 : 0) : null,
     schedule: { dataEveryHours: KEY_ROTATE_HOURS, indexEveryDays: IDX_ROTATE_DAYS, atHour: KEY_ROTATE_HOUR, dropGraceMinutes: Math.round(KEY_DROP_GRACE_MS / 60e3) },
-    escrow: { configured: !!(KEY_RING_FILE && KEYLIB.readEscrowPub(KEY_RING_FILE)), allowedWithout: process.env.KEY_ROTATE_WITHOUT_ESCROW === '1', lastSealedAt: KEYLIB.lastEscrowAt(KEY_ESCROW_DIR) },
+    escrow: { configured: !!(KEY_RING_FILE && KEYLIB.readEscrowPub(KEY_RING_FILE)), allowedWithout: process.env.KEY_ROTATE_WITHOUT_ESCROW === '1', lastSealedAt: KEYLIB.lastEscrowAt(KEY_ESCROW_DIR),
+      mirror: KEY_ESCROW_MIRROR ? { lastAt: KEYLIB.lastEscrowAt(KEY_ESCROW_MIRROR), error: KEYLIB.escrowMirrorError() } : null },
     paused: !KEY_RING_FILE ? 'single key: nothing rotates (scripts/keys.mjs init, DEPLOY.md)' : !KEY_OWNER ? KEY_NOT_OWNER_WHY : !keyEscrowOk() ? 'no escrow key (scripts/keys.mjs escrow-init)' : null,
     owner: KEY_OWNER,
     indexFlipFailed: (() => { try { return JSON.parse(KEYLIB.getMeta(db, 'idx_flip_failed') || 'null'); } catch { return null; } })(),
@@ -24610,6 +24616,7 @@ function productionChecks() {
   }
 }
 
+if (KEY_OWNER && KEY_ESCROW_MIRROR) KEYLIB.escrowMirror(KEY_ESCROW_DIR, KEY_ESCROW_MIRROR);   // the newest sealed copy, and a warning now rather than at the next rotation if that folder is no good
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => { console.log(`🚀 JustSendIt running at ${BASE_URL}`); console.log('🔐 Encryption key: ' + DATA_KEY_SOURCE + (KEY_RING_FILE ? ' (keyring: data key ' + KEYS.current + ', index epoch ' + KEYS.epoch + (!KEY_OWNER ? ', READ ONLY: ' + KEY_NOT_OWNER_WHY : (KEY_ROTATE_HOURS ? ', rotates every ' + KEY_ROTATE_HOURS + ' h' : ', data key rotation off') + (IDX_ROTATE_DAYS ? ', index every ' + IDX_ROTATE_DAYS + ' d' : '') + (keyEscrowOk() ? '' : ', PAUSED: no escrow')) + ')' : ' (single key, no rotation)') + ' · backups: ' + BACKUP_DIR + (BACKUP_OFF_VOLUME ? ' (separate volume)' : ' (same volume as the data)') + ' · admins: ' + ADMIN_USER_IDS.size + ' · Node ' + process.version); for (const x of KEY_ROT.boot) console.log('🔐 ' + x); if (KEY_ROT.lastError) console.error('🔴 ' + KEY_ROT.lastError); productionChecks(); tgStart().catch(() => {}); setTimeout(() => { seedOfficialCommunities().then(seedDemoCommunity).catch(() => {}).then(() => seedOfficialSquadLater()); }, 2500).unref(); });
 
 // The New Pairs Radar is a members' view on Send Dex (dex.html; it was the Scanner page's tab) — no background refresher runs, so

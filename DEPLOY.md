@@ -378,7 +378,8 @@ is then deleted from the ring, so a copy stops opening anything soon after it is
   only to a real terminal: anywhere else (a chat with an assistant, whose `!` commands are saved in its transcript, or a
   log) it refuses unless `--to FILE` names a new file to write the key into instead. From
   then on every change to the ring is sealed with the public key into `BACKUP_DIR/keyring-escrow/`; with the recovery
-  key, `node scripts/keys.mjs escrow-open FILE OUT` gets any of them back. Without escrow the keyring is the only copy,
+  key, `node scripts/keys.mjs escrow-open FILE OUT` gets any of them back. If that volume is in no backup of its own, set
+  `KEY_ESCROW_MIRROR` to a folder that is: each sealed copy goes there too (a failure there only warns). Without escrow the keyring is the only copy,
   so rotation refuses to run unless `KEY_ROTATE_WITHOUT_ESCROW=1` says you accept that — and then a backup copied off
   this machine stops opening after the next rotation (its key is dropped a day later), because no sealed ring travels
   with it.
