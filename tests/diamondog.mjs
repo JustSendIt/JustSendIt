@@ -58,8 +58,8 @@ try {
   /* revocation is by tier since 2026-11-17, and since the owner's "Drop to Silver" the same day a sell-out of $SEND ends Diamond
      (and Gold) for good while a sell-out of $GWC alone drops them to what $SEND alone earns (tests/ogsilver.mjs runs both) */
   check('Diamond (and Gold) need both coins; selling out of $SEND loses them for good, selling out of $GWC alone drops them (ogLoss)', /const OG_TIER_NEEDS = \{ 4: \['SEND', 'GWC'\], 3: \['SEND', 'GWC'\],/.test(SRC)
-    && /if \(sendTok <= OG_DUST \|\| gwcTok <= OG_DUST\) ogAfterHolderRead\(userId, sendTok, gwcTok\);/.test(SRC)
-    && /const loss = ogLoss\(gone\);\n\s+if \(loss === 'revoke'\) \{\n\s+db\.prepare\('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = \?'\)/.test(SRC)
+    && /if \(sendTok <= OG_DUST \|\| gwcTok <= OG_DUST\) ogAfterHolderRead\(userId, sendTok, gwcTok, was\);/.test(SRC)
+    && /const loss = ogLoss\(sold\);\n\s+if \(loss === 'revoke'\) \{\n\s+db\.prepare\('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = \?'\)/.test(SRC)
     && /return gone\.includes\('SEND'\) \? 'revoke' : 'drop';/.test(SRC));
 
   /* ═══ 2. the decision, on fixed inputs ═══ */
@@ -141,7 +141,7 @@ try {
       'ogGrantText', 'ogRevokedText', 'ogDropText', 'ogRestoreText', 'ogHeldThrough',
       // what checkOg and the lift reach since the 2026-11-18 OG review: the drop proven by the badge's own grant, the pause's continuity, their notes
       'ogDropPick', 'ogDropOffText', 'ogGoldHeldBack', 'ogPauseHeld', 'ogResumeText', 'ogPauseSilverText', 'ogPauseRevokedText', 'ogDiamondText'];
-    const SYNC = ['ogRequalify', 'ogAgain', 'ogOnLink', 'ogRevokedWallets', 'ogRevokedWalletRows', 'ogBoughtFacts', 'ogRaiseOnLink'];
+    const SYNC = ['ogWatchOf', 'ogRequalify', 'ogAgain', 'ogOnLink', 'ogRevokedWallets', 'ogRevokedWalletRows', 'ogBoughtFacts', 'ogRaiseOnLink'];
     const ASYNC = ['checkOg', 'liftOgSilver', 'grantDiamondUpgrade', 'restoreOg', 'linkWalletTo'];
     const missing = [...PURE, ...SYNC].filter((n) => !fnSrc(n)).concat(ASYNC.filter((n) => !asyncSrc(n)));
     check('linkWalletTo, checkOg, grantDiamondUpgrade and the Diamond-on-link steps can be lifted out of server.js', !missing.length, missing.join(', '));
@@ -167,7 +167,7 @@ try {
       mem.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, og INTEGER NOT NULL DEFAULT 0, og_tier INTEGER NOT NULL DEFAULT 0, og_revoked INTEGER NOT NULL DEFAULT 0,
         og_diamond_at INTEGER, og_lift INTEGER NOT NULL DEFAULT 0, og_buy_ms INTEGER NOT NULL DEFAULT 0, og_checked_at INTEGER NOT NULL DEFAULT 0, og_dq INTEGER NOT NULL DEFAULT 0,
         og_try_at INTEGER NOT NULL DEFAULT 0, system INTEGER NOT NULL DEFAULT 0, og_requal INTEGER NOT NULL DEFAULT 0, og_cap INTEGER NOT NULL DEFAULT 0,
-        og_recheck INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER, og_paused_tier INTEGER NOT NULL DEFAULT 0, og_paused_at INTEGER NOT NULL DEFAULT 0);
+        og_recheck INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER, og_paused_tier INTEGER NOT NULL DEFAULT 0, og_paused_at INTEGER NOT NULL DEFAULT 0, og_watch TEXT);
         CREATE TABLE identities (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, type TEXT, addr TEXT, identifier_enc TEXT, linked_at INTEGER);
         CREATE TABLE og_claims (addr_idx TEXT PRIMARY KEY, user_id INTEGER NOT NULL, tier INTEGER NOT NULL, claimed_at INTEGER NOT NULL);`);
       const notes = [];
@@ -184,9 +184,9 @@ try {
         _ogScanning: new Set(), _ogRescan: new Set(), _ogRescanLink: new Set(),
         // what else linkWalletTo touches — stubbed: the link's alert, sessions, points, holdings caches, the participation check
         sudoOthersOff: () => {}, forgetHoldings: () => {}, refreshSupplyForUser: () => {}, erc20Balance: async () => 0n, awardPoints: () => {}, PTS: { connect_wallet: 0 },
-        restrictionOf: () => null, probationOf: () => null, balCache: new Map(), needsHolderProof: () => false, queueHolderProof: () => {},
+        restrictionOf: () => null, probationOf: () => null, balCache: new Map(), needsHolderProof: () => false, queueHolderProof: () => {}, refreshHolder: async () => null,
       };
-      const K = new Function(...Object.keys(E), [...PURE.map(fnSrc), ...SYNC.map(fnSrc), ...ASYNC.map(asyncSrc)].join('\n') + '\nreturn { checkOg, linkWalletTo };')(...Object.values(E));
+      const K = new Function(...Object.keys(E), ['const ogRec = ' + constSrc('ogRec') + ';', ...PURE.map(fnSrc), ...SYNC.map(fnSrc), ...ASYNC.map(asyncSrc)].join('\n') + '\nreturn { checkOg, linkWalletTo };')(...Object.values(E));
       let uid = 0;
       const link = (id, w) => mem.prepare("INSERT INTO identities (user_id, type, addr, identifier_enc) VALUES (?, 'wallet', ?, ?)").run(id, w, w);   // no link time: a legacy row
       return {

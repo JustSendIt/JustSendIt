@@ -994,6 +994,14 @@ for (const col of [
   "ALTER TABLE users ADD COLUMN redeem_hold_until INTEGER NOT NULL DEFAULT 0",// probation end: must hold the bought $SEND until this ms (0 = not in probation)
   "ALTER TABLE users ADD COLUMN redeem_floor REAL NOT NULL DEFAULT 0",        // $SEND balance that must be maintained through probation (sell below → penalty)
   "ALTER TABLE users ADD COLUMN redeem_dur INTEGER NOT NULL DEFAULT 0",       // the restriction's duration (ms) — the required hold length, and doubles on a broken probation
+  // only a SALE breaks a hold window (owner, 2026-12-12: "Yes, only sales"); $SEND that only moved pauses its clock — see holdStep
+  "ALTER TABLE users ADD COLUMN gate_from INTEGER",                            // when the first-day window opened: a sale before it never counts (NULL: a window opened before this column)
+  "ALTER TABLE users ADD COLUMN gate_paused_at INTEGER NOT NULL DEFAULT 0",   // its clock has stood still since this ms — the $SEND is under the floor and no sale explains it (0 = running)
+  "ALTER TABLE users ADD COLUMN gate_low REAL",                                // the least $SEND accounted for while it stood still: a sale confirmed only after the coins are back is judged on it
+  "ALTER TABLE users ADD COLUMN redeem_from INTEGER",                          // the same three for the hold after buying out of read-only
+  "ALTER TABLE users ADD COLUMN redeem_paused_at INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE users ADD COLUMN redeem_low REAL",
+  "ALTER TABLE users ADD COLUMN og_watch TEXT",                                // a paused OG badge: per coin, what was held when last seen and since when a sale counts (ogWatchOf)
   // Send Call SIZE: how much $ the caller/hopper actually spent buying the token on-chain (each $100 = 1× Send Power boost)
   "ALTER TABLE calls ADD COLUMN entry_spend_usd REAL NOT NULL DEFAULT 0",     // USD the caller spent buying the called token (read on-chain at call time)
   "ALTER TABLE calls ADD COLUMN no_dyor INTEGER NOT NULL DEFAULT 0",          // 1 = caller made this call WITHOUT opening the token's full on-chain detail first
@@ -1223,8 +1231,8 @@ for (const col of [
    the whole badge (no wallet left that holds its $SEND: og_tier 0, re-verified on a relink) or, for a Gold or Diamond whose
    $GWC sits in the wallet that left, the part above the Silver the wallets that stay still show (og_tier 2, og_lift open).
    og_paused_tier is the tier it had, og_paused_at when. Gold and Diamond come back only on $GWC held WITHOUT A BREAK since
-   then across the wallets linked when it is asked (ogGoldHeldBack, ogHeldThrough) — rebuying after selling out never closes
-   a gap — and otherwise wait at Silver. 0 = no pause; cleared when the badge regains that tier, drops, or is revoked.
+   then across the wallets linked when it is asked (ogGoldHeldBack, ogHeldThrough) — or with a gap that was not a sale
+   (2026-12-12: "only sales") — rebuying after selling out never brings them back — and otherwise wait at Silver. 0 = no pause; cleared when the badge regains that tier, drops, or is revoked.
    Badges already paused on the boot that adds the column (og off, not revoked, a claim on file) are marked with the tier of
    their claims, from the last time they were checked (og_checked_at, else the date they were earned on). */
 try {
@@ -1394,7 +1402,7 @@ try { db.prepare("UPDATE points_events SET comp_amount = amount WHERE comp_amoun
 try { db.prepare("UPDATE api_keys SET expires_at = minted_at + 31536000000 WHERE expires_at IS NULL AND source = 'burn'").run(); } catch {}
 // The repair has to clear the tier too, or a wallet-less account keeps a stale tier (and its payout) — and a re-decision it
 // was waiting for (og_requal), which has no wallet to be read from; relinking re-verifies from scratch, under og_cap. It is a
-// pause like any other (og_paused_tier: a Gold or Diamond comes back only on $GWC held without a break since now).
+// pause like any other (og_paused_tier: a Gold or Diamond comes back only if its $GWC is not sold meanwhile).
 try { db.prepare(`UPDATE users SET og_paused_at = CASE WHEN og_paused_tier >= og_tier AND og_paused_at > 0 THEN og_paused_at ELSE ${Date.now()} END,
     og_paused_tier = MAX(og_paused_tier, og_tier), og = 0, og_tier = 0, og_requal = 0, og_lift = 0
   WHERE og = 1 AND og_revoked = 0 AND id NOT IN (SELECT user_id FROM identities WHERE type = 'wallet')`).run(); } catch {}
@@ -3142,6 +3150,7 @@ async function refreshHolder(userId, opts = {}) {
         db.exec('COMMIT');
       } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
     } catch {}
+    ogPauseWatch(userId, 0, 0);   // a badge paused with its wallets: a sale from where its coins are still ends it
     return { hasWallet: false, multiplier: 1, pct: 0, holdDays: 0, sendTok: 0, gwcTok: 0, streakStart: null };
   }
   let sendWei = 0n, gwcWei = 0n;
@@ -3179,10 +3188,10 @@ async function refreshHolder(userId, opts = {}) {
   /* Read the row again and decide inside one transaction, with no await in between: another read of this member (a
      sweep, a second tab, the resolver's own follow-up) may have written while this one waited on the chain, and a
      reset it applied must not be overwritten from a stale copy. */
-  let nx;
+  let nx, was;   // was: the row as the read before this one left it — what an OG badge's wallets last held
   db.exec('BEGIN');
   try {
-    const latest = db.prepare('SELECT * FROM holder_state WHERE user_id = ?').get(userId);
+    const latest = was = db.prepare('SELECT * FROM holder_state WHERE user_id = ?').get(userId);
     const sales = db.prepare("SELECT id, token, sale_at FROM dh_moves WHERE user_id = ? AND status = 'sale' AND applied = 0 ORDER BY sale_at, id").all(userId);
     // the wallets changed while this read waited on the chain (one linked or unlinked): what it read is not theirs now
     if (walletAddresses(userId).slice(0, MAX_LINKED_WALLETS).join() !== addrs.join()) { db.exec('ROLLBACK'); if ((opts.again || 0) >= 2) throw new Error('the linked wallets kept changing during the read'); return refreshHolder(userId, { ...opts, skipResolve: true, again: (opts.again || 0) + 1 }); }
@@ -3199,9 +3208,10 @@ async function refreshHolder(userId, opts = {}) {
   /* The gate's first-day window is deliberately NOT judged here. sendTok aggregates whatever wallets are
      linked right now, and that number falls when somebody unlinks a spare — which is not a sale. It is
      checked on its own pinned addresses by the sweep and by holdWatchTick instead. */
-  // OG: a coin the badge needs, sold out (ogAfterHolderRead). These balances are real — rpc() throws on failure (we'd never
-  // reach here on a transient error), so a zero here is a true zero, not a glitch.
-  if (sendTok <= OG_DUST || gwcTok <= OG_DUST) ogAfterHolderRead(userId, sendTok, gwcTok);
+  // OG: a coin the badge needs, gone (ogAfterHolderRead: sold out, or moved). These balances are real — rpc() throws on failure
+  // (we'd never reach here on a transient error), so a zero here is a true zero, not a glitch. Then a paused badge: sold, or back?
+  if (sendTok <= OG_DUST || gwcTok <= OG_DUST) ogAfterHolderRead(userId, sendTok, gwcTok, was);
+  ogPauseWatch(userId, sendTok, gwcTok);
   const freshH = { streak_start: streakStart, gwc_streak_start: gwcStreak, last_check: now(), paused_at: nx.pausedAt, paused_ms: nx.pausedMs, gwc_paused_at: nx.gwcPausedAt, gwc_paused_ms: nx.gwcPausedMs };
   const hd = holdDaysOf(freshH);
   return { hasWallet: true, multiplier: holderMultiplier(userId), pct: score, pctSend, pctGwc, holdDays: hd, gwcDays: gwcDaysOf(freshH), sendTok, gwcTok, streakStart, gwcStreakStart: gwcStreak, streakPaused: !!nx.pausedAt, gwcStreakPaused: !!nx.gwcPausedAt, fresh: true, diamond: diamondInfo(effHoldDays(freshH)),
@@ -4478,6 +4488,13 @@ function ogClaimWallets(pick, monthFrom) {
    scan already running on the older wallets writes nothing (checkOg's wallet-set check) and runs again with the new set. */
 function ogOnLink(userId) {
   db.prepare('UPDATE users SET og_diamond_at = NULL WHERE id = ? AND og = 1 AND og_tier = ? AND og_revoked = 0 AND og_requal = 0').run(userId, OG_TIER.GOLD);
+  // a paused badge: until this link its wallets held none of what paused it, so a sale before now was made while it was paused (ogPauseSold)
+  const u = db.prepare('SELECT og_tier, og_paused_tier, og_paused_at, og_cap, og_watch FROM users WHERE id = ? AND og_paused_tier > 0 AND og_revoked = 0').get(userId);
+  if (!u) return;
+  const w = ogWatchOf(u);
+  if (!u.og_tier) (w.SEND = ogRec(u, w, 'SEND')).zero = now();
+  if (u.og_paused_tier >= OG_TIER.GOLD && !ogCapped(u.og_cap)) (w.GWC = ogRec(u, w, 'GWC')).zero = now();
+  db.prepare('UPDATE users SET og_watch = ? WHERE id = ?').run(JSON.stringify(w), userId);
 }
 /* Gold → Diamond, for an account already holding Gold. The same floor a grant needs — $100 of each coin BOUGHT, with $10 of it
    still held at cost (`floor`, the bought verdicts; a 20× badge needs a real bag behind it at least as much as a 10× one does);
@@ -4586,7 +4603,7 @@ function ogReadDecides(pick, failed) {
    read, a wallet already claimed by another account, or nothing better is no change. A complete read that finds the
    earning $SEND buy came after the beta (uncapped) stops the asking: no $GWC can make that Gold — except for a Gold or
    Diamond paused at Silver (og_paused_tier: its $GWC sits in a wallet that was unlinked), which stays open for that wallet
-   and comes back up only on $GWC held without a break since the pause (ogGoldHeldBack); otherwise it waits at Silver.
+   and comes back up only when its $GWC was not sold since the pause (ogGoldHeldBack); otherwise it waits at Silver.
    The floor is "$100 bought" of each coin (the bought verdicts, `floor`), never today's price. */
 async function liftOgSilver(userId, u, { best, holdsAny, diamondOk, held, failed, spans, same, monthFrom, floor }) {
   const complete = !failed.SEND && !failed.GWC;
@@ -4594,9 +4611,9 @@ async function liftOgSilver(userId, u, { best, holdsAny, diamondOk, held, failed
   if (same && !same()) return OG_TIER.SILVER;   // a wallet came or went while the chain was read: asked again with the wallets linked now
   const pick = ogAccountTier({ best, holdsAny, diamondOk, floor: floor || {} });   // "$100 bought" of each coin (the bought verdicts), never today's price
   let what = ogLiftWhat(pick, u.og_buy_ms);
-  // a gap in $GWC since the pause is a sale, or $GWC in a wallet not linked now — not Gold today, and never capped by it:
-  // the wallet may come back, and no rebuy can close a gap (ogHeldThrough), so buying $GWC again never brings Gold back
-  if (what === 'up' && pausedGold && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans && spans.GWC)) what = null;
+  // sold out of $GWC since the pause (a gap, and a confirmed sale that explains it — ogGoldHeldBack): not Gold, and buying
+  // $GWC again never brings it back. $GWC that only moved and came back is no sale.
+  if (what === 'up' && pausedGold && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans && spans.GWC, () => ogPauseSold(userId, u, 'GWC'))) what = null;
   const up = what === 'up';
   if (!what) {
     if (complete && !pick.unknown) db.prepare('UPDATE users SET og_checked_at = ?, og_lift = ? WHERE id = ? AND og_tier = ? AND og_lift = 1')
@@ -4632,7 +4649,10 @@ async function liftOgSilver(userId, u, { best, holdsAny, diamondOk, held, failed
    inside Gold's window, which on $SEND alone is Silver (ogDropPick) — so the drop is written at once, paid at once, and
    cannot be lowered or ended by which wallets happen to be linked when it is found. A read of the $SEND history then only
    dates it (og_lift → liftOgSilver: an earlier buy, never a lower tier). Unlinking a wallet is never a sale: it pauses what
-   the wallets that stay cannot show (ogLeaveVerdict, ogOnLeave). And a chain read that fails is never a revocation or a drop. */
+   the wallets that stay cannot show (ogLeaveVerdict, ogOnLeave). And a chain read that fails is never a revocation or a drop.
+   Neither is moving coins (owner, 2026-12-12: "Yes, only sales"): "sells out" means a sale Diamond Hands has confirmed
+   (ogSoldCoin). Wallets that are simply empty pause the badge (ogOnLeave's 'pause-moved', 'pause-gwc-moved') and it comes
+   straight back when the coins do (ogPauseWatch); a sell-out confirmed while it is paused ends it, or Gold, as ever. */
 // Pure: what a sell-out does to a badge, from the coins it needed that are gone (ogSoldOut): 'revoke' when $SEND is among
 // them — only that ends a badge for good; 'drop' when $GWC alone went (a Gold or Diamond, kept on $SEND alone); null when
 // nothing it needs is gone.
@@ -4655,18 +4675,26 @@ function ogDropPick(tier, buyMs) {
   return { ...none, tier: Math.min(t0, OG_TIER.SILVER), basis: 'send', buyMs: buyMs > 0 ? buyMs : 0, needs: ['SEND'], capped: t0 > OG_TIER.SILVER, kept: true };
 }
 /* refreshHolder's OG step, on a fresh read of the linked wallets summed (`sendTok`, `gwcTok` — true zeros: a failed read
-   throws before this is reached). A sell-out of $SEND revokes for good, as it always did. A Gold or Diamond with no $GWC
-   left and $SEND still held drops at once to what its own grant proves on $SEND alone (ogDropPick: Silver), held to Silver
+   throws before this is reached; `was`: the holder_state row from the read before, what they held then). Only a SALE is
+   punished: a coin that is gone counts as sold out when confirmed sales explain it (ogSoldCoin); gone any other way, or not
+   known yet, the badge pauses instead. A sell-out of $SEND revokes for good, as it always did. A Gold or Diamond sold out of
+   $GWC with $SEND still held drops at once to what its own grant proves on $SEND alone (ogDropPick: Silver), held to Silver
    from now on (og_cap), with a note; og_lift is left open so the next grant sweep reads the $SEND history only to date it
    by the $SEND buy itself (liftOgSilver — never lower). Only a badge whose own date proves nothing waits for that read
    (og_requal, ogRequalify), asked at once. Written once: a later read that finds the same thing changes nothing. */
-function ogAfterHolderRead(userId, sendTok, gwcTok) {
+function ogAfterHolderRead(userId, sendTok, gwcTok, was) {
   const cur = db.prepare('SELECT og, og_tier, og_buy_ms, og_requal FROM users WHERE id = ?').get(userId);
   const gone = cur && (cur.og || cur.og_tier) ? ogSoldOut(cur.og_tier, { SEND: sendTok > OG_DUST, GWC: gwcTok > OG_DUST }) : [];
-  const loss = ogLoss(gone);
+  if (!gone.length) return null;
+  const own = walletAddresses(userId), sold = gone.filter((k) => ogSoldCoin(userId, k, ogSeen(was, k), 0, own) === true);
+  const loss = ogLoss(sold);
   if (loss === 'revoke') {
     db.prepare('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = ?').run(userId);
-    notify(userId, '💔', ogRevokedText(cur.og_tier, gone), 'og');
+    notify(userId, '💔', ogRevokedText(cur.og_tier, sold), 'og');
+  } else if (gone.includes('SEND') || (!loss && !cur.og_requal)) {   // moved, or not known to be sold: paused, and watched (a $GWC sale beside it is settled by ogPauseWatch)
+    const note = ogOnLeave(userId, gone.includes('SEND') ? 'pause-moved' : 'pause-gwc-moved', cur, was);
+    if (note) notify(userId, note.icon, note.text, 'og');
+    return note ? 'pause' : null;
   } else if (loss === 'drop' && !cur.og_requal) {
     const kept = ogDropPick(cur.og_tier, cur.og_buy_ms);
     if (kept.tier) {
@@ -4687,11 +4715,72 @@ const _ogRequalQueue = { tail: Promise.resolve() };
 function ogRequalSoon(userId) {
   _ogRequalQueue.tail = _ogRequalQueue.tail.then(() => checkOg(userId)).catch(() => {});
 }
+/* What a paused badge remembers of each coin it needs (users.og_watch, JSON: coin -> record), so a sale found later is judged
+   on what there was to sell:
+     at    since when a sale counts — two minutes before the last read that showed the coin held was written down (a sale made
+           while it was being read is dated before it);   held  how much that read showed (null: unknown)
+     zero  the last moment the linked wallets are known to have held none;       m     1 when the coins MOVED out of wallets that
+           stayed linked (they bring the badge back themselves), 0 when a wallet holding them was unlinked (relinking re-verifies it)
+   A badge paused before this was kept has no record: from the pause on, the amount unknown. Nothing is remembered once the pause ends. */
+const ogSeen = (h, coin) => ({ at: ((h && h.last_check) || now()) - 2 * 60 * 1000, held: h && h.last_check ? (coin === 'GWC' ? h.gwc_tok : h.send_tok) || null : null, zero: 0, m: 0 });
+function ogWatchOf(u) {
+  let w = null; try { w = JSON.parse((u && u.og_watch) || 'null'); } catch {}
+  return u && u.og_paused_tier > 0 && w && typeof w === 'object' ? w : {};
+}
+const ogRec = (u, w, coin) => w[coin] || { at: (u && u.og_paused_at) || 0, held: null, zero: 0, m: 0 };
+// was the coin a paused badge needs sold out while it was paused? For the relink's own checks, whose history already shows a gap: true · false (it only moved) · null (not known yet)
+function ogPauseSold(userId, u, coin) { return ogSoldCoin(userId, coin, { ...ogRec(u, ogWatchOf(u), coin), gap: true }, Infinity, walletAddresses(userId)); }
+/* A paused badge, on every read of the member's wallets (refreshHolder; with none linked, all zeros) and as soon as a sale of
+   theirs is confirmed (dhResolve). Sold out of $SEND while paused: revoked for good. Sold out of $GWC: Gold and Diamond are
+   gone, held to Silver. The coins back in the linked wallets and not sold: the badge is back as it was — its claims and its date
+   never left — with no new check of what it was earned on (a badge paused by UNLINKING its wallet is re-verified by checkOg on the
+   relink instead, as before). Not known yet: nothing, asked again on the next read (the OG sweep reads paused badges too). */
+function ogPauseWatch(userId, sendTok, gwcTok) {
+  const u = db.prepare('SELECT og, og_tier, og_revoked, og_buy_ms, og_cap, og_paused_tier, og_paused_at, og_watch FROM users WHERE id = ?').get(userId);
+  if (!u || u.og_revoked || !(u.og_paused_tier > 0)) return null;
+  const own = walletAddresses(userId), w = ogWatchOf(u), off = !u.og_tier, t = now();
+  let top = ogCapped(u.og_cap) ? Math.min(u.og_paused_tier, u.og_cap) : u.og_paused_tier, sendSold = false, gwcSold = false;
+  if (off) {
+    const r = (w.SEND = ogRec(u, w, 'SEND'));
+    sendSold = ogSoldCoin(userId, 'SEND', r, sendTok, own);
+    if (sendSold === true) {
+      const g = db.prepare('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0, og_watch = NULL WHERE id = ? AND og_tier = 0 AND og_revoked = 0').run(userId);
+      if (g.changes) notify(userId, '💔', ogPauseRevokedText(u.og_paused_tier), 'og');
+      return 'revoke';
+    }
+    if (!(sendTok > OG_DUST)) r.zero = t;
+  }
+  if (top >= OG_TIER.GOLD) {
+    const r = (w.GWC = ogRec(u, w, 'GWC'));
+    gwcSold = ogSoldCoin(userId, 'GWC', r, gwcTok, own);
+    if (gwcSold === true) {   // Gold is gone for good: what is paused, or held meanwhile, is Silver
+      db.prepare('UPDATE users SET og_cap = ?, og_paused_tier = ?, og_paused_at = ?, og_watch = NULL WHERE id = ? AND og_revoked = 0').run(OG_TIER.SILVER, off ? OG_TIER.SILVER : 0, off ? u.og_paused_at : 0, userId);
+      notify(userId, off ? '🔌' : '🏅', off ? ogPausedDropText(top) : ogDropText(top, { tier: u.og_tier, capped: ogDropPick(top, u.og_buy_ms).capped }), 'og');
+      if (!off) return 'drop';
+      top = OG_TIER.SILVER; delete w.GWC;
+    } else if (!(gwcTok > OG_DUST)) r.zero = t;
+  }
+  const sendBack = off && sendTok > OG_DUST && w.SEND.m && sendSold === false;
+  const gwcBack = top >= OG_TIER.GOLD && gwcTok > OG_DUST && w.GWC.m && gwcSold === false;
+  if (sendBack || (!off && gwcBack)) {
+    const full = top < OG_TIER.GOLD || gwcBack, tier = full ? top : ogDropPick(top, u.og_buy_ms).tier;
+    if (!tier) { db.prepare('UPDATE users SET og_watch = ? WHERE id = ? AND og_paused_tier > 0').run(JSON.stringify(w), userId); return null; }   // its date proves nothing on $SEND alone: it waits for its $GWC
+    if (full) delete w.GWC;
+    delete w.SEND;
+    const g = db.prepare("UPDATE users SET og = 1, og_tier = ?, og_lift = ?, og_paused_tier = ?, og_paused_at = ?, og_watch = ? WHERE id = ? AND og_tier = ? AND og_revoked = 0 AND og_paused_tier > 0 AND EXISTS (SELECT 1 FROM identities WHERE user_id = users.id AND type = 'wallet')")
+      .run(tier, tier === OG_TIER.SILVER ? 1 : 0, full ? 0 : u.og_paused_tier, full ? 0 : u.og_paused_at, full ? null : JSON.stringify(w), userId, u.og_tier || 0);   // og_lift: the next sweep asks a Silver what it may rise to, and closes the question itself
+    if (g.changes) notify(userId, tier === OG_TIER.DIAMOND ? '💎' : '🏅', ogBackText(tier, full ? 0 : top), 'og');
+    return g.changes ? 'back' : null;
+  }
+  db.prepare('UPDATE users SET og_watch = ? WHERE id = ? AND og_paused_tier > 0').run(JSON.stringify(w), userId);
+  return null;
+}
 /* The badge's side of wallets leaving the account — the full disconnect (`leaving` null: every wallet goes) or unlinking ONE
    wallet (`leaving`, its address) — read from the chain while every wallet is still linked and readable, wallet by wallet:
-   which of the coins the tier needs are held across ALL of them (a sale is judged here, so selling out and then unlinking
-   cannot launder a badge) and across the ones that STAY (what the badge can still be shown on). Decided by ogLeaveOutcome.
-   A read that fails is "unknown", never "sold". */
+   which of the coins the tier needs are held across ALL of them (a coin none of them holds was sold out if confirmed sales
+   say so — ogSoldCoin — so selling out and then unlinking cannot launder a badge: a sale the ledger has not read yet is found
+   by ogPauseWatch, which a wallet that left is still followed for) and across the ones that STAY (what the badge can still be
+   shown on). Decided by ogLeaveOutcome. A read that fails is "unknown", never "sold". */
 async function ogLeaveVerdict(me, wallets, leaving) {
   if (!me || !me.og || me.og_revoked) return null;
   const need = ogNeeds(me.og_tier), ws = [...new Set((wallets || []).map((w) => String(w).toLowerCase()))].slice(0, MAX_LINKED_WALLETS);
@@ -4704,35 +4793,49 @@ async function ogLeaveVerdict(me, wallets, leaving) {
     const v = ws.map((w, i) => (keep(w) ? reads[i][j] : false));
     return [k, v.includes(true) ? true : v.includes(null) ? null : false];
   }));
-  return ogLeaveOutcome(me.og_tier, across(() => true), lv ? across((w) => w !== lv) : null, !lv || ws.every((w) => w === lv));
+  const all = across(() => true), h = db.prepare('SELECT send_tok, gwc_tok, last_check FROM holder_state WHERE user_id = ?').get(me.id);
+  const sold = Object.fromEntries(need.map((k) => [k, all[k] === false && ogSoldCoin(me.id, k, ogSeen(h, k), 0, ws) === true]));
+  return ogLeaveOutcome(me.og_tier, all, lv ? across((w) => w !== lv) : null, !lv || ws.every((w) => w === lv), sold);
 }
 /* Pure: what wallets leaving do to a badge of `tier`, from `all` (coin -> held across every wallet linked now) and `rest`
-   (the same across the ones that stay; `last`: none stays). Only a SALE, read across every wallet, lowers or ends a badge;
-   unlinking is never one:
-     'revoke'       every wallet read, none holds $SEND — a sell-out of $SEND, ended for good;
+   (the same across the ones that stay; `last`: none stays) and `sold` (coin -> no wallet holds it and confirmed sales say why).
+   Only a SALE, read across every wallet, lowers or ends a badge; unlinking is never one, and neither is moving coins:
+     'revoke'       every wallet read, none holds $SEND, and it was sold — a sell-out of $SEND, ended for good;
+     'pause-moved'  none holds $SEND and no sale explains it (it moved, or a sale is not confirmed yet): off until it is back
+                    in a linked wallet (ogPauseWatch, which also ends it if it was sold after all);
      'pause-capped' a Gold or Diamond with $SEND held and no $GWC in any wallet (a sale of $GWC) whose $SEND will not be in
                     a wallet that stays: off until a wallet holding it is linked again, held to Silver;
      'pause'        nothing sold, but no wallet that stays shows the $SEND it needs (or one could not be read): off until a
                     wallet holding it is linked again and it is re-verified (og_paused_tier);
      'drop'         a sale of $GWC, and the wallets that stay hold $SEND: Silver at once (ogDropPick);
      'pause-gwc'    a Gold or Diamond whose $GWC is in the wallet leaving (not sold, or its read failed) while the wallets that
-                    stay hold $SEND: Silver meanwhile, Gold or Diamond back on relinking it with $GWC held without a break;
+                    stay hold $SEND: Silver meanwhile, Gold or Diamond back on relinking it, its $GWC not sold meanwhile;
+     'pause-gwc-moved'  the same, its $GWC moved out of every wallet before this: back when it is in a linked wallet again;
      null           nothing changes (or `all` could not be read at all). */
-function ogLeaveOutcome(tier, all, rest, last) {
+function ogLeaveOutcome(tier, all, rest, last, sold) {
   if (!all) return null;
-  if (all.SEND === false) return 'revoke';
-  const gwcNeeded = ogNeeds(tier).includes('GWC');
-  const gwcSold = gwcNeeded && all.SEND === true && all.GWC === false;
+  if (all.SEND === false) return sold && sold.SEND ? 'revoke' : 'pause-moved';
+  const gwcNeeded = ogNeeds(tier).includes('GWC'), gwcGone = gwcNeeded && all.GWC === false;
+  const gwcSold = gwcGone && all.SEND === true && !!(sold && sold.GWC);
   if (last || !rest || rest.SEND !== true) return gwcSold ? 'pause-capped' : 'pause';
   if (gwcSold) return 'drop';
-  if (gwcNeeded && rest.GWC !== true) return 'pause-gwc';
+  if (gwcNeeded && rest.GWC !== true) return gwcGone ? 'pause-gwc-moved' : 'pause-gwc';
   return null;
 }
-/* ...and what that outcome writes, inside the caller's transaction (`me`: the account's row before it). Returns the note to
-   send once the transaction has committed ({ icon, text }), or null. A pause keeps the tier it had and when (og_paused_tier /
-   og_paused_at — an earlier pause that was never lifted keeps its own, earlier, date). */
-function ogOnLeave(userId, outcome, me) {
+/* ...and what that outcome writes, inside the caller's transaction (`me`: the account's row before it; `was`: the holder_state
+   row that last showed the coins held, when the caller has already written over it). Returns the note to send once the
+   transaction has committed ({ icon, text }), or null. A pause keeps the tier it had and when (og_paused_tier /
+   og_paused_at — an earlier pause that was never lifted keeps its own, earlier, date), and what there was to sell (og_watch). */
+function ogOnLeave(userId, outcome, me, was) {
   const t = (me && me.og_tier) || OG_TIER.GOLD;   // a legacy badge with no tier is the Gold it was backfilled to
+  const sendMoved = outcome === 'pause-moved', moved = sendMoved || outcome === 'pause-gwc-moved';
+  if (moved) outcome = sendMoved ? 'pause' : 'pause-gwc';
+  const watch = (coins) => {
+    const u = db.prepare('SELECT og_paused_tier, og_paused_at, og_watch FROM users WHERE id = ?').get(userId), w = ogWatchOf(u);
+    const h = was !== undefined ? was : db.prepare('SELECT send_tok, gwc_tok, last_check FROM holder_state WHERE user_id = ?').get(userId);
+    for (const k of coins) { if (!w[k] || (k === 'SEND' && me && me.og_tier)) w[k] = ogSeen(h, k); if (moved) w[k].m = 1; }   // a badge that was on until now: its $SEND is watched from now
+    return JSON.stringify(w);
+  };
   const pauseCols = 'og_paused_at = CASE WHEN og_paused_tier >= ? AND og_paused_at > 0 THEN og_paused_at ELSE ? END, og_paused_tier = MAX(og_paused_tier, ?)';
   if (outcome === 'revoke') {
     const r = db.prepare('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = ? AND og_revoked = 0').run(userId);
@@ -4743,18 +4846,18 @@ function ogOnLeave(userId, outcome, me) {
     if (kept.tier) {
       const r = outcome === 'drop'
         ? db.prepare('UPDATE users SET og_tier = ?, og_cap = ?, og_lift = 1, og_requal = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = ? AND og = 1 AND og_revoked = 0 AND og_tier = ?').run(kept.tier, OG_TIER.SILVER, userId, t)
-        : db.prepare('UPDATE users SET ' + pauseCols + ', og_tier = ?, og_lift = 1, og_requal = 0 WHERE id = ? AND og = 1 AND og_revoked = 0 AND og_tier = ?').run(t, now(), t, kept.tier, userId, t);
+        : db.prepare('UPDATE users SET ' + pauseCols + ', og_tier = ?, og_lift = 1, og_requal = 0, og_watch = ? WHERE id = ? AND og = 1 AND og_revoked = 0 AND og_tier = ?').run(t, now(), t, kept.tier, watch(['GWC']), userId, t);
       if (!r.changes) return null;
-      return outcome === 'drop' ? { icon: '🏅', text: ogDropText(t, kept) } : { icon: '🔌', text: ogGwcPausedText(t) };
+      return outcome === 'drop' ? { icon: '🏅', text: ogDropText(t, kept) } : { icon: '🔌', text: moved ? ogGwcMovedText(t) : ogGwcPausedText(t) };
     }
     outcome = outcome === 'drop' ? 'pause-capped' : 'pause';   // a date that proves nothing: off until a wallet is linked and re-verified
   }
   if (outcome === 'pause' || outcome === 'pause-capped') {
     const capped = outcome === 'pause-capped', pt = capped ? OG_TIER.SILVER : t;   // a sale of $GWC: Gold is gone, what is paused is Silver
-    const r = db.prepare('UPDATE users SET ' + pauseCols + ', og = 0, og_tier = 0, og_requal = 0, og_lift = 0' + (capped ? ', og_cap = ' + OG_TIER.SILVER : '') + ' WHERE id = ? AND og_revoked = 0')
-      .run(pt, now(), pt, userId);
+    const r = db.prepare('UPDATE users SET ' + pauseCols + ', og = 0, og_tier = 0, og_requal = 0, og_lift = 0' + (capped ? ', og_cap = ' + OG_TIER.SILVER : '') + ', og_watch = ? WHERE id = ? AND og_revoked = 0')
+      .run(pt, now(), pt, watch(pt >= OG_TIER.GOLD ? ['SEND', 'GWC'] : ['SEND']), userId);
     if (!r.changes || !(me && me.og)) return null;
-    return { icon: '🔌', text: capped ? ogPausedDropText(t) : ogPausedText(t) };
+    return { icon: '🔌', text: capped ? ogPausedDropText(t) : sendMoved ? ogMovedText(t) : moved ? ogGwcMovedText(t, true) : ogPausedText(t) };
   }
   return null;
 }
@@ -4774,23 +4877,40 @@ function ogPausedDropText(tier) {
 function ogPausedText(tier) {
   const name = OG_TIER_NAME[tier] || 'Gold', gold = tier >= OG_TIER.GOLD || !tier;
   return 'OG ' + name + ' paused — no wallet linked now holds the $SEND it needs. Relink the one that does to re-verify it; sell out of $SEND meanwhile and it ends for good' +
-    (gold ? ', and ' + name + ' also needs $GWC held without a break.' : '.');
+    (gold ? ', and selling out of $GWC ends ' + name + '.' : '.');
+}
+/* Pure: what a badge says when its $SEND left wallets that are still linked and no sale explains it (pause-moved). Moving coins
+   is not selling, and the note says so; it cannot promise there was no sale, only what happens if one is found. */
+function ogMovedText(tier) {
+  const name = OG_TIER_NAME[tier] || 'Gold';
+  return 'OG ' + name + ' paused — your linked wallets hold no $SEND now. Moving it is not selling: bring it back, or link the wallet it went to, and ' + name + ' is back. If it was sold, the badge ends for good.';
+}
+// Pure: the same for the $GWC of a Gold or Diamond whose wallets still hold $SEND (pause-gwc-moved). off: its date proves nothing on $SEND alone, so it is off meanwhile, not at Silver.
+function ogGwcMovedText(tier, off) {
+  const name = OG_TIER_NAME[tier] || 'Gold';
+  return 'OG ' + name + ' paused' + (off ? '' : ' at Silver') + ' — your linked wallets hold no $GWC now. Moving it is not selling: bring it back, or link the wallet it went to, and ' + name + ' is back. If it was sold, ' + name + ' ends' + (off ? '.' : ' and you keep Silver (' + OG_TIER_MULT[OG_TIER.SILVER] + '×).');
+}
+// Pure: what a badge says when the coins that moved out are back (ogPauseWatch). `top`: the tier still paused above it, its $GWC not back yet (0: none).
+function ogBackText(tier, top) {
+  const name = OG_TIER_NAME[tier] || '', mult = OG_TIER_MULT[tier] || 1;
+  return 'OG ' + name + ' is back! Your ' + (tier >= OG_TIER.GOLD ? '$SEND and $GWC are' : '$SEND is') + ' in your linked wallets again (checked on-chain): ' + mult + '× Send Power on everything (boosts add).' +
+    (top > tier ? ' ' + OG_TIER_NAME[top] + ' comes back when your $GWC does too.' : '');
 }
 // Pure: what a Gold or Diamond says when the wallet holding its $GWC is unlinked and the others still hold $SEND (pause-gwc).
 function ogGwcPausedText(tier) {
   const name = OG_TIER_NAME[tier] || 'Gold';
   return 'OG ' + name + ' paused at Silver — the wallet you unlinked holds the $GWC ' + name + ' needs; your other wallets hold $SEND, so you keep Silver (' +
-    OG_TIER_MULT[OG_TIER.SILVER] + '×). Relink it, its $GWC held without a break, and ' + name + ' comes back.';
+    OG_TIER_MULT[OG_TIER.SILVER] + '×). Relink it, its $GWC not sold meanwhile, and ' + name + ' comes back.';
 }
 // Pure: what a paused Gold or Diamond says when it comes back (liftOgSilver, or a grant after a pause).
 function ogResumeText(pick) {
   const name = OG_TIER_NAME[pick.tier] || '', mult = OG_TIER_MULT[pick.tier] || 1;
-  return 'OG ' + name + ' is back! Your wallets are linked again and held $GWC without a break while the badge was paused (checked on-chain): ' + mult + '× Send Power on everything (boosts add).';
+  return 'OG ' + name + ' is back! Your wallets are linked again, and your $GWC was not sold while the badge was paused (checked on-chain): ' + mult + '× Send Power on everything (boosts add).';
 }
-// Pure: what a paused Gold or Diamond says when the wallets linked now do not show $GWC held without a break since the pause.
+// Pure: what a paused Gold or Diamond says when its $GWC left its wallets since the pause and it was sold, or is not known yet not to have been.
 function ogPauseSilverText(from, pick) {
   const was = OG_TIER_NAME[from] || 'Gold', name = OG_TIER_NAME[pick.tier] || '', mult = OG_TIER_MULT[pick.tier] || 1;
-  return 'OG ' + name + ' for now — your ' + was + ' was paused, and the wallets linked now don’t show $GWC held without a break since then, which ' + was +
+  return 'OG ' + name + ' for now — your ' + was + ' was paused, and we can’t confirm its $GWC wasn’t sold since then, which ' + was +
     ' needs. ' + name + ' needs only $SEND: ' + mult + '× Send Power.';
 }
 // Pure: what a restored badge says (restoreOg). It does not say which coin was sold: a revocation then did not record it.
@@ -4801,8 +4921,9 @@ function ogRestoreText(pick) {
 }
 /* Pure: did the account hold the coin WITHOUT A BREAK from `fromMs` until now? `spans` are the stretches each linked wallet held
    more than dust ([fromMs, toMs | null = still holding] — ogScan's heldSpans), every wallet's together: coins moved between
-   linked wallets in one block leave no gap; a moment after fromMs when none of them held any is a sell-out — or coins moved
-   through a wallet that is not linked, which the chain cannot tell apart from one, so it is read the same way. */
+   linked wallets in one block leave no gap; a moment after fromMs when none of them held any is a sell-out, or coins moved
+   through a wallet that is not linked. Which of the two is asked of the sales (ogPauseSold) — except by the one-time restore
+   pass of November 2026 (restoreOg), which had no record of sales to ask. */
 function ogHeldThrough(spans, fromMs) {
   let reach = fromMs;
   for (const [a, b] of [...(spans || [])].sort((x, y) => x[0] - y[0])) {
@@ -4811,45 +4932,56 @@ function ogHeldThrough(spans, fromMs) {
   }
   return reach === Infinity;
 }
-/* Pure: is a Gold or Diamond paused when its wallets left (`pausedTier`, `pausedAt` — og_paused_*) held back from coming back,
-   because the wallets linked now (`gwcSpans`, their $GWC heldSpans) do not show $GWC held without a break since the pause?
-   A gap is a sale of $GWC — or $GWC in a wallet not linked now, so it is never a cap, only "not yet": a rebuy cannot close a
-   gap, so buying $GWC again never brings Gold back. A pause with no time on record (0) holds nothing back. */
-function ogGoldHeldBack(pausedTier, pausedAt, gwcSpans) {
-  return pausedTier >= OG_TIER.GOLD && pausedAt > 0 && !ogHeldThrough(gwcSpans, pausedAt);
+/* Pure: is a Gold or Diamond paused when its wallets left (`pausedTier`, `pausedAt` — og_paused_*) held back from coming back?
+   Only when the wallets linked now (`gwcSpans`, their $GWC heldSpans) show a gap since the pause AND it was a sale, or may have
+   been (`sold()`: ogPauseSold — asked only for a gap). Sold: a rebuy cannot undo it, so buying $GWC again never brings Gold
+   back. Not known yet: "not yet", asked again. $GWC that only moved and is back holds nothing back, and neither does a pause
+   with no time on record (0). */
+function ogGoldHeldBack(pausedTier, pausedAt, gwcSpans, sold) {
+  return pausedTier >= OG_TIER.GOLD && pausedAt > 0 && !ogHeldThrough(gwcSpans, pausedAt) && sold() !== false;
 }
 /* Pure: what a badge PAUSED with its wallets (og_tier 0, og_paused_tier) may do when wallets are linked again, from the $SEND
    the wallets read now held since the pause (`spans`, their heldSpans; `pausedAt`, og_paused_at; `holdsSend`, any holds some
-   now; `sendFailed`, a $SEND wallet could not be read). "Only selling out of $SEND revokes" — and selling out of it while
-   paused is selling out:
-     'held'    $SEND held without a break since the pause: re-verified as any badge is (a pause with no time on record too);
-     'sold'    the wallets show $SEND at the pause and now, and a moment between with none — sold out and bought back (coins
-               moved through a wallet that is not linked read the same way, as everywhere): revoked for good, never re-granted;
-     'away'    they show none at the pause, or none now — the $SEND it had sits in a wallet not linked yet: nothing is granted
-               on what is linked, nothing revoked; relinking that wallet decides it;
-     'unknown' a $SEND wallet could not be read, and it might fill the gap: nothing is decided, asked again. */
-function ogPauseHeld(spans, pausedAt, holdsSend, sendFailed) {
+   now; `sendFailed`, a $SEND wallet could not be read), and from the sales (`sold`, ogPauseSold; `away`, how much of it is still
+   where it was moved to, or in a wallet unlinked). "Only selling out of $SEND revokes" — and selling out of it while paused is
+   selling out; moving it is not:
+     'held'    $SEND held without a break since the pause, or a gap no sale explains and nothing left elsewhere — it moved, and it
+               is back: re-verified as any badge is (a pause with no time on record too);
+     'sold'    a gap that confirmed sales explain — sold out, and bought back: revoked for good, never re-granted;
+     'away'    they show none now, or the $SEND it had still sits in a wallet not linked: nothing is granted on what is linked,
+               nothing revoked; relinking that wallet decides it;
+     'unknown' a $SEND wallet could not be read, and it might fill the gap — or whether the gap was a sale is not known yet:
+               nothing is decided, asked again. */
+function ogPauseHeld(spans, pausedAt, holdsSend, sendFailed, sold, away) {
   if (!(pausedAt > 0) || ogHeldThrough(spans, pausedAt)) return 'held';
   if (sendFailed) return 'unknown';
+  if (!holdsSend) return 'away';
+  if (sold !== false) return sold ? 'sold' : 'unknown';
   const atPause = (spans || []).some(([a, b]) => a <= pausedAt && (b == null || b > pausedAt));
-  return atPause && holdsSend ? 'sold' : 'away';
+  return atPause || !(away > OG_DUST) ? 'held' : 'away';
 }
-// Pure: what a paused badge says when its wallets show its $SEND sold out while it was paused (ogPauseHeld 'sold').
+// Pure: what a paused badge says when its $SEND was sold out while it was paused (ogPauseHeld 'sold', ogPauseWatch).
 function ogPauseRevokedText(tier) {
   const name = OG_TIER_NAME[tier] || '';
-  return 'OG' + (name ? ' ' + name : '') + ' removed — while it was paused, the $SEND in your linked wallets went to zero and came back (checked on-chain). ' +
-    'That is selling out of $SEND, which ends an OG badge for good: it can’t be reclaimed.';
+  return 'OG' + (name ? ' ' + name : '') + ' removed — its $SEND was sold while the badge was paused (checked on-chain). ' +
+    'Selling out of $SEND ends an OG badge for good: it can’t be reclaimed.';
 }
 /* A Gold or Diamond waiting to be re-decided on $SEND alone (og_requal: marked before the 2026-11-18 review, or one whose own
    date proves nothing — ogAfterHolderRead), decided from the linked wallets' $SEND history and what its own grant proves
    (ogDropPick), whichever is better: the read can date it earlier and claim the $SEND wallet it shows, never lower it. It is
    a badge KEPT, not granted, so the $100 floor is not asked again. Only a sell-out of $SEND ends it — every $SEND wallet
-   read, none holding any; with $SEND still held, nothing proven and no counted buy, it comes off WITHOUT being revoked (held
+   read, none holding any, and confirmed sales say why; gone any other way, it pauses (ogOnLeave's 'pause-moved'); with $SEND still held, nothing proven and no counted buy, it comes off WITHOUT being revoked (held
    to Silver, re-verified on a relink). When the grant proves Silver a failed read decides it anyway (og_lift left open for
    the date), so nothing proven-Silver is ever paid nothing for want of a read. */
 function ogRequalify(userId, u, { best, holdsAny, failed }) {
   const from = u.og_tier;
-  if (!holdsAny.SEND && !failed.SEND) {                                  // every $SEND wallet read, none holds any: a sell-out of $SEND
+  if (!holdsAny.SEND && !failed.SEND) {                                  // every $SEND wallet read, none holds any: a sell-out of $SEND if sales say so, else it moved
+    const h = db.prepare('SELECT send_tok, gwc_tok, last_check FROM holder_state WHERE user_id = ?').get(userId);
+    if (ogSoldCoin(userId, 'SEND', ogSeen(h, 'SEND'), 0, walletAddresses(userId)) !== true) {
+      const note = ogOnLeave(userId, 'pause-moved', u, h);
+      if (note) notify(userId, note.icon, note.text, 'og');
+      return 0;
+    }
     const r = db.prepare('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = ? AND og_requal = 1 AND og_revoked = 0').run(userId);
     if (r.changes) notify(userId, '💔', ogRevokedText(from, ['SEND', 'GWC']), 'og');
     return 0;
@@ -5061,8 +5193,8 @@ function ogBoughtFacts(userId, coins, opts, given) {
 function ogRaiseOnLink(userId, u, { best, holdsAny, diamondOk, failed, spans, same, monthFrom, floor, diamondUndecided }) {
   if (same && !same()) return u.og_tier;
   let pick = ogAccountTier({ best, holdsAny, diamondOk: diamondOk && !diamondUndecided, floor });
-  // a Gold or Diamond paused at a lower tier comes back only on $GWC held without a break since the pause (ogGoldHeldBack)
-  if (pick.tier >= OG_TIER.GOLD && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans && spans.GWC)) pick = ogAccountTier({ best: { SEND: best.SEND }, holdsAny: { SEND: holdsAny.SEND }, diamondOk: false, floor: { SEND: floor.SEND } });
+  // a Gold or Diamond paused at a lower tier comes back only if its $GWC was not sold since the pause (ogGoldHeldBack)
+  if (pick.tier >= OG_TIER.GOLD && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans && spans.GWC, () => ogPauseSold(userId, u, 'GWC'))) pick = ogAccountTier({ best: { SEND: best.SEND }, holdsAny: { SEND: holdsAny.SEND }, diamondOk: false, floor: { SEND: floor.SEND } });
   if (pick.unknown || !pick.tier) return u.og_tier;
   if (ogCapped(u.og_cap) && pick.tier > u.og_cap) {
     if (u.og_cap <= u.og_tier) return u.og_tier;
@@ -5118,7 +5250,7 @@ function ogAgain(userId, opts) { _ogRescan.add(userId); if (opts && opts.link) _
    alone; and, only when the restore pass asks (opts.restore), a badge revoked before that rule (og_recheck = 1).
    Both read $SEND alone, and so does every scan of an account held to Silver (og_cap). */
 async function checkOg(userId, opts = {}) {
-  const u = db.prepare('SELECT og, og_tier, og_revoked, og_diamond_at, og_lift, og_buy_ms, og_requal, og_cap, og_recheck, og_checked_at, og_paused_tier, og_paused_at, system, deleted_at FROM users WHERE id = ?').get(userId);
+  const u = db.prepare('SELECT og, og_tier, og_revoked, og_diamond_at, og_lift, og_buy_ms, og_requal, og_cap, og_recheck, og_checked_at, og_paused_tier, og_paused_at, og_watch, system, deleted_at FROM users WHERE id = ?').get(userId);
   if (!u) return 0;
   // sold out completely once → gone for good, never re-granted — but for the restore pass's one re-check of a badge
   // revoked under the old rule (which ended any tier on a sell-out of either coin) on a live, ordinary account
@@ -5199,13 +5331,17 @@ async function checkOg(userId, opts = {}) {
     if (lifting) return await liftOgSilver(userId, u, { best, holdsAny, diamondOk, held, failed, spans, same, monthFrom, floor });
     if (raising) return ogRaiseOnLink(userId, u, { best, holdsAny, diamondOk, failed, spans, same, monthFrom, floor, diamondUndecided: facts.diamondUndecided });
     /* A badge PAUSED with its wallets (og_tier 0, og_paused_tier: a disconnect, the last wallet unlinked, or the wallet holding
-       its $SEND unlinked) comes back on a relink only if its $SEND was held without a break while it was paused (ogPauseHeld).
+       its $SEND unlinked) comes back on a relink only if its $SEND was not sold out while it was paused (ogPauseHeld).
        Sold out meanwhile and bought back, it is revoked for good, with the note — never re-granted on the buy-back. The $SEND
        it had at the pause sitting in a wallet not linked yet decides nothing and grants nothing (a real answer for these
        wallets: asked again in 6 hours, or on the next link); a $SEND wallet that could not be read — or stretches the verdict
-       could not date yet — decide nothing at all. Written with nothing awaited since the wallet-set check above (`same`). */
+       could not date yet, or a gap whose moves have not all been read — decide nothing at all. A badge whose $SEND MOVED out of
+       wallets that stayed linked is not decided here: refreshHolder brings it back itself (ogPauseWatch). Written with nothing
+       awaited since the wallet-set check above (`same`). */
     if (!u.og_tier && u.og_paused_tier > 0) {
-      const ph = ogPauseHeld(spans.SEND, u.og_paused_at, !!holdsAny.SEND, failed.SEND || facts.spansMissing.SEND);
+      const pr = ogRec(u, ogWatchOf(u), 'SEND');
+      if (pr.m) { db.prepare('UPDATE users SET og_checked_at = ? WHERE id = ?').run(now(), userId); return 0; }
+      const ph = ogPauseHeld(spans.SEND, u.og_paused_at, !!holdsAny.SEND, failed.SEND || facts.spansMissing.SEND, ogPauseSold(userId, u, 'SEND'), dhSince(userId, 'SEND', pr.at, Infinity, addrs).held);
       if (ph === 'sold') {
         const r = db.prepare('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = ? AND og_tier = 0 AND og_revoked = 0 AND og_paused_tier > 0').run(userId);
         if (r.changes) notify(userId, '💔', ogPauseRevokedText(u.og_paused_tier), 'og');
@@ -5235,11 +5371,11 @@ async function checkOg(userId, opts = {}) {
     // decide it is no answer — retried, never a "no" (ogAccountTier returns `unknown`, and nothing is written).
     if (!same()) return 0;                                        // a wallet came or went meanwhile: asked again
     let pick = ogAccountTier({ best, holdsAny, diamondOk, floor });
-    /* A Gold or Diamond PAUSED when its wallets left (og_paused_tier) comes back only on $GWC held without a break since then
-       across the wallets linked now (ogGoldHeldBack): sold out of $GWC while paused and bought back, it is not Gold. It is
-       never capped by this — the $GWC may sit in a wallet not linked yet — so it is decided on $SEND alone (Silver) and left
-       open (og_lift) for that wallet; the pause stays on record until Gold is regained. */
-    const heldBack = pick.tier >= OG_TIER.GOLD && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans.GWC);
+    /* A Gold or Diamond PAUSED when its wallets left (og_paused_tier) comes back only if its $GWC was not sold since then
+       (ogGoldHeldBack): sold out of $GWC while paused and bought back, it is not Gold. Nor while that is not known yet. It is
+       not capped here (ogPauseWatch does that, on a confirmed sell-out), so it is decided on $SEND alone (Silver) and left
+       open (og_lift); the pause stays on record until Gold is regained. */
+    const heldBack = pick.tier >= OG_TIER.GOLD && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans.GWC, () => ogPauseSold(userId, u, 'GWC'));
     if (heldBack) pick = ogAccountTier({ best: { SEND: best.SEND }, holdsAny: { SEND: !!holdsAny.SEND }, diamondOk: false, floor: { SEND: floor.SEND } });
     if (pick.unknown) return 0;
     /* A partial read decides only what the wallets that could not be read cannot change, or can change only upward later
@@ -6752,6 +6888,7 @@ function gamifySummary(u) {
     ogRestorePending: restore === 'pending',   // revoked before 2026-11-17's rule, not yet re-checked once — and a wallet linked when it was removed is still linked to be read
     ogRechecked: restore === 'done',           // revoked before that rule, re-checked once (or with nothing left it could read): not restored — never said to be a $SEND sale, which was never recorded
     ogPausedTier: ogPausedShown(u),                           // a tier paused by wallets leaving, above what is held now (0 = none): what relinking can bring back
+    ogPausedMoved: !!(ogPausedShown(u) && (ogWatchOf(u)[u.og_tier ? 'GWC' : 'SEND'] || {}).m),   // ...because its coins moved out of wallets still linked (not a wallet unlinked): bringing them back is all it takes
     ogDq: !!u.og_dq,           // last clean scan found a wallet that bought in a window but failed the standard (not permanent)
     ogCampaign: ogCampaign(),                  // live windows + multipliers, so no deadline is hard-coded in the UI
     communityMult: (db.prepare('SELECT live_comm_count c FROM users WHERE id=?').get(u.id).c > 0) ? COMMUNITY_MULT : 1, // 10× while in ≥1 live community
@@ -6796,6 +6933,7 @@ function gamifySummary(u) {
     boost: effectiveMult(u.id),   // THE number every point is actually paid at — the client must print this, not recompute it
     restriction: restrictionOf(u),
     probation: probationOf(u),
+    gateHold: gateHoldOf(u),                   // the first-day window, while one is open: the time left, and whether its clock stands still
     strikes: u.strikes || 0,
     restrictLevel: u.restrict_level || 0,
     flaggedAt: u.flagged_at || null,
@@ -8641,8 +8779,8 @@ let dhResolving = null;
 function dhResolve() {
   if (!dhResolving) {
     dhResolving = dhResolveRun().finally(() => { dhResolving = null; });
-    // the members with a newly confirmed sale are read again at once (their streak resets), whoever started the run
-    dhResolving.then((uids) => setImmediate(async () => { for (const u of uids || []) { try { await refreshHolder(u, { skipResolve: true }); } catch {} } })).catch(() => {});
+    // the members with a newly confirmed sale are read again at once (their streak resets; a hold window or a paused badge it breaks is settled), whoever started the run
+    dhResolving.then((uids) => setImmediate(async () => { for (const u of uids || []) { try { await holdsRead(u, { skipResolve: true }); } catch {} } })).catch(() => {});
   }
   return dhResolving;
 }
@@ -8761,12 +8899,101 @@ async function dhResolveRun() {
 // every minute while moves wait; the members with a newly confirmed sale are read again at once (their streak resets)
 const dhTimer = setInterval(() => {
   try {
-    db.prepare("DELETE FROM dh_moves WHERE status <> 'pending' AND created_at < ?").run(now() - 30 * 864e5);   // settled and 30 days old (a sale never applied by then has no streak left to reset)
+    // settled and 30 days old (a sale never applied by then has no streak left to reset) — but kept while a hold window is open or an OG badge is paused: those are judged on every sale since they began
+    db.prepare("DELETE FROM dh_moves WHERE status <> 'pending' AND created_at < ? AND user_id NOT IN (SELECT id FROM users WHERE gate_hold_until > 0 OR redeem_hold_until > 0 OR (og_paused_tier > 0 AND og_revoked = 0))").run(now() - 30 * 864e5);
     if (dhResolving || !db.prepare("SELECT 1 FROM dh_moves WHERE status = 'pending' LIMIT 1").get()) return;
   } catch { return; }
   dhResolve().catch(() => {});
 }, 60 * 1000);
 dhTimer.unref();
+/* ===== Only a sale is punished (owner, 2026-12-12: "Yes, only sales") ===============================================
+   Three rules take something from a member when their $SEND goes: the first-day window behind the participation check
+   (checkGateHold), the hold after buying out of read-only (checkProbation), and the OG badge (ogAfterHolderRead,
+   ogPauseWatch, checkOg). Each used to read a lower balance as a sale. Now each acts only on a SALE that Diamond Hands has
+   confirmed from its receipt (dhResolveRun: a market sell out of a linked wallet, one they unlinked, or a wallet the coins
+   were sent to, one hop) — there is no second detector. Coins that only moved pause the rule, and their return resumes it.
+   What is not known yet (the ledger behind the chain, a receipt not read, a node that is down) is never a sale: wait, ask again.
+
+   dhSince reads what became of the coins that left a member's wallets since `from` (ms), from what the ledger noted:
+     sold       confirmed sales dated from..to (block time); soldAfter: the ones after `to`
+     away       coins that left since `from` and are still where they went, unsold: in a wallet they were sent to, or in one
+                unlinked since. At most what that wallet got, and at most what it holds now
+     held       the same, whenever they left
+     moved      everything that left since `from` other than by a sale, returned or not; left: that and the members' own sales
+     undecided  a move out of their own wallets still waits for its receipt, and it may turn out to be no sale
+     pending    any move still waits for its receipt
+     ledger     what the ledger says the wallets in `own` hold. When that agrees with a live read, the ledger has seen
+                everything that led to it, so nothing that matters is missing above;   asOf: when it was last read (ms)
+   Tokens, not wei: every floor these are compared with is a token figure. `own`: the addresses the caller has counted itself. */
+function dhSince(uid, coin, from, to, own) {
+  const tok = (v) => Number(v) / 1e18, sent = new Map(), mine = [...new Set((own || []).map((a) => String(a).toLowerCase()))];
+  let sold = 0n, soldAfter = 0n, moved = 0n, left = 0n, away = 0n, held = 0n, undecided = false, pending = false;
+  for (const m of db.prepare('SELECT src, quick, status, sale_at, to_idx, info_enc, created_at FROM dh_moves WHERE user_id = ? AND token = ?').all(uid, coin)) {
+    const x = dhInfo(m.info_enc), v = x ? BigInt(x.amount || '0') : 0n, theirs = m.src !== 'followed';
+    if (m.status === 'pending') { pending = true; if (theirs && m.quick !== 'pool') undecided = true; }
+    if (m.status === 'sale') {
+      if (!(m.sale_at >= from)) continue;
+      if (m.sale_at <= to) sold += v; else soldAfter += v;
+      if (theirs) left += v;
+    } else if (theirs && m.created_at >= from) { moved += v; left += v; sent.set(m.to_idx, (sent.get(m.to_idx) || 0n) + v); }
+  }
+  const tokA = coin === 'GWC' ? TOK.GWC : TOK.SEND, skip = new Set(mine.map((a) => bidx(a)));
+  for (const f of db.prepare('SELECT addr_idx, addr_enc, info_enc, created_at FROM dh_follow WHERE user_id = ? AND token = ?').all(uid, coin)) {
+    if (skip.has(f.addr_idx)) continue;   // linked again (or pinned): the caller reads it live
+    const x = dhInfo(f.info_enc), a = String(decField(f.addr_enc) || '').toLowerCase();
+    if (!x || !a) continue;
+    const got = BigInt(x.budget || '0'), has = BigInt(ledgerBalances(tokA, [a]).get(a) || '0'), v = has <= 0n ? 0n : has < got ? has : got;
+    held += v;
+    if (f.created_at >= from) away += v;   // followed since: all it got left since (a batch send's recipients included)
+    else { const s = sent.get(f.addr_idx) || 0n; away += s < v ? s : v; }   // followed before: only what was sent there since
+  }
+  const bal = ledgerBalances(tokA, mine);
+  let l = 0n; for (const v of bal.values()) l += BigInt(v);
+  const ix = db.prepare('SELECT updated_at FROM holder_index WHERE token_addr = ?').get(tokA);
+  return { asOf: (ix && ix.updated_at) || 0, sold: tok(sold), soldAfter: tok(soldAfter), moved: tok(moved), left: tok(left), away: tok(away), held: tok(held), undecided, pending, ledger: tok(l) };
+}
+const MOVE_FEES = 0.0203;   // $SEND keeps 1% of every transfer: coins sent away and back are 2% fewer, and neither sold nor missing
+/* One read of a hold window — pure. `w`: { until, floor, pausedAt, low }; `bal`: the $SEND read from the chain now; `x`: dhSince
+   since the window opened. The tolerance is the one it always had: 2% of the floor. Answers { act }:
+     'sold'    under the floor and a sale explains it: the confirmed sales come to more than the tolerance, and what is missing
+               is not sitting where the coins were moved to. Also when the sale is only found once the balance is back up.
+     'pause'   under the floor and not (known to be) a sale: the clock stands still. It never runs out while it does, so
+               keeping the coins elsewhere for good gains nothing
+     'resume'  the coins are back and nothing was sold: the end moves by as long as the clock stood still
+     'wait'    an answer needs what is not known yet: nothing changes, asked again
+     'done'    held to the end;  'hold'  nothing to do */
+function holdStep(w, bal, x, t) {
+  const need = w.floor * 0.98, slack = w.floor * 0.02;
+  if (bal >= need && !w.pausedAt) return { act: t >= w.until ? 'done' : 'hold' };   // the ordinary read: nothing missing (x is not asked for)
+  // sure: the ledger agrees with this read, was read since the clock stopped (a sell and a rebuy of the same size look the same before that), and no move waits
+  const over = x.sold > slack, seen = Math.abs(x.ledger - bal) <= slack, sure = seen && !x.pending && x.asOf > w.pausedAt;
+  if (bal < need) {
+    const late = !w.pausedAt && t >= w.until;   // the window ended before anything was missing: only a sale made inside it counts
+    if (over && bal + x.away + (late ? x.soldAfter : 0) < need && seen && !x.undecided) return { act: 'sold' };
+    if (late) return { act: sure ? 'done' : 'wait' };
+    const acc = bal + x.away;
+    if (over || !sure || bal + x.moved * MOVE_FEES < need) return { act: 'pause', pausedAt: w.pausedAt || t, low: w.low == null ? acc : Math.min(w.low, acc) };
+    if (!w.pausedAt) return { act: 'hold' };   // all of it is back but what the moves cost
+  }
+  if (!sure) return { act: 'wait' };
+  if (over && w.low != null && w.low + x.moved < need) return { act: 'sold' };
+  return { act: 'resume', until: w.until + Math.max(0, t - w.pausedAt) };
+}
+/* Is the $SEND (or $GWC) an OG badge needs SOLD OUT? `r`: { at, held, zero } — when its wallets were last read holding it, how
+   much that was (null: not recorded), and when they were last read holding none; gap: their transfer history shows a moment with
+   none since. `now0`: what the linked wallets hold now (holding again may be coins that came back, or coins bought back). Sold out means confirmed sales since `at` took all but 5% of what was held
+   (the token's own fee is not a sale, so a full sell-out never adds up to 100%) and no more than that is left where coins were
+   moved to. true · false (it moved, or part of it did) · null (not known yet, never a sale). */
+const OG_SOLD_SLACK = 0.05;
+function ogSoldCoin(uid, coin, r, now0, own) {
+  const none = !(now0 > OG_DUST), x = dhSince(uid, coin, r.at || 0, none ? Infinity : (r.zero || r.at || 0), own);
+  const was = r.held > OG_DUST ? r.held : x.left;   // not recorded: what has left since is the most it can have been
+  const seen = none ? x.ledger <= Math.max(OG_DUST, was * OG_SOLD_SLACK)
+    : x.ledger > OG_DUST && x.asOf > (r.zero || 0) && (r.gap || Math.abs(x.ledger - now0) <= Math.max(OG_DUST, now0 * 0.02));   // holding again: the ledger has read past the moment they held none
+  if (was > OG_DUST && x.sold >= was * (1 - OG_SOLD_SLACK) && x.held <= was * OG_SOLD_SLACK && seen && !x.undecided)
+    return none || !!r.gap || now0 > x.moved * 1.02 + OG_DUST;   // holding again: more than ever moved away and came back was bought back, after selling out; no more than that, it was only most of it
+  return seen && !x.pending ? false : null;
+}
 function ledgerApply(tok, logs, upTo, firstSeen, watch, from) {
   const delta = new Map();
   let firstBlock = firstSeen;
@@ -16107,6 +16334,23 @@ function walletTooNew(me, addr) {
   if (!founding && now() - w.linked_at < 864e5) return 'that wallet was linked less than 24 hours ago — a newly linked wallet cannot authorise security changes yet; sign with an older one';
   return null;
 }
+/* A wallet linked while a buy-out hold runs: the $SEND already in it was not bought for the hold, so it must be kept as well — the
+   floor goes up by it, as it always did. But not by the member's own $SEND that had only moved there: that is the hold's coins
+   coming back, and counting them twice would leave the floor out of reach and the clock stopped for good. Nothing sold since the
+   hold began: the floor never rises past what the wallets hold together now. Something sold: by all of it but what the member
+   sent there (a fresh bag linked to cover a sale covers nothing). The ledger is brought up to date first, for at most 8 seconds. */
+async function probationLinkFloor(userId, address, sendBal) {
+  const a = String(address).toLowerCase();
+  let others = 0n;
+  for (const w of walletAddresses(userId)) if (String(w).toLowerCase() !== a) others += await erc20Balance(TOK.SEND, w);   // unreadable: throws, and the floor stays as it was
+  await Promise.race([Promise.resolve().then(() => indexHolders(TOK.SEND)).then(() => dhResolve()).catch(() => {}), new Promise((r) => { const tm = setTimeout(r, 8000); if (tm.unref) tm.unref(); })]);
+  const u = db.prepare('SELECT redeem_hold_until, redeem_floor, redeem_dur, redeem_from, restrict_level FROM users WHERE id = ? AND redeem_hold_until > 0').get(userId);
+  if (!u) return;
+  const floor = u.redeem_floor || 0, x = dhSince(userId, 'SEND', u.redeem_from || u.redeem_hold_until - redeemHoldMs(u), Infinity, walletAddresses(userId)), f = dhFollowGet(userId, 'SEND', bidx(a));
+  const theirs = f ? Math.min(sendBal, Number(f.budget) / 1e18) : 0;
+  const up = x.sold > floor * 0.02 ? sendBal - theirs : Math.min(sendBal, Math.max(0, Number(others) / 1e18 + sendBal - floor));
+  if (up > 0) db.prepare('UPDATE users SET redeem_floor = redeem_floor + ? WHERE id=? AND redeem_hold_until > 0').run(up, userId);
+}
 /* ===== Linking a wallet to an account, however it was proved =====
    The one place a wallet joins an account that is already signed in: by its signature (/api/auth/wallet/verify) or by a
    burn sent from it (the burn-proof watcher below). Everything the site reads per wallet — holdings, gates, Diamond
@@ -16141,8 +16385,10 @@ async function linkWalletTo(me, address, how) {
   // balance must be maintained too). Only when the baseline is already known (>=0); an unknown baseline is set at redeem.
   if (sendBal > 0 && (restrictionOf(me) || probationOf(me))) {
     db.prepare('UPDATE users SET redeem_base_send = redeem_base_send + ? WHERE id=? AND redeem_base_send >= 0').run(sendBal, me.id);
-    db.prepare('UPDATE users SET redeem_floor = redeem_floor + ? WHERE id=? AND redeem_hold_until > 0').run(sendBal, me.id);
+    probationLinkFloor(me.id, address, sendBal).catch(() => {});   // in the background: it may wait for the ledger
   }
+  // a paused OG badge whose coins moved to this wallet is back now, not on the next sweep (ogPauseWatch)
+  if (db.prepare('SELECT 1 FROM users WHERE id = ? AND og_paused_tier > 0 AND og_revoked = 0').get(me.id)) refreshHolder(me.id).catch(() => {});
   balCache.delete(me.id); // the linked wallet set grew — recompute nav balances on next fetch
   checkOg(me.id, { link: true }).catch(() => {}); // a newly linked wallet might be an early buyer — or make a Gold Diamond → verify OG in the background
   // A wallet is exactly what the participation check needs. Start it without being asked — the
@@ -16560,10 +16806,20 @@ function restrictionOf(u) {
     allowed: READONLY_ALLOWED, blocked: READONLY_BLOCKED,
   };
 }
-// probation state after a redemption: must hold the bought $SEND until `until` or read-only returns doubled
+// probation state after a redemption: hold the bought $SEND until `until`; sell it and read-only returns doubled. paused: the
+// $SEND left the linked wallets and no sale explains it, so the clock stands still (leftMs) until it is back (checkProbation)
 function probationOf(u) {
-  if (!u || !u.redeem_hold_until || u.redeem_hold_until <= now()) return null;
-  return { until: u.redeem_hold_until, floor: u.redeem_floor || 0 };
+  if (!u || !u.redeem_hold_until) return null;
+  const t = now(), paused = u.redeem_paused_at > 0 && u.redeem_hold_until > u.redeem_paused_at;
+  if (!paused && u.redeem_hold_until <= t) return null;
+  return { until: paused ? u.redeem_hold_until + Math.max(0, t - u.redeem_paused_at) : u.redeem_hold_until, floor: u.redeem_floor || 0, paused, leftMs: u.redeem_hold_until - (paused ? u.redeem_paused_at : t) };
+}
+/* The first-day window's own state, for its member's dashboard: how long is left, and whether the clock stands still. */
+function gateHoldOf(u) {
+  if (!u || !(u.gate_hold_until > 0)) return null;
+  const t = now(), paused = u.gate_paused_at > 0;
+  if (!paused && u.gate_hold_until <= t) return null;
+  return { until: paused ? u.gate_hold_until + Math.max(0, t - u.gate_paused_at) : u.gate_hold_until, paused, leftMs: Math.max(0, u.gate_hold_until - (paused ? u.gate_paused_at : t)) };
 }
 const isReadOnly = (u) => !!restrictionOf(u);
 
@@ -16631,7 +16887,7 @@ function settleBeta() {
 
    Deliberately NOT a security boundary on private data — that is what sessions and the per-route guards
    are for. This decides who may make an account. */
-const TOS_VERSION = '2026-12-10';   // 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
+const TOS_VERSION = '2026-12-12';   // 2026-12-12: only a sale breaks the hold after a buy-out, moving $SEND pauses it (§19(d); owner: "Yes, only sales"), and the Privacy Policy says the same record of moves decides it; 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
 /* The terms-acceptance step is HIDDEN unless TOS_GATE=1: the page, the scroll-to-the-end box and the
    need_tos refusal all sit behind this one switch. The tests run with it on so the flow stays covered. */
 const TOS_GATE = process.env.TOS_GATE === '1';
@@ -16929,16 +17185,23 @@ function flagUser(userId, reason, costMult) {
   if (typeof oidcRevokeUser === 'function') oidcRevokeUser(userId);   // read-only accounts do not sign in to apps (Sign in with Send); the guard lets suites run this function on its own
   return true;
 }
-// enforce the redemption deal after an on-chain holdings read: hold the bought $SEND to term, or read-only returns doubled.
+/* Enforce the redemption deal after an on-chain holdings read: hold the bought $SEND to term, or read-only returns doubled. Only
+   a SALE breaks it (holdStep). $SEND that left the linked wallets any other way — moved, a wallet unlinked, none linked at all —
+   stops the clock until it is back; a balance that could not be read never reaches here. A row from before redeem_from was kept
+   began its hold the hold's own length before it ends. */
 function checkProbation(userId, sendTok) {
-  const u = db.prepare('SELECT redeem_hold_until, redeem_floor, redeem_dur, restrict_level FROM users WHERE id = ?').get(userId);
+  const u = db.prepare('SELECT redeem_hold_until, redeem_floor, redeem_dur, redeem_from, redeem_paused_at, redeem_low, restrict_level FROM users WHERE id = ?').get(userId);
   if (!u || !u.redeem_hold_until || u.redeem_hold_until <= 0) return; // not in probation
-  if (now() >= u.redeem_hold_until) { // held all the way to term → fully cleared
+  const t = now(), from = u.redeem_from || u.redeem_hold_until - redeemHoldMs(u), w = { until: u.redeem_hold_until, floor: u.redeem_floor || 0, pausedAt: u.redeem_paused_at || 0, low: u.redeem_low };
+  const step = holdStep(w, sendTok, sendTok >= w.floor * 0.98 && !w.pausedAt ? null : dhSince(userId, 'SEND', from, w.pausedAt ? Infinity : w.until, walletAddresses(userId)), t);
+  if (step.act === 'done') { // held all the way to term → fully cleared
     db.prepare('UPDATE users SET redeem_hold_until=0, redeem_floor=0 WHERE id=?').run(userId);
     notify(userId, '✅', 'You held your $SEND through the probation window — your read-only is fully cleared. Respect. 💎', 'restriction');
     return;
   }
-  if (sendTok < u.redeem_floor * 0.98) { // sold >2% below the floor before the hold was up → read-only returns
+  if (step.act === 'pause') { db.prepare('UPDATE users SET redeem_paused_at=?, redeem_low=?, redeem_from=? WHERE id=?').run(step.pausedAt, step.low, from, userId); return; }
+  if (step.act === 'resume') { db.prepare('UPDATE users SET redeem_hold_until=?, redeem_paused_at=0, redeem_low=NULL WHERE id=?').run(step.until, userId); return; }
+  if (step.act === 'sold') { // sold >2% of the floor before the hold was up → read-only returns
     if ((u.restrict_level || 0) >= 3) { // a broken PERMANENT buy-out hold → back to permanent (buy-out again costs $1000)
       db.prepare('UPDATE users SET restricted_until=?, restrict_reason=?, redeem_dur=0, redeem_base_send=?, redeem_hold_until=0, redeem_floor=0, redeem_since=? WHERE id=?')
         .run(PERM_UNTIL, 'You sold your $SEND before the hold was up — your permanent read-only is back.', sendTok, now(), userId);
@@ -16960,21 +17223,27 @@ function checkProbation(userId, sendTok) {
    sanction comes back doubled (checkProbation). One ladder for every trigger, so the ladder means one thing.
 
    The 2% tolerance is checkProbation's, for the same reason: a transfer fee or a dust rounding is not a
-   sell, and the floor is a balance rather than a price. */
+   sell, and the floor is a balance rather than a price.
+
+   Only a SALE is a strike (owner, 2026-12-12; holdStep): a lower balance that no confirmed sale explains is coins
+   that moved, or a sale not confirmed yet. The clock stands still meanwhile and picks up when they are back, so
+   moving the bag away never runs the day out, and a sale found while it stands is the strike it always was. */
 async function checkGateHold(userId) {
-  const u = db.prepare('SELECT gate_hold_until, gate_floor, gate_wallets, restricted_until FROM users WHERE id = ?').get(userId);
+  const u = db.prepare('SELECT gate_hold_until, gate_floor, gate_wallets, gate_from, gate_paused_at, gate_low, holder_verified_at, restricted_until FROM users WHERE id = ?').get(userId);
   if (!u || !u.gate_hold_until || u.gate_hold_until <= 0) return;
-  const close = () => db.prepare('UPDATE users SET gate_hold_until=0, gate_floor=0, gate_wallets=NULL WHERE id=?').run(userId);
+  const close = () => db.prepare('UPDATE users SET gate_hold_until=0, gate_floor=0, gate_wallets=NULL, gate_from=NULL, gate_paused_at=0, gate_low=NULL WHERE id=?').run(userId);
 
   /* Judged against the ADDRESSES the qualifying bag was measured over, read straight from the chain —
      not against whatever wallets happen to be linked when the sweep runs. That distinction is the whole
      fix: the aggregate over currently-linked wallets drops when somebody unlinks a spare, which is not a
      sale, and this rule must never tell a member they sold something they still hold. Pinning to the
      addresses also closes the other door, because shedding a wallet can no longer shrink the number the
-     window is measured by. */
+     window is measured by. The wallets linked now are read beside them: the bag moved into a newly linked
+     wallet is still theirs, and back. */
   let addrs = [];
   try { addrs = JSON.parse(decField(u.gate_wallets) || '[]'); } catch {}
   if (!Array.isArray(addrs) || !addrs.length) { close(); return; }   // nothing to judge against → do not guess
+  addrs = [...new Set([...addrs, ...walletAddresses(userId)].map((a) => String(a).toLowerCase()))];
 
   let tok = 0;
   try {
@@ -16983,14 +17252,19 @@ async function checkGateHold(userId) {
     tok = Number(wei) / 1e18;
   } catch { return; }   // an RPC that did not answer is not a sale. Leave the window exactly as it was.
 
-  const holding = tok >= (u.gate_floor || 0) * 0.98;      // checkProbation's tolerance: a fee is not a sell
-  if (now() >= u.gate_hold_until) {                       // the window is over either way
+  const t = now(), from = u.gate_from || u.holder_verified_at || u.gate_hold_until - PROOF_SELL_WINDOW_MS;   // no gate_from: a window opened before that was kept
+  const w = { until: u.gate_hold_until, floor: u.gate_floor || 0, pausedAt: u.gate_paused_at || 0, low: u.gate_low }, holding = tok >= w.floor * 0.98;   // checkProbation's tolerance: a fee is not a sell
+  const step = holdStep(w, tok, holding && !w.pausedAt ? null : dhSince(userId, 'SEND', from, w.pausedAt ? Infinity : w.until, addrs), t);
+  if (step.act === 'done') {
     close();
     // only congratulate somebody the chain agrees held on; the alternative is praising a wallet that is empty
     if (holding) notify(userId, '💎', 'You kept the bag you came in with through your first day. Nothing left to prove — welcome in.', 'wallet');
     return;
   }
-  if (holding) return;
+  // each write only over the window this read was about (the chain was read meanwhile)
+  if (step.act === 'pause') db.prepare('UPDATE users SET gate_paused_at=?, gate_low=?, gate_from=? WHERE id=? AND gate_hold_until=?').run(step.pausedAt, step.low, from, userId, u.gate_hold_until);
+  if (step.act === 'resume') db.prepare('UPDATE users SET gate_hold_until=?, gate_paused_at=0, gate_low=NULL WHERE id=? AND gate_hold_until=?').run(step.until, userId, u.gate_hold_until);
+  if (step.act !== 'sold') return;
   /* Already read-only for something else? Leave that sanction exactly alone. Writing a fresh 24h over a
      running one would SHORTEN a week-long or permanent restriction, which is the opposite of what either
      rule intends. The window just closes; the standing sanction is already doing the work. */
@@ -17004,17 +17278,27 @@ async function checkGateHold(userId) {
   const span = lvl >= 3 ? 'for good' : 'for ' + humanDur(after.redeem_dur || PROOF_SELL_WINDOW_MS);
   notify(userId, '🔇', reason + ' That is strike ' + (after.strikes || 1) + ' of 3 — read-only ' + span + '. $SEND bought from now on lifts it early ($25 a day, $1000 if permanent); sold inside the hold, it comes back doubled.', 'restriction');
 }
+/* A member's holds, read again in one go: their wallets (refreshHolder — the streak, the hold after a buy-out, the OG badge), then
+   the first-day window on its own addresses. With no wallet linked the buy-out hold still has to be judged: its coins may be in
+   a wallet they unlinked, and a sale from it counts. */
+async function holdsRead(userId, opts = {}) {
+  const h = await refreshHolder(userId, opts);   // calls checkProbation() when a wallet is linked
+  if (h && h.hasWallet === false) checkProbation(userId, 0);
+  await checkGateHold(userId);
+}
 const _probTick = new Map();
 // fire-and-forget on-chain re-check while EITHER hold window is open — the redemption deal or the gate's
 // first day (throttled 60s) — so a sell is caught before their next write, not just on the 5-min sweep
 function holdWatchTick(userId) {
-  const u = db.prepare('SELECT redeem_hold_until, gate_hold_until FROM users WHERE id = ?').get(userId);
+  const u = db.prepare('SELECT redeem_hold_until, redeem_paused_at, gate_hold_until, gate_paused_at FROM users WHERE id = ?').get(userId);
   if (!u) return;
-  if (u.redeem_hold_until <= now() && u.gate_hold_until <= now()) return;
+  const open = (until, pausedAt) => until > now() || (until > 0 && pausedAt > 0);   // a clock that stands still is still open past its old end
+  const redeem = open(u.redeem_hold_until, u.redeem_paused_at), gate = open(u.gate_hold_until, u.gate_paused_at);
+  if (!redeem && !gate) return;
   if (now() - (_probTick.get(userId) || 0) < 60000) return;
   _probTick.set(userId, now());
-  if (u.redeem_hold_until > now()) refreshHolder(userId).catch(() => {});
-  if (u.gate_hold_until > now()) checkGateHold(userId).catch(() => {});
+  if (redeem) refreshHolder(userId).catch(() => {});
+  if (gate) checkGateHold(userId).catch(() => {});
 }
 
 // call AFTER a successful write action; flags + returns true if this tripped the scanner.
@@ -17118,12 +17402,12 @@ async function runProofQueue() {
       const until = d && d.lastArrivedMs ? d.lastArrivedMs + PROOF_SELL_WINDOW_MS : 0;
       const watching = until > t;
       const floor = watching && d ? Number(d.heldWei || 0) / 1e18 : 0;
-      db.prepare("UPDATE users SET holder_state = 'ok', holder_verified_at = ?, holder_proof_at = ?, holder_proof_reason = NULL, holder_proof = ?, gate_hold_until = ?, gate_floor = ?, gate_wallets = ? WHERE id = ?")
+      db.prepare("UPDATE users SET holder_state = 'ok', holder_verified_at = ?, holder_proof_at = ?, holder_proof_reason = NULL, holder_proof = ?, gate_hold_until = ?, gate_floor = ?, gate_wallets = ?, gate_from = ?, gate_paused_at = 0, gate_low = NULL WHERE id = ?")
         .run(t, t, encField(JSON.stringify(v.detail)), watching ? until : 0, floor,
-             watching ? encField(JSON.stringify(addrs.map((x) => String(x).toLowerCase()))) : null, userId);   // the account→wallet link, encrypted like every other copy of it
+             watching ? encField(JSON.stringify(addrs.map((x) => String(x).toLowerCase()))) : null, watching ? t : null, userId);   // the account→wallet link, encrypted like every other copy of it
       // a notification keeps 240 characters: both say all of it within them
       notify(userId, '✅', watching
-        ? 'Wallet verified — $' + MIN_HOLD_USD + '+ of $SEND bought, some still held. The site is open to you. 🚀 Keep that bag for ' + humanLeft(until - t) + ': letting it drop over ~2% before then is a strike (read-only a day, then a week, then for good).'
+        ? 'Wallet verified — $' + MIN_HOLD_USD + '+ of $SEND bought, some still held. The site is open to you. 🚀 Keep it for ' + humanLeft(until - t) + ': selling over ~2% before then is a strike (read-only a day, then a week, then for good). Moving it only pauses the clock.'
         : 'Wallet verified — your linked wallets show $' + MIN_HOLD_USD + ' or more of $SEND bought, some of it still held. The whole site is open to you now. 🚀', 'wallet');
     } else if (v.unknown || unreadable) {
       // not a verdict. Leave the door exactly as it was and say so.
@@ -19157,7 +19441,9 @@ const server = http.createServer(async (req, res) => {
             points = 0, og = 0, og_tier = 0, og_buy_ms = 0,
             twofa_method = NULL, twofa_secret = NULL, twofa_pending = NULL, twofa_enabled_at = NULL, twofa_last_step = NULL,
             holder_verified_at = NULL, holder_state = 'none', holder_proof = NULL, holder_proof_reason = NULL, holder_proof_at = NULL,
-            gate_wallets = NULL, gate_hold_until = 0, gate_floor = 0, redeem_base_send = 0, redeem_floor = 0, redeem_since = NULL,
+            gate_wallets = NULL, gate_hold_until = 0, gate_floor = 0, gate_from = NULL, gate_paused_at = 0, gate_low = NULL,
+            redeem_base_send = 0, redeem_hold_until = 0, redeem_floor = 0, redeem_since = NULL, redeem_from = NULL, redeem_paused_at = 0, redeem_low = NULL,
+            og_paused_tier = 0, og_paused_at = 0, og_watch = NULL,
             holder_reason_code = NULL, og_rule_v2_at = NULL,
             signup_ip = NULL, last_ip = NULL, age_at = NULL, restrict_reason = NULL,
             live_comm_count = 0, ticket_public = 0, deleted_at = ? WHERE id = ?`).run(tombstone, now(), uid);
@@ -19215,9 +19501,10 @@ const server = http.createServer(async (req, res) => {
         // Silver/Bronze. Selling out of $SEND revokes any badge permanently; a Diamond/Gold that sold out of $GWC alone drops
         // to Silver (owner, 2026-11-17 — ogLoss). Disconnecting while still holding is honest (a pause); disconnecting AFTER
         // selling out must still count — so check on-chain NOW, wallet by wallet, while they are still linked/readable
-        // (ogLeaveVerdict, before BEGIN; a read that fails is never a sale = a plain pause). Closes the sell-then-disconnect-
+        // (ogLeaveVerdict, before BEGIN; a read that fails is never a sale = a plain pause, and neither is $SEND that moved: only a
+        // sale Diamond Hands has confirmed, now or later — the wallets that leave stay followed). Closes the sell-then-disconnect-
         // then-relink dodge without punishing honest privacy disconnects — and a $GWC sell-out cannot be laundered back into
-        // Gold (og_cap), nor a $GWC sale while paused (og_paused_tier: Gold needs $GWC held without a break since now).
+        // Gold (og_cap), nor a $GWC sale while paused (ogPauseWatch, ogGoldHeldBack).
         forgetHoldings(me.id); // decide from the CHAIN, not a ≤5-min cached "held" that may predate a sell
         const ogV = await ogLeaveVerdict(me, wallets, null), revokeOg = ogV === 'revoke';
         // the verdict is about the wallets it read — the same rule as checkOg's `same`: one linked or unlinked meanwhile (another
@@ -19434,10 +19721,10 @@ const server = http.createServer(async (req, res) => {
         { const errU = await ownershipRefusal(me, { current: (b.current && typeof b.current === 'object') ? b.current : {} }); if (errU) return bad(res, 'to unlink a wallet, ' + errU, 401); }
         /* Same honesty rule as a full disconnect: decide OG from the chain WHILE the wallet is still readable, so selling out
            and then unlinking cannot launder the badge — and unlinking is never a sale (ogLeaveVerdict, ogLeaveOutcome): a
-           sell-out of $SEND across EVERY wallet revokes; a Diamond/Gold with no $GWC in any wallet drops to Silver (at once,
+           sell-out of $SEND across EVERY wallet revokes; a Diamond/Gold sold out of $GWC drops to Silver (at once,
            on what its own grant proved — the wallets that stay cannot lower it); a coin the badge needs that sits in the
            wallet leaving PAUSES what the others cannot show — the whole badge for its $SEND, or Gold/Diamond down to Silver
-           meanwhile for its $GWC (back on relinking it, its $GWC held without a break). A failed read is never a sale. */
+           meanwhile for its $GWC (back on relinking it, its $GWC not sold meanwhile). A failed read is never a sale, and neither are coins that moved. */
         forgetHoldings(me.id);
         const ogV2 = await ogLeaveVerdict(me, linked, addr), revokeOg = ogV2 === 'revoke';
         if (walletAddresses(me.id).join() !== linked.join()) return bad(res, 'your linked wallets changed while they were being read — nothing was changed; try again', 409);   // as above: the verdict is only about the wallets it read
@@ -19474,7 +19761,7 @@ const server = http.createServer(async (req, res) => {
         sudoOthersOff(me);
         if (pausedSquadsU && pausedSquadsU.length) notify(me.id, '🛡️', 'Your place in ' + pausedSquadsU.map(r => r.name).slice(0, 3).join(', ') + (pausedSquadsU.length > 3 ? ' and ' + (pausedSquadsU.length - 3) + ' more' : '') + ' is paused — a gated squad is checked against your linked wallets, and one just left. Tap Join on the squad to be re-verified with the wallets you still have.', 'alert');
         return send(res, 200, { ok: true, wallets: walletAddresses(me.id), walletList: walletList(me.id), ogRevoked: revokeOg, ogDropped: ogV2 === 'drop',
-          ogPaused: ogV2 === 'pause-gwc' ? 'gwc' : ogV2 === 'pause' || ogV2 === 'pause-capped' ? 'all' : null });
+          ogPaused: ogV2 === 'pause-gwc' ? 'gwc' : ogV2 === 'pause' || ogV2 === 'pause-capped' ? 'all' : ogV2 === 'pause-gwc-moved' ? 'gwc-moved' : ogV2 === 'pause-moved' ? 'moved' : null });
       }
       // Password as the second factor for WALLET sign-ins (wallet-first users who added an email + password)
       if (p === '/api/2fa/password/enable' && req.method === 'POST') {
@@ -20831,8 +21118,8 @@ const server = http.createServer(async (req, res) => {
           return send(res, 400, { error: 'Lifting your ' + (perm ? 'permanent ' : '') + 'read-only takes $' + need + ' of $SEND bought since it began and still held; your linked wallets show $' + buyUsd.toFixed(2) + ' so far' + (waiting ? ', and a buy that counts once its coins have been held 24 hours' : '') + '.', code: 'need_more', addedUsd: Math.round(buyUsd * 100) / 100, needUsd: need });
         }
         // lift now, but start the hold: keep this $SEND for `dur` or read-only returns (doubled if timed, permanent if it was permanent)
-        db.prepare('UPDATE users SET restricted_until=0, redeem_hold_until=?, redeem_floor=?, redeem_base_send=? WHERE id=?').run(now() + dur, newSend, newSend, me.id);
-        notify(me.id, '🔓', 'Your linked wallets show $' + Math.round(buyUsd) + ' of $SEND bought since the restriction, and your ' + (perm ? 'permanent ' : '') + 'read-only is lifted. Keep your $SEND (don’t sell any) for ' + humanDur(dur) + ' to clear this for good — sell before then and ' + (perm ? 'the permanent mute returns' : 'read-only returns, doubled') + '.', 'restriction');
+        db.prepare('UPDATE users SET restricted_until=0, redeem_hold_until=?, redeem_floor=?, redeem_base_send=?, redeem_from=?, redeem_paused_at=0, redeem_low=NULL WHERE id=?').run(now() + dur, newSend, newSend, now(), me.id);
+        notify(me.id, '🔓', 'Your linked wallets show $' + Math.round(buyUsd) + ' of $SEND bought since the restriction, and your ' + (perm ? 'permanent ' : '') + 'read-only is lifted. Don’t sell it for ' + humanDur(dur) + ' and this clears for good. Sell before then: ' + (perm ? 'the permanent mute returns' : 'read-only returns, doubled') + '. Moving it only pauses the clock.', 'restriction');
         const u2 = db.prepare('SELECT * FROM users WHERE id = ?').get(me.id);
         return send(res, 200, { ok: true, lifted: true, boughtUsd: Math.round(buyUsd * 100) / 100, restriction: restrictionOf(u2), probation: probationOf(u2) });
       }
@@ -23499,24 +23786,19 @@ const tokenCacheTimer = setInterval(() => { refreshTokenCache().catch(() => {});
 tokenCacheTimer.unref();
 
 // Probation sweep: re-read on-chain holdings for users who bought $SEND to lift a restriction, so a sell is
-// caught (read-only returns doubled) even if they never re-open the site. refreshHolder() calls checkProbation().
+// caught (read-only returns doubled) even if they never re-open the site. holdsRead() calls checkProbation().
 // Bounded — only users currently mid-probation are read; the token cost is negligible when nobody is redeeming.
+// No wallet linked mid-probation used to be treated as sold. It is not a sale (owner, 2026-12-12): the clock stands
+// still, and the wallets they unlinked stay followed, so a sale from one still breaks the hold. A clock that has stood
+// still for over a day is read once an hour (nothing runs out meanwhile, and a sale is read the moment it is confirmed).
 let probationSweeping = false; // a slow tick (RPC stalls) must never overlap the next one
+let probationTick = 0;
 const probationTimer = setInterval(async () => {
   if (probationSweeping) return; probationSweeping = true;
   try {
-    const rows = db.prepare('SELECT id FROM users WHERE redeem_hold_until > 0 OR gate_hold_until > 0').all();
-    for (const r of rows) {
-      try {
-        const h = await refreshHolder(r.id); // calls checkProbation() when a wallet is readable
-        /* No readable wallet mid-probation → the hold cannot be proved → treated as sold. That inference is
-           fair for the redemption deal, which is a bargain the user struck to get out of a sanction. It is
-           NOT applied to the gate window, which nobody agreed to: checkGateHold reads its own pinned
-           addresses and simply finds them still holding. */
-        if (h && h.hasWallet === false) checkProbation(r.id, 0);
-        await checkGateHold(r.id);
-      } catch {}
-    }
+    const since = probationTick++ % 12 === 0 ? 0 : now() - DAY_MS;
+    const rows = db.prepare('SELECT id FROM users WHERE (redeem_hold_until > 0 AND (redeem_paused_at = 0 OR redeem_paused_at > ?)) OR (gate_hold_until > 0 AND (gate_paused_at = 0 OR gate_paused_at > ?))').all(since, since);
+    for (const r of rows) { try { await holdsRead(r.id); } catch {} }
   } catch {} finally { probationSweeping = false; }
 }, 5 * 60 * 1000);
 probationTimer.unref();
@@ -23524,7 +23806,7 @@ probationTimer.unref();
 /* OG freshness sweep: re-read on-chain holdings for tiered users (stalest first) so a full sell-out is
    caught — badge and multiplier removed — even if they never re-open the site, and so active OGs stay
    "fresh" enough to keep the bonus. refreshHolder() revokes on a confirmed sell-out of $SEND, and drops a Gold or
-   Diamond with no $GWC left to what $SEND alone earns (ogAfterHolderRead).
+   Diamond sold out of $GWC to what $SEND alone earns (ogAfterHolderRead); coins that only moved pause the badge.
 
    CAPACITY, because this is a real ceiling and not a tuning knob: effectiveMult() only pays the bonus
    while holder_state.last_check is inside HOLDER_TTL (26h). At CAP per tick every 10 minutes the sweep
@@ -23539,7 +23821,8 @@ let ogSweeping = false;
 const ogTimer = setInterval(async () => {
   if (ogSweeping) return; ogSweeping = true;
   try {
-    const rows = db.prepare('SELECT u.id FROM users u LEFT JOIN holder_state h ON h.user_id = u.id WHERE u.og_tier > 0 ORDER BY COALESCE(h.last_check, 0) ASC LIMIT ?').all(OG_SWEEP_CAP);
+    // a paused badge is read too: its coins may be back, or sold where they went (only with a row to stamp, or it would head the queue for good)
+    const rows = db.prepare('SELECT u.id FROM users u LEFT JOIN holder_state h ON h.user_id = u.id WHERE u.og_tier > 0 OR (u.og_paused_tier > 0 AND u.og_revoked = 0 AND h.user_id IS NOT NULL) ORDER BY COALESCE(h.last_check, 0) ASC LIMIT ?').all(OG_SWEEP_CAP);
     for (const r of rows) { try { await refreshHolder(r.id); } catch {} }
   } catch {} finally { ogSweeping = false; }
 }, 10 * 60 * 1000);
