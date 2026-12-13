@@ -23,8 +23,9 @@
    A token's chart is this chart too (owner, 2026-12-12: "put a chart view similar to the market data page chart views to
    every token that is scanned with the same functions as the market data charts"). There the page brings the candles
    (`feed`, public/chart.js: a pool's own swaps, or GeckoTerminal's candles) and this file draws them: the same candles,
-   volume, scales, dragging, tools and line of figures. What only a followed market has is left out of it: the venues, the
-   trades as they print, and the Quantum lean, whose model has been scored on those markets alone.
+   volume, scales, dragging, tools and line of figures. What only a followed market has is left out of it: the venues and the
+   trades as they print. Its price is read by the page and given with .tick(). Its Quantum lean (owner, 2026-12-13: "add the
+   quantum lean and live prices to token charts too") is a model of that pool's own (lib/poollean.js), asked for through feed.lean.
    The keyboard works it too: with the chart focused, ← → move through time, ↑ ↓ zoom it, with Shift the price scale, Home puts it back.
    FastChart.mount(box, { sym, venue, tf, onPrice }) draws one; .set({ sym, venue, tf }) changes it; .stop() ends it.
    FastChart.mount(box, { feed }) draws the page's own candles: .put(rows, fresh) gives them ([t, o, h, l, c, v] in ms, in any
@@ -84,7 +85,7 @@
     let span = SHOWN * WIDE[tf], tEnd = null, ahead = false, yMode = 'fit', yLo = 0, yHi = 0;
     let got = false, pend = null, lean = null, leanKey = '', leanAt = 0, leanWhy = '', leanHits = [], leanPick = null;
     let leanOn = false; try { leanOn = localStorage.getItem(LEAN_KEY) === '1'; } catch {}
-    if (F) leanOn = false;   // no model has been scored on a token's pool, so none is guessed there
+    if (F && !F.lean) leanOn = false;
     let moved1 = false;      // the visitor has moved this chart: it is no longer fitted to its box by itself
     let skew = 0, lastAt = 0, lastPrice = null, prevPrice = null, heard = [], venuesNow = null, avgNow = null, opened = 0, state = 'loading', why = '';
     let drawT = null, drawnAt = 0, factT = null;
@@ -111,12 +112,12 @@
           '<button type="button" class="lm-range" data-act="reset" data-tip="Back to the newest trades, fitted to the screen">Reset</button>' +
         '</div>' +
         // chart tools (public/chartta.js fills these): patterns and signal dots for verified members, and lines anyone can draw
-        '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools">' + (F ? '' : LEAN_BTN) + '</div></div>' +
+        '<div class="lm-ranges fc-ta" role="group" aria-label="Chart tools">' + (F && !F.lean ? '' : LEAN_BTN) + '</div></div>' +
       (F ? F.below || '' : '') +
       '<div class="cta-box" hidden></div>' +
-      (F ? '' : '<p class="sr-only fc-sr"></p>' +
+      (F ? '' : '<p class="sr-only fc-sr"></p>') +
       '<p class="lm-note fc-lean" hidden></p>' +
-      '<p class="lm-note fc-note"></p>');
+      (F ? '' : '<p class="lm-note fc-note"></p>');
     const $ = (q) => box.querySelector(q);
     const cv = $('canvas'), ctx = cv.getContext('2d'), stage = $('.fc-stage'), read = $('.fc-read'), empty = $('.lm-empty'), axY = $('.lm-ax-y'), axX = $('.lm-ax-x');
     const ms = () => WIDE[tf], nowS = () => Date.now() + skew;
@@ -487,7 +488,8 @@
        One read answers this chart's guess, every width's guess (the ladder), the live record and where the 30-day test
        stands. Asked three times a minute, and again a few seconds into each new candle, when its guess has been written.
        On one venue's chart it is still the guess for the average of all venues, and the line says so. ----- */
-    const leanTf = () => LEAN_OF[tf] || tf;
+    const leanTf = () => (F ? F.lean.of[tf] || tf : LEAN_OF[tf] || tf);
+    const leanSym = () => (F ? F.lean.key() : sym);   // whose guess it is: a market's, or one pool's
     const liveG = (G) => (G && G.until > nowS() ? G : null);
     const leanWord = (G) => (G.lean === 'up' ? '▲ ' : '▼ ') + Math.round((G.lean === 'up' ? G.pUp : 1 - G.pUp) * 100) + '%';
     const leanTag = (G) => G.tf + ' ' + leanWord(G);
@@ -498,28 +500,36 @@
     /* one guess's figures, a row each ([text, tone]): the close it is measured from, the time its candle has left, where the
        average's price is from there now, and that width's live record. What is not known is left out, never a 0. */
     function leanRows(G) {
-      const at = venue === ALL ? (lastPrice != null ? lastPrice : avgNow ? avgNow.p : null) : avgNow ? avgNow.p : null, d = at != null && G.ref > 0 ? (at / G.ref - 1) * 100 : null, r = G.record;
+      // on a token's average the guess is still the opened pool's, and that pool's own price is not read here
+      const at = F ? (F.lean.own() ? lastPrice : null) : venue === ALL ? (lastPrice != null ? lastPrice : avgNow ? avgNow.p : null) : avgNow ? avgNow.p : null, d = at != null && G.ref > 0 ? (at / G.ref - 1) * 100 : null, r = G.record;
       return [[G.lean === 'up' ? 'above' : 'below'], [px(G.ref), 'ink'], ['in ' + leanLeft(G.until)]]
         .concat(d == null ? [] : [['now ' + (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2) + '%', d < 0 ? 'down' : 'up']])
         .concat(!r ? [] : r.n ? [[r.pct.toFixed(1) + '% right', 'ink'], ['of ' + r.n.toLocaleString('en-US')]] : [['none'], ['scored yet']]);
     }
-    const leanTip = (G) => '<b>⚛️ Quantum lean · ' + esc(G.tf) + '</b><br>' + leanWord(G) + ' that this ' + esc(G.tf) + ' candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + '<br>It closes ' + esc(whenT(G.until)) + (G.record ? '<br>Live record: ' + (G.record.n ? G.record.right.toLocaleString('en-US') + ' of ' + G.record.n.toLocaleString('en-US') + ' right (' + G.record.pct.toFixed(1) + '%)' : 'none scored yet') : '') + (venue === ALL ? '' : '<br>Guessed on the average of all venues') + '<br><i>A test model’s guess. Not advice.</i>';
+    // a market's guess is about the candle being made; a pool's is about its price one candle's width after it was written
+    const leanSays = (G) => (F ? (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + ' at ' + whenT(G.until) : 'this candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + ' by ' + whenT(G.until));
+    const leanWhose = () => (F ? (F.lean.own() ? '' : 'the pool you opened, not the average') : venue === ALL ? '' : 'the average of all venues');
+    const leanTip = (G) => '<b>⚛️ Quantum lean · ' + esc(G.tf) + '</b><br>' + leanWord(G) + (F ? ' that the price is ' + esc(leanSays(G)) + '<br>Written ' + esc(whenT(G.madeAt)) : ' that this ' + esc(G.tf) + ' candle closes ' + (G.lean === 'up' ? 'above ' : 'below ') + px(G.ref) + '<br>It closes ' + esc(whenT(G.until))) + (G.record ? '<br>Live record: ' + (G.record.n ? G.record.right.toLocaleString('en-US') + ' of ' + G.record.n.toLocaleString('en-US') + ' right (' + G.record.pct.toFixed(1) + '%)' : 'none scored yet') : '') + (leanWhose() ? '<br>Guessed on ' + leanWhose() : '') + '<br><i>A test model’s guess. Not advice.</i>';
     function leanBtn() {
-      if (F) return;
+      if (F && !F.lean) return;
       const bar = $('.fc-ta'); let b = bar.querySelector('[data-lean]');
       if (!b) { const edit = bar.querySelector('.cta-edit'); if (edit) edit.insertAdjacentHTML('beforebegin', LEAN_BTN); else bar.insertAdjacentHTML('beforeend', LEAN_BTN); b = bar.querySelector('[data-lean]'); }
       b.setAttribute('aria-pressed', String(leanOn)); b.classList.toggle('is-on', leanOn);
     }
     function sayLean() {
-      if (F) return;
-      const el = $('.fc-lean'), L = lean, w = leanTf();
+      if (F && !F.lean) return;
+      const el = $('.fc-lean'), w = leanTf(), L = lean && lean.tf === w && lean.of === leanSym() ? lean : null;   // never one width's guess, or one pool's, under another's name
       let text = '';
-      if (leanOn && !L) text = '⚛️ Quantum lean · ' + (leanWhy || 'Reading the model’s guesses…');
+      if (F && !leanSym()) text = '';   // no candles on screen: the chart says why
+      else if (leanOn && !L) text = '⚛️ Quantum lean · ' + (leanWhy || (F ? 'Reading this pool’s candles…' : 'Reading the model’s guesses…'));
+      else if (leanOn && F && !liveG(L.guess) && !(L.record && L.record.n)) text = '⚛️ Quantum lean · ' + w + ': ' + (L.why || 'No guess just now.');   // nothing to say of it yet but why
       else if (leanOn) {
         const g = liveG(L.guess), r = L.record || {}, T = L.test || {};
-        text = '⚛️ Quantum lean · ' + (g ? w + ' ' + leanWord(g) + ': this candle closes ' + (g.lean === 'up' ? 'above ' : 'below ') + px(g.ref) + ' by ' + whenT(g.until) : 'no guess for this ' + w + ' candle') +
-          (venue === ALL ? '' : ' (guessed on the average of all venues)') +
+        text = '⚛️ Quantum lean · ' + (g ? w + ' ' + leanWord(g) + ': ' + leanSays(g) : F ? w + ': ' + String(L.why || 'no guess just now').replace(/\.$/, '') : 'no guess for this ' + w + ' candle') +
+          (leanWhose() && g ? ' (guessed on ' + leanWhose() + ')' : '') +
           ' · live record ' + (r.n ? r.right + ' of ' + r.n + ' right (' + (r.pct == null ? '—' : r.pct.toFixed(1) + '%') + ')' : 'none scored yet') +
+          (F && L.overall && L.overall.n ? ' · every token ' + L.overall.right.toLocaleString('en-US') + ' of ' + L.overall.n.toLocaleString('en-US') : '') +
+          (F && L.backtest && L.backtest.n ? ' · back-test ' + L.backtest.right + ' of ' + L.backtest.n : '') +
           ' · ' + (T.passed ? '' : 'On test: ') + (T.why || '') + ' A model’s guess, often no better than a coin. Not advice. Drag the chart left to look ahead.';
       }
       if (el.textContent !== text) el.textContent = text;
@@ -527,15 +537,18 @@
     }
     async function askLean() {
       if (!leanOn || dead) return;
-      const w = leanTf(), key = sym + '|' + w, t = Date.now(), mine = lean && lean.sym === sym && lean.tf === w ? lean : null;
+      const w = leanTf(), whose = leanSym(); if (!whose) { if (lean) { lean = null; leanKey = ''; sayLean(); drawSoon(); } return; }
+      const key = whose + '|' + w, t = Date.now(), mine = lean && lean.of === whose && lean.tf === w ? lean : null;
       const into = nowS() % TF_MS[w];   // how far into this width's candle now is
       // read a moment ago: nothing is asked, unless this candle's guess is due (12 to 45 seconds in) and is not here yet
-      if (leanKey === key && t - leanAt < 20e3 && !(mine && !liveG(mine.guess) && into >= 12e3 && into < 45e3 && t - leanAt >= 6e3)) return;
+      // (a pool's next guess is written when it is asked for, so one that has just run out is asked for again at once)
+      const over = F ? mine && mine.guess && !liveG(mine.guess) && t - leanAt >= 4e3 : mine && !liveG(mine.guess) && into >= 12e3 && into < 45e3 && t - leanAt >= 6e3;
+      if (leanKey === key && t - leanAt < 20e3 && !over) return;
       leanKey = key; leanAt = t;
       if (lean && !mine) { lean = null; sayLean(); drawSoon(); }   // another chart's lean is not this one's
-      let j = null; try { const r = await fetch('/api/predict?sym=' + sym + '&tf=' + w, { credentials: 'same-origin' }); j = r.ok ? await r.json() : null; } catch {}
+      let j = null; try { const r = await fetch((F ? '/api/predict/pool?' + F.lean.query() : '/api/predict?sym=' + sym) + '&tf=' + w, { credentials: 'same-origin' }); j = r.ok ? await r.json() : null; } catch {}
       if (dead || leanKey !== key || !leanOn) return;
-      if (j && j.ready && Array.isArray(j.ladder)) { lean = j; leanWhy = ''; }
+      if (j && j.ready && Array.isArray(j.ladder)) { lean = j; j.of = whose; leanWhy = ''; if (F && j.at) skew = j.at - Date.now(); }
       else if (!lean) leanWhy = 'The model’s guesses could not be read just now. Trying again.';   // a read that failed keeps the last answer: its guesses end by themselves
       sayLean(); drawSoon();
     }

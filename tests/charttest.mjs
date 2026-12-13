@@ -101,7 +101,7 @@ try {
     check('client: a live price adds to the end of the candles and never takes one from the front', /else if \(t > last\[0\]\) cs\.push\(\[t, last\[4\], Math\.max\(last\[4\], price\), Math\.min\(last\[4\], price\), price, null, null\]\);/.test(FAST) && !/splice\(/.test(CHART));
     // the pool's price at rest sits a fee away from the last trade: drawing it as a candle put one in an hour nobody traded
     check('client: a price that has not moved since the last one read makes no candle', /const at = r\.at \|\| Date\.now\(\), rows = host\._data\.rows \|\| \[\], s = host\._spot, was = s && s\.pair === pair && s\.avg === avg \? s : null, moved = !!was && was\.price !== r\.price;/.test(CHART) && /host\._fc\.tick\(at, r\.price, moved\);/.test(CHART) && /if \(!traded\) \{/.test(FAST));
-    check('client: a candle made from a price claims no volume: it is read from the swaps a minute later', /host\._data \|\|/.test(CHART) && /if \(host\._moved && Date\.now\(\) - \(host\._readAt \|\| 0\) >= REREAD_MS\) \{[^\n]*load\(host, \{ again: true \}\); \}/.test(CHART) && /c\[5\] > 0\) \? '—'/.test(CHART));
+    check('client: a candle made from a price claims no volume: it is read from the swaps a minute later', /host\._data \|\|/.test(CHART) && /if \(!gecko && host\._moved && Date\.now\(\) - \(host\._readAt \|\| 0\) >= REREAD_MS\) \{[^\n]*load\(host, \{ again: true \}\); \}/.test(CHART) && /c\[5\] > 0\) \? '—'/.test(CHART));
   }
 
   /* ═══════════ 9. the client: absent and null are different answers ═══════════ */
@@ -240,7 +240,7 @@ try {
       && CHART.indexOf('markSources(host, d.sources)') > CHART.indexOf('d.points = pointsFromCandles(d.candles);') && /applySources\(wrap, \{ dexscreener: true, geckoterminal: true \}\); return; \}/.test(CHART));   // the home-chain ask and the first assumption are as they were
     check('teardown: destroy() exists and is exported as window.OnChainChart.destroy; every await in load, the markers and the tick checks the flag; the listeners are kept by reference',
       /function destroy\(host\) \{/.test(CHART) && /window\.OnChainChart = Object\.assign\(window\.OnChainChart \|\| \{\}, \{ destroy \}\);/.test(CHART)
-      && /if \(host\._dead \|\| seq !== host\._seq\) return;/.test(CHART) && (CHART.match(/if \(host\._dead\) return;/g) || []).length >= 2 && /if \(host\._dead \|\| seq !== host\._seq \|\| !host\.isConnected\) return;/.test(CHART)
+      && /if \(host\._dead \|\| seq !== host\._seq\) return;/.test(CHART) && (CHART.match(/if \(host\._dead\) return;/g) || []).length >= 1 && /if \(host\._dead \|\| host\._ticker !== mine\) return;/.test(CHART) && /if \(host\._dead \|\| seq !== host\._seq \|\| !host\.isConnected\) return;/.test(CHART)
       && /window\.addEventListener\('resize', host\._onResize\);/.test(CHART) && /document\.addEventListener\('visibilitychange', host\._onVis\);/.test(CHART) && /host\.addEventListener\('click', host\._onClick\);/.test(CHART)
       && /host\._ro = new ResizeObserver\(/.test(CHART) && /host\._io = new IntersectionObserver\(/.test(CHART) && !/window\.addEventListener\('resize', \(\)/.test(CHART) && !/document\.addEventListener\('visibilitychange', \(\)/.test(CHART));
     // run it: chart.js in a bare window, then a host with a live interval, a pending re-ask, the three listeners and both observers
@@ -306,8 +306,8 @@ try {
       && /: !d\.rows\.length \? 'GeckoTerminal has no candles for this pool in this window — that says nothing about whether it traded\.'/.test(CHART));
     check('refresh: a far chart says how often it is asked for again and that the data is GeckoTerminal\'s, cached up to 90 s — never a bare "refreshed"',
       /const farEveryMs = \(host\) => farChain\(host\) \? Math\.max\(30000, Number\(host\.dataset\.poll\) \|\| 60000\) : 60000;/.test(CHART) && /return s === 60 \? 'every minute' : 'every ' \+ s \+ ' s';/.test(CHART)
-      && /\['📊 GeckoTerminal · ' \+ farEveryWords\(host\), 'Candles and trades for this pool from GeckoTerminal, drawn by this site and asked for again ' \+ farEveryWords\(host\) \+ ' \(GeckoTerminal’s data, cached up to 90 s\)'\]/.test(CHART) && /\(far \? '📊 GeckoTerminal · ' \+ farEveryWords\(host\) : '⛓️ on-chain · live'\)/.test(CHART)
-      && !/GeckoTerminal · refreshed/.test(CHART) && /const every = farEveryMs\(host\);/.test(CHART));   // the 60 s re-ask itself uses the same rule
+      && /cs = 'Candles and trades for this pool from GeckoTerminal, drawn by this site and asked for again ' \+ farEveryWords\(host\) \+ ' \(GeckoTerminal’s data, cached up to 90 s\)';/.test(CHART) && /if \(!L \|\| !L\.src\) return \['📊 GeckoTerminal · ' \+ farEveryWords\(host\), cs\];/.test(CHART) && /: srcSays\(host, far\)\[0\];/.test(CHART)
+      && !/GeckoTerminal · refreshed/.test(CHART) && /\}, farEveryMs\(host\)\);/.test(CHART));   // the 60 s re-ask itself uses the same rule
   }
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n').slice(1, 3).join('\n'));

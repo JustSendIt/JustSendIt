@@ -17,6 +17,9 @@
   const table = (head, rows) => '<div class="adm-dau-table"><table><thead><tr>' + head.map((h) => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
   let timer = null;
 
+  // every token's own lean together (lib/poollean.js): kept apart from the markets' record above it
+  const tokenLeanHTML = (T) => (!T ? '' : '<h3 class="adm-h3">Quantum lean on tokens ⚛️</h3><p class="modal-note">' + esc('Made when a visitor switches it on for a token. ' + num(T.models) + ' models kept, ' + num(T.pools) + ' pools scored, ' + num(T.open) + ' guesses waiting. ' +
+    (T.record.n ? num(T.record.right) + ' of ' + num(T.record.n) + ' right (' + pct(T.record.pct) + ')' : 'None scored yet') + ', ' + num(T.record.flat) + ' flat, ' + num(T.record.missed) + ' missed. ' + (T.test.passed ? '✔ ' : 'On test: ') + T.test.why) + '</p>');
   function leanHTML(L) {
     const g = L.gate, o = L.overall;
     const head = 'Shown to everyone, at 1m, 5m, 15m, 1h and 1d, with this record beside it. ' + (g.ready ? '✔ Its 30-day test is passed: ' : 'On test: ') + g.why + (!g.ready && g.first && !g.time ? ' The ' + g.need + ' days are up about ' + when(g.opens) + '; the test passes then only if the record beats chance.' : '') +
@@ -61,7 +64,7 @@
     if (!d) { sum.textContent = 'Could not be read just now.'; return; }
     sec.hidden = false;
     sum.textContent = 'Read ' + when(d.at) + '.';
-    body.innerHTML = speedHTML(d) + storeHTML(d) + leanHTML(d.lean) + sigHTML(d.lean.signals);
+    body.innerHTML = speedHTML(d) + storeHTML(d) + leanHTML(d.lean) + tokenLeanHTML(d.tokenLean) + sigHTML(d.lean.signals);
   }
   refresh.addEventListener('click', load);
   load();
