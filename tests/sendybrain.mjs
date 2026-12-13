@@ -350,8 +350,8 @@ try {
   // (the sandbox is taken out after each start — see settleSandbox — so these read two; the pattern still allows it, and
   // when it is listed it is always as the sandbox, never as a Robinhood community)
   const SANDBOX = '(?:; \\$HOOD Robinhood Markets \\(the open sandbox, for trying the site out — not affiliated with Robinhood Markets\\) — 0 verified)?';
-  await Q('"which communities are live?" — the live ones with their verified members, and the pending count', 'which communities are live?', (a) => new RegExp('[23] communities are live: \\$SEND SEND IT \\(official\\) — 42 verified; \\$GWC Generational Wealth Coin \\(official\\) — 17 verified' + SANDBOX + '\\. 1 more is still gathering').test(a) && /\/communities/.test(a));
-  await Q('"tell me about the $GWC community"', 'tell me about the $GWC community', (a) => /^\$GWC Generational Wealth Coin is a live community run by the site with 17 verified members/.test(a) && a.includes('/community?id=' + cGwc));
+  await Q('"which communities are live?" — the live ones with their verified members, and the pending count', 'which communities are live?', (a) => new RegExp('[23] communities are live: \\$SEND SEND IT \\(official\\) — 42 verified; \\$GWC Generational Wealth Coin — 17 verified' + SANDBOX + '\\. 1 more is still gathering').test(a) && /\/communities/.test(a));
+  await Q('"tell me about the $GWC community"', 'tell me about the $GWC community', (a) => /^\$GWC Generational Wealth Coin is a live community with 17 verified members/.test(a) && a.includes('/community?id=' + cGwc));
   await Q('"how many squads are there" — only how many: a squad\'s name is for its members', 'how many squads are there', (a) => /and 2 Send Squads/.test(a));
   const members = sdb.prepare('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL').get().n;
   const countsAns = await Q('"how many members are there?" — the site\'s own count (no deleted account, no site account)', 'how many members are there?', (a) => new RegExp('^Right now the site has ' + members + ' members, 2 public Send Calls, 3 public posts, 1 Support question, 2 live communities').test(a));
@@ -400,6 +400,7 @@ try {
   const ADV = (a) => /nothing here tells anyone to buy, sell or hold, and nobody can predict a price/.test(a) && !/\$\d/.test(a);
   const H = (...turns) => turns.map(([role, text]) => ({ role, text }));
   const SEND_A = "$SEND (SEND IT) on Robinhood Chain: price about $0.000123, market cap about $123.5k (the Scanner's reading, read 4 min ago).";
+  const SUNSET = /^The site is sunsetting \$GWC to focus on \$SEND\.[\s\S]*view only here[\s\S]*locked into your account[\s\S]*\/about#sunset/;
   const GWC_A = "$GWC (Generational Wealth Coin) on Robinhood Chain: price about $0.0456, FDV about $456k (the Scanner's reading, read 6 min ago).";
   const LIST_A = 'Top tokens on Robinhood Chain by DEX volume over the last 24 hours (GeckoTerminal via Market Data, read 5 min ago): 1. $ZQRH — about $45k, price about $0.0123; 2. $ZQMOON — about $9,000, price about $0.00042.';
   const BOB_A = "@zqbob: about 6,789 Send Power, level 23, #2 on the all-time board (this site's records, read just now). Their Send Wall: /u/zqbob.";
@@ -410,7 +411,7 @@ try {
   await Q('NL: "markt cap of zq moon??" — a name typed in two pieces is the one the site has read', 'markt cap of zq moon??', (a) => /^\$ZQMOON\b[^:]* on Robinhood Chain: market cap unknown/.test(a));
   await Q('NL: "hey sendy could u tell me how many ppl r on here" — the wrapper and the chat-speak away: the count', 'hey sendy could u tell me how many ppl r on here', (a) => /^Right now the site has \d+ members/.test(a));
   await Q('NL: "whos top of the leaderbord" — the board, and the slip said', 'whos top of the leaderbord', (a) => /^The all-time leaderboard/.test(a) && /\(I read “leaderbord” as “leaderboard”\.\)$/.test(a));
-  await Q('NL: "which comunities r live"', 'which comunities r live', (a) => new RegExp('^[23] communities are live: \\$SEND SEND IT \\(official\\) — 42 verified; \\$GWC Generational Wealth Coin \\(official\\) — 17 verified' + SANDBOX + '\\.').test(a));
+  await Q('NL: "which comunities r live"', 'which comunities r live', (a) => new RegExp('^[23] communities are live: \\$SEND SEND IT \\(official\\) — 42 verified; \\$GWC Generational Wealth Coin — 17 verified' + SANDBOX + '\\.').test(a));
   await Q('NL: "how many points does zqbob have" — points are Send Power', 'how many points does zqbob have', (a) => /^@zqbob: about 6,789 Send Power/.test(a));
   await Q('NL: "whats zqbobb score" — a name nobody has is said so, with the nearest one asked about, never answered as if it were', 'whats zqbobb score', (a) => /couldn't find a member called @zqbobb/.test(a) && /Did you mean @zqbob\?/.test(a) && !/6,789/.test(a));
   await Q('NL: "price of $SNED" — a symbol nobody has: said so, and the near one asked about, never its figures', 'price of $SNED', (a) => /^I couldn't find that one/.test(a) && /Did you mean \$SEND\?/.test(a) && !/0\.000123/.test(a));
@@ -510,7 +511,10 @@ try {
   await Q('review: what are the pros and cons of send calls', "what are the pros and cons of send calls", (a) => /./.test(a) && !/I read “cons”/.test(a));
   await Q('review: what timezone does the race end in', "what timezone does the race end in", (a) => /./.test(a) && !/I read “timezone”/.test(a));
   await Q('review: how do i set a price alert for gwc', "how do i set a price alert for gwc", (a) => /./.test(a) && !/price about/.test(a));
-  await Q('review: buy gwc', "buy gwc", (a) => /\/guide/.test(a) && !/price about/.test(a));
+  await Q('review: buy gwc', "buy gwc", (a) => SUNSET.test(a) && !/price about/.test(a));
+  // $GWC is being sunset (owner, 2026-12-13): asked about getting it or what became of it, one answer, with nowhere to buy it named
+  for (const q of ["how do i buy gwc?", "where can i swap for $GWC?", "why is there no swap button for gwc?", "what happened to gwc?", "are you still supporting $gwc?", "does my gwc still count?", "does buying gwc earn points?", "why did you drop generational wealth coin?"])
+    await Q('the $GWC sunset: "' + q + '"', q, (a) => SUNSET.test(a) && !/\/guide|uniswap|dexscreener|generationalwealth/i.test(a));
   await anew();
   /* ═══ 2d. THE GUARD RAILS, IN WORDS (the second review of 2026-10-28) ═══
      A word of a decision, an opinion or a price to come about a token gets the refusal and never a figure, however it is put

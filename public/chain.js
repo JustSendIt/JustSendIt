@@ -21,7 +21,6 @@ const TOKENS = {
     address: '0x61339F11384dDe4B2dc3a33E75B4dc23Cc620F22',
     pair: '0x22Df73eEf683a93680DFF3b51fDf3eE91e7352d9',
     decimals: 18,
-    dexscreener: 'https://dexscreener.com/robinhood/0x22df73eef683a93680dff3b51fdf3ee91e7352d9',
   },
 };
 

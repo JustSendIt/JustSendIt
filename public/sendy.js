@@ -53,7 +53,7 @@
     },
     'community': {
       keywords: ['community', 'communities', 'join'],
-      answer: 'Communities gather around a token — $Send and $GWC have their own from day one. Hold the token and opt in to unlock the holders-only wall and proposals; while you are in a live one, everything you earn anywhere on the site gets a flat 10× boost (boosts add up, they do not multiply). Start on /communities.'
+      answer: 'Communities gather around a token — $Send has had its own from day one. Hold the token and opt in to unlock the holders-only wall and proposals; while you are in a live one, everything you earn anywhere on the site gets a flat 10× boost (boosts add up, they do not multiply). Start on /communities.'
     },
     'watchlist': {
       keywords: ['watchlist', 'save token', 'star', 'saved'],
@@ -68,8 +68,8 @@
       answer: 'Nothing here will ever tell you to buy — that is not what the site does. Read the token on Send Dex (/dex), look at the liquidity, the holders and the contract, and decide for yourself. Everything on this site is entertainment, not financial advice, and it is not affiliated with Robinhood.'
     },
     'how to buy': {
-      keywords: ['how to buy', 'how do i buy', 'where to buy', 'where can i buy', 'get send', 'get gwc', 'swap', 'bridge', 'robinhood wallet'],
-      answer: 'The How to Buy guide (/guide) walks through it in five steps: get a wallet and lock down its seed phrase, add Robinhood Chain to it, bridge some ETH over, swap it into $SEND on the swap (/swap) — which fills in the real contract address — and then track your bags in the Wallet Tracker. For $GWC, use 🚀 Swap in my wallet on its Scanner detail (/newpairs?scan=0x61339f11384dde4b2dc3a33e75b4dc23cc620f22). It is a guide, not a tip: memecoins are maximum-risk entertainment, and nothing here tells anyone to buy.'
+      keywords: ['how to buy', 'how do i buy', 'where to buy', 'where can i buy', 'get send', 'swap', 'bridge', 'robinhood wallet'],
+      answer: 'The How to Buy guide (/guide) walks through it in five steps: get a wallet and lock down its seed phrase, add Robinhood Chain to it, bridge some ETH over, swap it into $SEND on the swap (/swap) — which fills in the real contract address — and then track your bags in the Wallet Tracker. It is a guide, not a tip: memecoins are maximum-risk entertainment, and nothing here tells anyone to buy.'
     },
     'market data': {
       keywords: ['market data', 'tvl', 'market cap', 'top tokens', 'top chains', 'chain stats', 'liquidity', 'volume', 'fees'],
@@ -187,7 +187,7 @@
     '/support': { tips: ['Ask in public here; answers that solve it get voted up.', 'No account? Ask one question an hour as a guest.', 'Send feedback at the top: bugs, ideas, anything.', 'Prefer private? Email ' + EMAIL + ' — a person reads it.', 'Answering someone else\'s question counts too.'] },
     '/profile': { tips: ['Link a wallet here — it is how the site checks what you hold.', 'Two-factor keeps the account yours; nobody here asks for passwords.', 'Deleting the account is permanent; Send Calls stay under a placeholder.'] },
     '/watchlist': { tips: ['Saved tokens land here. Scan one and tap its ☆.', 'Each saved token opens straight back into a full scan.', 'A Send Call can start from here too.'] },
-    '/communities': { tips: ['$Send and $GWC have their own communities, run by the site.', 'Hold the token and opt in: while you are in a live one, everything you earn gets a flat 10× boost.', 'Send Squads are the private, token-gated version.'] },
+    '/communities': { tips: ['$Send has its own community, run by the site.', 'Hold the token and opt in: while you are in a live one, everything you earn gets a flat 10× boost.', 'Send Squads are the private, token-gated version.'] },
     '/community': { tips: ['The holders-only wall opens once your linked wallet passes the gate.', 'Proposals let the community decide things together.', 'Tap the founder\'s name to see their Send Wall.'] },
     '/squad': { tips: ['Squad calls are private to the squad and score for it.', 'Only verified members count toward the gate.', 'The 🛡️ button on any token scan calls it to this squad.'] },
     '/tracker': { tips: ['Track any wallet: holdings, every token transaction, a value chart, cost basis, PNL — read from the chain.', 'On the public node a first read can take an hour or more — leave the page: it keeps its place in line, keeps reading, is saved, and you get a notification when it is ready (or when the node refuses it for so long that it stops; it goes on from where it stopped when you come back). Later refreshes take seconds.', 'The explorer never learns which wallets you look at; this site reads them.', 'A wallet you track reopens from its saved report; a refresh reads only what is new.'] },

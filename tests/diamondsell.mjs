@@ -413,18 +413,18 @@ try {
   check('  ...and tells the member which coin and when, in words that say moving coins never resets it', /reset your Diamond Hands streak to zero/.test(SRC) && /Moving coins never does/.test(SRC));
   check('unlinking (even the last wallet) and disconnecting pause the streak and follow the wallets — they never wipe it', /dhFollowLeaving\(me\.id, addr\);/.test(SRC) && /for \(const w of wallets\) dhFollowLeaving\(me\.id, w\);/.test(SRC) && (SRC.match(/dhPauseHolder\(me\.id\);/g) || []).length === 2 && !/DELETE FROM holder_state WHERE user_id = \?'\)\.run\(me\.id\)/.test(SRC));
   check('with no wallet left, the streak pauses, and a sale from a followed wallet (or one they unlinked) still resets it then',
-    /dhPauseHolder\(userId\); db\.prepare\('UPDATE holder_state SET last_check = \? WHERE user_id = \?'\)\.run\(now\(\), userId\);/.test(SRC) && /const nx0 = dhStreakNext\(latest, \{ scoreBp: 0, qGwcBp: 0 \}, sales, now\(\)\);/.test(SRC) && /if \(nx0\.resets\.length\) dhResetNotice\(userId, nx0\.resets\);/.test(SRC));
+    /dhPauseHolder\(userId\); db\.prepare\('UPDATE holder_state SET last_check = \? WHERE user_id = \?'\)\.run\(now\(\), userId\);/.test(SRC) && /const nx0 = dhStreakNext\(latest, \{ scoreBp: 0, qGwcBp: 0 \}, salesThatCount\(sales\), now\(\)\);/.test(SRC) && /if \(nx0\.resets\.length\) dhResetNotice\(userId, nx0\.resets\);/.test(SRC));
   check('a read whose wallets changed while it waited on the chain is not written (it reads again, at most twice)',
-    /if \(walletAddresses\(userId\)\.slice\(0, MAX_LINKED_WALLETS\)\.join\(\) !== addrs\.join\(\)\) \{ db\.exec\('ROLLBACK'\);/.test(SRC) && /nx = dhStreakNext\(latest, \{ scoreBp, qGwcBp \}, sales, now\(\)\);/.test(SRC));
+    /if \(walletAddresses\(userId\)\.slice\(0, MAX_LINKED_WALLETS\)\.join\(\) !== addrs\.join\(\)\) \{ db\.exec\('ROLLBACK'\);/.test(SRC) && /nx = dhStreakNext\(latest, \{ scoreBp, qGwcBp \}, salesThatCount\(sales\), now\(\)\);/.test(SRC));
   check('a paused streak keeps its public Diamond badge — the $GWC one alone too — and the holder sweep keeps reading it', /if \(!h \|\| !\(\(h\.streak_start && \(h\.score_bp > 0 \|\| h\.paused_at\)\) \|\| \(h\.gwc_streak_start && h\.gwc_paused_at\)\)\) return null;/.test(SRC) && /h\.score_bp > 0 OR h\.streak_start IS NOT NULL OR h\.gwc_streak_start IS NOT NULL/.test(SRC) && /gwcStreakStart: h\.gwc_streak_start/.test(SRC));
   check('deleting an account deletes its follows and moves', /'holder_state', 'dh_follow', 'dh_moves',/.test(SRC));
   {
     // the paused dashboard, rendered by gamify.js's own boostEngine (a paused streak always reads a qualifying score of 0)
     const GJ = readFileSync(path.join(ROOT, 'public', 'gamify.js'), 'utf8');
     const gj = (re, name) => { const m = re.exec(GJ); if (!m) throw new Error('could not find ' + name + ' in gamify.js'); return m[0]; };
-    const src = gj(/  function esc\(s\) [^\n]+\n/, 'esc') + gj(/  const DIA_TIERS = \[[\s\S]*?\n  \];\n/, 'DIA_TIERS') + gj(/  const diaNext = [^\n]+\n/, 'diaNext') + gj(/  const diaNextLabel = [^\n]+\n/, 'diaNextLabel')
+    const src = gj(/  const gwcLock = [^\n]+\n/, 'gwcLock') + gj(/  const lockDay = [^\n]+\n/, 'lockDay') + gj(/  function esc\(s\) [^\n]+\n/, 'esc') + gj(/  const DIA_TIERS = \[[\s\S]*?\n  \];\n/, 'DIA_TIERS') + gj(/  const diaNext = [^\n]+\n/, 'diaNext') + gj(/  const diaNextLabel = [^\n]+\n/, 'diaNextLabel')
       + gj(/  const nf = [^\n]+\n/, 'nf') + gj(/  const GWC_W = [^\n]+\n/, 'GWC_W') + gj(/  function qualPct\([^\n]+\n/, 'qualPct') + gj(/  function supplyTermOf\([^\n]+\n/, 'supplyTermOf')
-      + gj(/  const pausedHold = [^\n]+\n/, 'pausedHold') + gj(/  const pausedDays = [^\n]+\n/, 'pausedDays') + gj(/  const pausedCoin = [^\n]+\n/, 'pausedCoin') + gj(/  const heldMin = [^\n]+\n/, 'heldMin') + gj(/  function daysToNext\(h, d, anyClock\) \{[\s\S]*?\n  \}\n/, 'daysToNext') + gj(/  const gwcAlonePaused = [^\n]+\n/, 'gwcAlonePaused') + gj(/  function objectiveBar\(g\) \{[\s\S]*?\n  \}\n/, 'objectiveBar')
+      + gj(/  const pausedHold = [^\n]+\n/, 'pausedHold') + gj(/  const pausedDays = [^\n]+\n/, 'pausedDays') + gj(/  const heldMin = [^\n]+\n/, 'heldMin') + gj(/  function daysToNext\(h, d, anyClock\) \{[\s\S]*?\n  \}\n/, 'daysToNext') + gj(/  function objectiveBar\(g\) \{[\s\S]*?\n  \}\n/, 'objectiveBar')
       + gj(/  function holdForge\(h\) \{[\s\S]*?\n  \}\n/, 'holdForge') + gj(/  function diamondRelic\(h\) \{[\s\S]*?\n  \}\n/, 'diamondRelic') + gj(/  function boostEngine\(g\) \{[\s\S]*?\n  \}\n/, 'boostEngine');
     const ui = vm.createContext({ AUTH: { user: { wallets: ['0x1'] } }, Math, Date, String, Number });
     vm.runInContext(src + '\nthis.boostEngine = boostEngine; this.objectiveBar = objectiveBar;', ui);
@@ -437,17 +437,17 @@ try {
     const ob = ui.objectiveBar({ holder: { ...paused, fresh: false }, level: 3, nextLevelXp: 100, intoLevel: 10, spanLevel: 50 });
     check('the objective bar at the top says the streak is paused — not "N days of holding to the next tier, just don\'t sell" or "verify to keep it" (the review\'s round-4 case)',
       /12-day<\/b> Diamond streak is paused/.test(ob) && !/just don.t sell/.test(ob) && !/Don.t break/.test(ob) && !/re-verify/.test(ob) && /data-tip=/.test(ob), ob.slice(0, 300));
-    const gwcOnly = { streakStart: null, gwcStreakStart: T0, gwcStreakPaused: true, scorePct: 0, holdDays: 0, gwcDays: 60, minHoldUsd: 100, diamond: { level: 6, maxLevel: 10, name: 'Flawless Diamond', emoji: '💎', days: 120, nextDays: 240, progress: 0, factor: 2 } };
-    const gh = ui.boostEngine({ holder: gwcOnly, rules: {} });
-    check('a $GWC streak paused on its own (a $SEND sale ended the combined one) shows as paused at its 60 days — not as "Holder Boost locked"', /60/.test(gh) && /Moving coins is not selling/.test(gh) && !/Holder Boost locked/.test(gh), gh.slice(0, 300));
+    // $GWC is frozen since 2026-12-13: an account it gave something to is locked in, and any linked wallet is all its clock waits for
+    const LOCK = { tokens: 5e6, block: 137329285, at: Date.parse('2026-12-13T20:45:00Z') };
+    const gwcOnly = { streakStart: null, gwcStreakStart: T0, gwcStreakPaused: true, scorePct: 0, holdDays: 0, gwcDays: 60, minHoldUsd: 100, gwcLocked: LOCK, diamond: { level: 6, maxLevel: 10, name: 'Flawless Diamond', emoji: '💎', days: 120, nextDays: 240, progress: 0, factor: 2 } };
+    const signedWith = (wallets, f) => { ui.AUTH.user.wallets = wallets; try { return f(); } finally { ui.AUTH.user.wallets = ['0x1']; } };
+    const gh = signedWith([], () => ui.boostEngine({ holder: gwcOnly, rules: {} })), gob = signedWith([], () => ui.objectiveBar({ holder: gwcOnly, level: 3, nextLevelXp: 100, intoLevel: 10, spanLevel: 50 }));
+    check('a locked-in $GWC clock with no wallet linked shows as paused at its 60 days, and any wallet relinked picks it up — never "Holder Boost locked", never a coin to buy', /60/.test(gh) && /locked into this account: relink any wallet and it pays again/.test(gh) && !/Holder Boost locked/.test(gh) && /60-day<\/b> Diamond streak is paused/.test(gob) && /relink any wallet and it picks up where it left off/.test(gob) && !/bought/.test(gob), gob.slice(0, 400) + gh.slice(0, 300));
+    const none = ui.boostEngine({ holder: { ...gwcOnly, gwcLocked: null }, rules: {} });
+    check('  ...a $GWC clock with nothing locked in is over: the plain locked panel, and $GWC is not named', /Holder Boost locked/.test(none) && !/GWC/.test(none), none.slice(0, 300));
     const both = { streakStart: T0, gwcStreakStart: T0, scorePct: 1, holdDays: 40, gwcDays: 40, fresh: true, diamond: { level: 5, maxLevel: 10, name: 'Diamond Hands', emoji: '💎', days: 80, nextDays: 120, progress: 0.3, factor: 2 } };
     const ob2 = ui.objectiveBar({ holder: both, level: 3, nextLevelXp: 100, intoLevel: 90, spanLevel: 100 });
     check('the days to the next tier are calendar days from the clocks that run: day 40 of both clocks, $GWC days counting double, is 20 days from 120 — not 40 (the review\'s round-6 case)', /<b>20<\/b> days of holding to/.test(ob2) || /20 days to/.test(ob2), ob2.slice(0, 300));
-    const ob3 = ui.objectiveBar({ holder: { ...both, gwcStreakPaused: true }, level: 3, nextLevelXp: 100, intoLevel: 90, spanLevel: 100 });
-    // since 2026-11-17 the floor is $100 BOUGHT (with $10 of it still held at cost): what picks a clock up again is said that way
-    check('  ...and a $GWC clock paused while $SEND keeps the other running is shown as paused, with what picks it up again ($100 of $GWC bought, $10 still held)', /\$GWC<\/b> clock is paused at <b>40<\/b> days/.test(ob3) && /of \$GWC bought, \$10 of it still held at cost, in your linked wallets picks it up again/.test(ob3), ob3.slice(0, 400));
-    const gob = ui.objectiveBar({ holder: gwcOnly, level: 3, nextLevelXp: 100, intoLevel: 10, spanLevel: 50 });
-    check('  ...and says it is $GWC that picks it up again (a $SEND buy starts a new clock — the review\'s round-5 case), against the $100-bought floor', /in \$GWC right now/.test(gh) && /60-day<\/b> Diamond streak is paused/.test(gob) && /of \$GWC bought, with \$10 of it still held at cost, right now/.test(gob) && !/\$SEND or \$GWC/.test(gob), gob.slice(0, 300));
   }
   const KEYS = readFileSync(path.join(ROOT, 'lib', 'keys.js'), 'utf8');
   check('the followed wallets and moves are encrypted + indexed like every wallet link, and key rotation carries them', ['dh_follow\', \'addr_enc', 'dh_follow\', \'info_enc', 'dh_moves\', \'info_enc', 'dh_moves\', \'tx_enc'].every((x) => KEYS.includes(x)) && /\{ t: 'dh_moves', c: 'move_idx' \}/.test(KEYS) && /\{ t: 'dh_follow', c: 'addr_idx' \}/.test(KEYS));

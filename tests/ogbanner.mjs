@@ -45,25 +45,24 @@ const ABOUT = pub('about.html'), WP = pub('whitepaper.html'), README = fs.readFi
 check('the dashboard reads which coins a tier needs from the campaign (needs), and an older payload without it means both',
   /const n = c && c\.needs && c\.needs\[tier\];\s*return Array\.isArray\(n\) && n\.length \? n : \['SEND', 'GWC'\];/.test(GAM));
 check('  ...the open-window card says "$Send" alone for a tier that needs only $SEND, and still says "Not a reason to buy"',
-  /ogNeeds\(c, c\.tierNow\)\.length > 1/.test(GAM) && /A wallet that bought <b>\$Send<\/b> before it shuts/.test(GAM) && /\$GWC isn’t needed\. '\s*\+ 'Sell out of \$Send and it’s gone for good\. Not a reason to buy\.'/.test(GAM));
+  /A wallet that bought <b>\$Send<\/b> before it shuts/.test(GAM) && /× Send Power<\/b> on everything\. '\s*\+ 'Sell out of \$Send and it’s gone for good\. Not a reason to buy\.'/.test(GAM));
 check('  ...a Silver or Bronze badge holder is told they bought $Send and to keep holding $Send',
-  /You bought <b>' \+ \(both \? 'both \$Send and \$GWC' : '\$Send'\) \+ '<\/b> '/.test(GAM) && /Keep holding <b>\$Send<\/b> — this tier doesn’t need \$GWC/.test(GAM));
-check('  ...the boost strip pays OG while the coins the TIER needs are held (Silver/Bronze: $SEND alone), as the server\'s ogSoldOut does',
-  /const ogHeld = ogNeeds\(g\.ogCampaign, Number\(g\.ogTier \|\| g\.og\) \|\| 0\)\.every\(/.test(GAM) && !/\(h\.sendTok \|\| 0\) > 0 && \(h\.gwcTok \|\| 0\) > 0\); \/\/ OG pays only while/.test(GAM));
-check('  ...the rulebook: Gold and Diamond needed both, Silver and Bronze need only $Send since the beta ended, and a $Send buy from the beta is Silver, never Gold',
-  /<b>Gold and Diamond needed both \$Send and \$GWC<\/b>; since the beta ended, <b>Silver and Bronze need only \$Send<\/b>/.test(GAM) && /without \$GWC it is Silver, never Gold/.test(GAM)
-  && /<li><b>Sell out entirely of \$Send, ever, and the badge is revoked for good\.<\/b> Sell out of \$GWC alone and a Gold or Diamond badge drops to Silver — what the \$Send it was earned on, bought before the beta ended, earns on its own/.test(GAM));
-// since the owner's "Drop to Silver" (2026-11-17): selling $SEND ends a badge for good, selling $GWC alone drops a Gold or Diamond
-check('  ...and the "Revoked, not drained" card says the same — $SEND ends a badge for good, $GWC alone drops Gold and Diamond to Silver, moving coins or unlinking only pauses — keeping the old line only for a payload without `needs`',
-  /'<b>Sell out entirely of \$SEND and your OG badge is revoked for good\.<\/b> Sell out of \$GWC alone and a Gold or Diamond badge drops to Silver on \$SEND alone/.test(GAM)
+  /You bought <b>' \+ \(both \? 'both \$Send and \$GWC' : '\$Send'\) \+ '<\/b> '/.test(GAM) && /'Keep holding <b>\$Send<\/b>: sell out of it and the badge is gone for good\.'/.test(GAM)
+  && /Your \$GWC part is <b>locked in<\/b>: sell it, move it or keep it, the badge stays\./.test(GAM));
+check('  ...the boost strip pays OG while the coin a badge must KEEP is held ($SEND, every tier), as the server\'s ogSoldOut does',
+  /const n = c && c\.keeps && c\.keeps\[tier\];/.test(GAM) && /const ogHeld = ogKeeps\(g\.ogCampaign, Number\(g\.ogTier \|\| g\.og\) \|\| 0\)\.every\(/.test(GAM) && !/\(h\.sendTok \|\| 0\) > 0 && \(h\.gwcTok \|\| 0\) > 0\); \/\/ OG pays only while/.test(GAM));
+check('  ...the rulebook: Gold and Diamond needed both, Silver and Bronze need only $Send since the beta ended, and $GWC is frozen',
+  /<b>Gold and Diamond needed both \$Send and \$GWC<\/b>, and both are closed; <b>Silver and Bronze need only \$Send<\/b>/.test(GAM) && /nothing you do with it since changes a badge, and nothing bought since counts/.test(GAM)
+  && /<li><b>Sell out entirely of \$Send, ever, and the badge is revoked for good\.<\/b> Selling \$GWC takes nothing from a badge\./.test(GAM));
+check('  ...and the "Revoked, not drained" card says the same — only $SEND ends a badge, moving coins or unlinking only pauses',
+  /<b>Sell out entirely of \$SEND and your OG badge is revoked for good\.<\/b>' \+/.test(GAM)
   && /Moving coins is not a sale, and neither is unlinking a wallet: the badge pauses what your linked wallets can’t show, and bringing the coins back, or relinking the wallet, brings it back\./.test(GAM)
-  && /\(ogSendOnlyTiers\(g\.ogCampaign\)\s*\? '<b>Sell out entirely of \$SEND and your OG badge/.test(GAM)
   && !/either \$SEND or \$GWC for Gold and Diamond/.test(GAM));
 check('the About page\'s state line says when the open window needs only $SEND, read from the campaign',
   /const need = c\.needs && c\.needs\[c\.tierNow\];/.test(ABJ) && /it needs only \$SEND\./.test(ABJ));
-check('the OG badge tooltip: Diamond and Gold "BOTH $Send and $GWC" (dropping to Silver on a $GWC sell-out), Silver and Bronze "$Send" alone, and every tier lost only by selling out of $Send',
+check('the OG badge tooltip: Diamond and Gold "BOTH $Send and $GWC" bought, Silver and Bronze "$Send" alone, and every tier lost only by selling out of $Send',
   /4: \{ name: 'Diamond', mult: 20, both: true,/.test(APP) && /3: \{ name: 'Gold', mult: 10, both: true,/.test(APP) && /2: \{ name: 'Silver', mult: 5, both: false,/.test(APP) && /1: \{ name: 'Bronze', mult: 3, both: false,/.test(APP)
-  && /\+ \(t\.both \? 'Drops to Silver if they sell out of \$GWC; lost if they sell out of their \$Send\.' : 'Lost if they sell out of their \$Send\.'\);/.test(APP));
+  && /\+ 'Lost if they sell out of their \$Send\.';/.test(APP) && /t\.both \? 'the \$Send' : 'it'/.test(APP) && !/Drops to Silver/.test(APP));
 check('the ticket builds its rail words from the campaign (no fixed "Gold OG closes in"), with Silver\'s rail starting at the beta\'s end',
   !/Gold OG closes in/.test(INV) && /w\.medal \+ ' ' \+ w\.name \+ ' OG closes in'/.test(INV) && /Number\(c\.betaEndsAt\)/.test(INV) && /'🏅 Every OG window has closed'/.test(INV));
 check('  ...and gate.css colours the rail by the window: the site\'s silver and bronze tokens, never literals in the rules',
@@ -71,12 +70,12 @@ check('  ...and gate.css colours the rail by the window: the site\'s silver and 
   && /\.tk-launch\[data-og="silver"\] \{ --tk-c: var\(--g-silver\); \}/.test(GCSS) && /\.tk-launch\[data-og="bronze"\] \{ --tk-c: var\(--g-bronze\); \}/.test(GCSS)
   && !/rgba\(255,179,64/.test(GCSS.slice(GCSS.indexOf('/* the rocket countdown rail'), GCSS.indexOf('.tk-stub-n'))));
 check('About: Silver and Bronze need only $SEND; Diamond and Gold needed both; the $100 floor is summed across linked wallets',
-  /<b>Diamond and Gold needed both \$SEND and \$GWC<\/b>; since the beta ended, <b>Silver and Bronze need only \$SEND<\/b>/.test(ABOUT)
-  && /🥈 Silver — 5×\.<\/b> Bought <b>\$SEND<\/b> — no \$GWC needed —/.test(ABOUT) && /🥉 Bronze — 3×\.<\/b> Bought <b>\$SEND<\/b> — no \$GWC needed —/.test(ABOUT)
+  /<b>Diamond and Gold needed both \$SEND and \$GWC<\/b>, and both are closed; <b>Silver and Bronze need only \$SEND<\/b>/.test(ABOUT)
+  && /🥈 Silver — 5×\.<\/b> Bought <b>\$SEND<\/b> any time before/.test(ABOUT) && /🥉 Bronze — 3×\.<\/b> Bought <b>\$SEND<\/b> after/.test(ABOUT)
   && !/Bought both in the 90 days after the beta ended/.test(ABOUT) && /counted across all your linked wallets/.test(ABOUT));
 check('White Paper: the same rule',
   /Silver &mdash; 5&times;\.<\/strong> You bought \$SEND any time before Silver closes/.test(WP) && /Bronze &mdash; 3&times;\.<\/strong> You bought \$SEND after Silver closed/.test(WP)
-  && /Silver and Bronze are lost only by selling out of \$SEND/.test(WP) && !/You bought both in the ninety days after the beta ended/.test(WP));
+  && /Only selling out of \$SEND ends a badge, whatever its tier\./.test(WP) && !/You bought both in the ninety days after the beta ended/.test(WP));
 check('README §3.11: the table says which coins each tier needs, and the rail\'s Silver banner is described',
   /\| 🥈 Silver \| \*\*5×\*\* \| \*\*\$Send only\*\* \|/.test(README) && /\| 🥉 Bronze \| \*\*3×\*\* \| \*\*\$Send only\*\* \|/.test(README) && /\| 🥇 Gold \| \*\*10×\*\* \| both coins \|/.test(README)
   && /\*\*"🥈 Silver OG closes in"\*\*/.test(README) && /capped at Silver/.test(README));
@@ -86,19 +85,19 @@ check('README §3.11: the table says which coins each tier needs, and the rail\'
    is waiting on either. */
 /* 2026-11-18 review (finding 11): a Gold or Diamond drop is ALWAYS Silver (its own pre-beta $SEND buy proves it — ogDropPick), so no
    page may promise "Silver or Bronze" for it, nor a drop that might end the badge */
-check('the drop is stated wherever the rule is: About, the White Paper, README §3.11 — $SEND ends a badge, $GWC alone drops Gold and Diamond to Silver (never "Silver or Bronze")',
-  /<b>Sell out entirely of \$SEND, ever, and it's revoked for good\.<\/b> Sell out of \$GWC alone and a Diamond or Gold badge <b>drops to Silver<\/b> — what the \$SEND it was earned on, bought before the beta ended, earns on its own/.test(ABOUT)
-  && /Sell out entirely of \$SEND, at any time, and the badge is revoked for good\. Sell out of \$GWC alone while still holding \$SEND and a Diamond or Gold badge is not revoked: it drops to Silver at once/.test(WP)
-  && /\*\*Losing it\.\*\* Sell out entirely of \*\*\$Send\*\*, at any time, and the badge is revoked \*\*for good\*\* — whatever the tier\. Sell out of \*\*\$GWC alone\*\* while still holding \$Send and a Diamond or Gold badge \*\*drops to Silver\*\* instead/.test(README)
+check('the rule since 2026-12-13 is stated wherever the rule is: About, the White Paper, README §3.11 — $SEND ends a badge, $GWC takes nothing from one',
+  /<b>Sell out entirely of \$SEND, ever, and it's revoked for good\.<\/b> <b>Selling \$GWC takes nothing from a badge<\/b>/.test(ABOUT)
+  && /Sell out entirely of \$SEND, at any time, and the badge is revoked for good\. Selling \$GWC takes nothing from a badge/.test(WP)
+  && /\*\*Losing it\.\*\* Sell out entirely of \*\*\$Send\*\*, at any time, and the badge is revoked \*\*for good\*\* — whatever the tier\. \*\*Selling, moving or unlinking \$GWC takes nothing from a badge\*\*/.test(README)
+  && !/drops? to Silver/i.test(ABOUT + WP + GAM + APP)
   && ![ABOUT, WP, README, GAM, APP].some((t) => /drops? (them |it )?to Silver or Bronze|Drops to Silver or Bronze/.test(t))
   && !/either coin for (Gold and Diamond|Diamond and Gold), \$SEND for Silver and Bronze/.test(ABOUT + WP + README));
 check('  ...and the restore: About, the White Paper and README say a badge lost before the rule is re-checked once, and nobody who sold out of $SEND is restored',
   /Badges removed before this rule \(when selling either coin ended any tier\) are re-checked on-chain once, on the wallets that were linked when they were removed/.test(ABOUT) && /Nobody who sold out of \$SEND is restored\./.test(WP)
   && /reading only the wallets that were linked when the badge was removed/.test(WP) && /reading \*\*only the wallets that were linked when the badge was removed\*\*/.test(README)
   && /\*\*Badges lost before this rule are re‑checked once\*\*/.test(README) && /nobody who sold out of \$Send is restored/.test(README));
-check('the dashboard says when a Gold or Diamond is being re-decided on $Send alone (ogRequal, paid nothing meanwhile) and when a removed badge waits for its one re-check (ogRestorePending)',
-  /if \(g\.ogRequal\) return '<div class="og-block/.test(GAM) && /No OG bonus is paid until that’s done; you’ll get a notification\./.test(GAM) && /ogHeld && !g\.ogRequal\);/.test(GAM)
-  && /if \(g\.ogRevoked && g\.ogRestorePending\) return/.test(GAM));
+check('the dashboard says when a removed badge waits for its one re-check (ogRestorePending)',
+  /if \(g\.ogRevoked && g\.ogRestorePending\) return/.test(GAM));
 /* 2026-11-18 review: the states the server now serves are each said as they are — the pending re-decision with no bonus (findings 6+9,
    which the Arcade's card also showed until it left with the Arcade's hub on 2026-11-29), a re-checked removal that never claims a $SEND sale (11), the one re-check promised only on the wallets
    linked when it was removed (12), and a pause by unlinking that never reads as a sale (10) */
@@ -108,11 +107,11 @@ check('  ...a removal re-checked and not restored never says $SEND was sold, on 
 check('  ...the one re-check is promised only on the wallets linked when the badge was removed (a wallet linked since doesn\'t count)',
   /it is being re-checked on-chain, on the wallets that were linked when it was removed \(a wallet linked since doesn’t count\)/.test(GAM));
 check('  ...and a badge paused by unlinking, or by coins moved away, is said as a pause — on the dashboard, the record and the unlink toast — never as a sale',
-  /if \(Number\(g\.ogPausedTier\) > 0\) \{/.test(GAM) && /is paused:<\/b> ' \+ \(g\.ogPausedMoved\s*\? 'your linked wallets hold no \$GWC now\. Moving it is not a sale/.test(GAM) && /: 'the wallet holding its \$GWC was unlinked, which is not a sale/.test(GAM)
-  && /j\.ogPaused === 'gwc' \? ' — it holds your \$GWC, so your OG badge is paused at Silver until you relink it'/.test(pub('profile.js')) && /j\.ogPaused === 'gwc-moved' \? ' — no \$GWC in your wallets now, so your OG badge is paused at Silver/.test(pub('profile.js')));
+  /if \(Number\(g\.ogPausedTier\) > 0\) \{/.test(GAM) && /Moving them is not a sale: bring your <b>\$Send<\/b> back/.test(GAM)
+  && /j\.ogPaused === 'moved' \? ' — no \$Send in your wallets now, so your OG badge is paused/.test(pub('profile.js')) && !/GWC/.test(pub('profile.js')));
 check('  ...and selling out of $SEND while a badge is paused ends it for good: the dashboard, About, the White Paper and README say so',
   /<b>Sell out of \$Send while it is paused and it ends for good\.<\/b> Moving it is not selling\./.test(GAM)
-  && /Sell out while it is paused, from any of those wallets, and it counts as it always does: \$SEND ends the badge for good/.test(ABOUT) && /Selling out while a badge is paused is still selling out/.test(WP) && /of \$SEND, the badge is revoked for good, never re-granted on a buy-back/.test(WP) && /A sell‑out of \*\*\$Send\*\* while paused[^.]*revokes the badge for good, and it is never re‑granted on a buy‑back \(`ogPauseHeld`\)/.test(README));
+  && /Sell out while it is paused, from any of those wallets, and it counts as it always does: the badge ends for good/.test(ABOUT) && /Selling out while a badge is paused is still selling out/.test(WP) && /the badge is revoked for good, never re-granted on a buy-back/.test(WP) && /A sell‑out while paused[^.]*revokes the badge for good, and it is never re‑granted on a buy‑back \(`ogPauseHeld`\)/.test(README));
 check('  ...and none of the new copy tells anyone to buy', !/\b(buy now|you should buy|go buy|buy more|buy \$GWC again to)\b/i.test(GAM + ABOUT.slice(ABOUT.indexOf('id="og-rules"'), ABOUT.indexOf('id="og-rules"') + 9000)));
 
 /* ═══ 2. in a browser ═══ */

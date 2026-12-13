@@ -56,19 +56,20 @@ try {
   const out1 = await api('/api/squads');
   const out2 = await api('/api/squads', { method: 'POST', body: { name: 'x' } });
   check('signed out, the squad directory answers 401 need_signin (the referral gate)', out1.status === 401 && out1.j && out1.j.code === 'need_signin' && out2.status === 401, out1.status + ' ' + JSON.stringify(out1.j));
-  // the house squad seeds after the community seeds (which read the network) — give it a moment
-  let seed = null; for (let i = 0; i < 60 && !seed; i++) { seed = db.prepare('SELECT * FROM squads WHERE official = 1').get(); if (!seed) await new Promise(ok => setTimeout(ok, 500)); }
-  check('the house $GWC 2% squad exists, owned by the site’s own account, gated at 2% of the supply' + (seed ? '' : ' (not seeded within 30s — the chain refused decimals(); retried by the server later)'), !seed || (seed.gate_kind === 'pct' && Number(seed.gate_amount) === 2 && seed.gate_token === TOK_GWC && !!db.prepare('SELECT 1 FROM users WHERE id = ? AND system = 1').get(seed.creator_id)), JSON.stringify(seed && { k: seed.gate_kind, a: seed.gate_amount }));
+  // the house $GWC squad is not seeded or featured any more (owner, 2026-12-13: "No swap button, no featured slot")
+  check('no squad is the site’s own: the $GWC house squad is neither seeded nor featured', !db.prepare('SELECT 1 FROM squads WHERE official = 1').get());
 
   /* ═══ 2. starting one (open gate — no chain read needed) ═══ */
   const bad1 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'ab', gateKind: 'none' } });
   check('a two-letter name is refused', bad1.status === 400 && /3–40/.test(bad1.j.error || ''), bad1.status + ' ' + (bad1.j && bad1.j.error));
-  const bad2 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'Fine name', gateKind: 'pct', gateToken: TOK_GWC, gateAmount: 0 } });
+  const bad2 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'Fine name', gateKind: 'pct', gateToken: TOK_SEND, gateAmount: 0 } });
   check('a % gate outside 0.01–100 is refused', bad2.status === 400 && /0\.01/.test(bad2.j.error || ''), bad2.status + ' ' + (bad2.j && bad2.j.error));
   const bad3 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'Fine name', gateKind: 'tokens', gateToken: 'nope', gateAmount: 5 } });
   check('a token gate without a contract address is refused', bad3.status === 400 && /contract address/.test(bad3.j.error || ''), bad3.status);
-  const bad4 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'Fine name', gateKind: 'tokens', gateToken: TOK_GWC, gateAmount: 1e-19 } });
+  const bad4 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'Fine name', gateKind: 'tokens', gateToken: TOK_SEND, gateAmount: 1e-19 } });
   check('a token gate below one unit of the token is refused (an exponent-notation amount never becomes a huge gate)', bad4.status === 400 && /below one unit|not a token this site can read/.test(bad4.j.error || ''), bad4.status + ' ' + (bad4.j && bad4.j.error));
+  const bad5 = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name: 'Fine name', gateKind: 'pct', gateToken: TOK_GWC, gateAmount: 2 } });
+  check('a new squad cannot be gated on $GWC, which is view only here', bad5.status === 403 && /\$GWC is view only on SendRH/.test(bad5.j.error || ''), bad5.status + ' ' + (bad5.j && bad5.j.error));
   const name = 'Test Squad ' + tag;
   const mk = await api('/api/squads', { method: 'POST', sid: A.sid, body: { name, bio: 'a bio for ' + tag, gateKind: 'none' } });
   const sid = mk.j && mk.j.id; if (sid) made.squads.push(sid);
@@ -80,18 +81,18 @@ try {
   const sid2 = dup2.j && dup2.j.id; if (sid2) made.squads.push(sid2);
   check('  ...but somebody else can use the same name (there is no limit per name or per token)', dup2.status === 200 && sid2 > 0, dup2.status);
 
-  // a gated squad, seeded like the house one but owned by B: 2% of $GWC's supply
+  // a gated squad owned by B: 2% of $SEND's supply
   const gr = db.prepare("INSERT INTO squads (creator_id, name, bio, gate_kind, gate_token, gate_symbol, gate_name, gate_decimals, gate_amount, member_count, created_at) VALUES (?,?,?,?,?,?,?,?,?,1,?)")
-    .run(B.id, 'Gated ' + tag, '', 'pct', TOK_GWC, 'GWC', 'Generational Wealth Coin', 18, 2, Date.now());
+    .run(B.id, 'Gated ' + tag, '', 'pct', TOK_SEND, 'SEND', 'Send It', 18, 2, Date.now());
   const gid = Number(gr.lastInsertRowid); made.squads.push(gid);
   db.prepare("INSERT INTO squad_members (squad_id, user_id, joined_at, role, verified, check_at) VALUES (?,?,?,'owner',1,?)").run(gid, B.id, Date.now(), Date.now());
 
   /* ═══ 3. the directory: search by name or by the gate token, filters, sorts ═══ */
   const byName = await api('/api/squads?q=' + encodeURIComponent(tag), { sid: C.sid });
   check('search by name finds the squads', byName.status === 200 && byName.j.squads.some(s => s.id === sid) && byName.j.squads.some(s => s.id === gid), byName.status + ' ' + (byName.j && byName.j.squads && byName.j.squads.length));
-  check('  ...and each card carries the preview: branding fields, members, gate, level, weekly points', (() => { const c = byName.j.squads.find(s => s.id === gid); return c && c.gate.kind === 'pct' && c.gate.symbol === 'GWC' && /Hold 2% of \$GWC supply/.test(c.gate.text) && 'avatar' in c && 'banner' in c && typeof c.level === 'number' && typeof c.xpWeek === 'number' && c.memberCount === 1; })(), JSON.stringify((byName.j.squads.find(s => s.id === gid) || {}).gate));
-  const byTok = await api('/api/squads?q=' + TOK_GWC, { sid: C.sid });
-  check('pasting the gate token’s address lists every squad gated by it (the house one and B’s)', byTok.status === 200 && byTok.j.squads.some(s => s.id === gid) && (!seed || byTok.j.squads.some(s => s.official)) && !byTok.j.squads.some(s => s.id === sid), byTok.j.squads.map(s => s.id).join(','));
+  check('  ...and each card carries the preview: branding fields, members, gate, level, weekly points', (() => { const c = byName.j.squads.find(s => s.id === gid); return c && c.gate.kind === 'pct' && c.gate.symbol === 'SEND' && /Hold 2% of \$SEND supply/.test(c.gate.text) && 'avatar' in c && 'banner' in c && typeof c.level === 'number' && typeof c.xpWeek === 'number' && c.memberCount === 1; })(), JSON.stringify((byName.j.squads.find(s => s.id === gid) || {}).gate));
+  const byTok = await api('/api/squads?q=' + TOK_SEND, { sid: C.sid });
+  check('pasting the gate token’s address lists every squad gated by it', byTok.status === 200 && byTok.j.squads.some(s => s.id === gid) && !byTok.j.squads.some(s => s.id === sid), byTok.j.squads.map(s => s.id).join(','));
   const open = await api('/api/squads?q=' + encodeURIComponent(tag) + '&gate=open', { sid: C.sid });
   const gated = await api('/api/squads?q=' + encodeURIComponent(tag) + '&gate=gated', { sid: C.sid });
   check('the gate filter splits open from gated', open.j.squads.every(s => s.gate.kind === 'none') && open.j.squads.some(s => s.id === sid) && gated.j.squads.every(s => s.gate.kind !== 'none') && gated.j.squads.some(s => s.id === gid));
@@ -99,8 +100,8 @@ try {
   db.prepare('UPDATE squads SET created_at = ? WHERE id = ?').run(Date.now() - 40 * 864e5, sid2);
   const notToday = await api('/api/squads?q=' + encodeURIComponent(tag) + '&time=month', { sid: C.sid });
   check('the time filter keeps only squads started inside the window', today.j.squads.some(s => s.id === sid2) && !notToday.j.squads.some(s => s.id === sid2) && notToday.j.squads.some(s => s.id === sid));
-  const lvl = await api('/api/squads?q=' + TOK_GWC + '&sort=level', { sid: C.sid });
-  check('sorting by level puts the official squad first, then by points', lvl.status === 200 && (!seed || lvl.j.squads[0].official === true) && lvl.j.squads.some(s => s.id === gid), JSON.stringify(lvl.j.squads.map(s => [s.id, s.official])));
+  const lvl = await api('/api/squads?q=' + TOK_SEND + '&sort=level', { sid: C.sid });
+  check('sorting by level answers with the gated squad, and none marked as the site’s own', lvl.status === 200 && !lvl.j.squads.some(s => s.official) && lvl.j.squads.some(s => s.id === gid), JSON.stringify(lvl.j.squads.map(s => [s.id, s.official])));
   const mine = await api('/api/squads/mine', { sid: A.sid });
   check('/api/squads/mine lists the squads you are in (for the compose target list)', mine.status === 200 && mine.j.squads.length === 1 && mine.j.squads[0].id === sid && mine.j.squads[0].verified === true && mine.j.squads[0].role === 'owner', JSON.stringify(mine.j));
 

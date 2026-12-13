@@ -110,7 +110,7 @@ try {
     const rh = grab(/const qSendBp = [\s\S]*?const scoreBp = qSendBp \+ qGwcBp;/, 'refreshHolder qualifying score');
     check('the no-sell streak is driven by the QUALIFYING score, not the raw balance', !!rh);
     check('  ...and the $GWC streak runs on the qualifying $GWC score (under $100 it pauses; only a $GWC sale resets it — tests/diamondsell.mjs)', /\[s\.gwcStreak, s\.gwcBase, s\.gwcPausedAt, s\.gwcPausedMs\] = step\(s\.gwcStreak, s\.gwcBase, s\.gwcPausedAt, s\.gwcPausedMs, cur\.qGwcBp, soldGwc\);/.test(SRC));
-    check('tracker capacity takes the floor too', /h\.gwc_qual !== 0 && h\.streak_start && fresh/.test(SRC));
+    check('tracker capacity takes the floor too', /qualGwcBp\(h\) > 0 && h\.streak_start && fresh/.test(SRC));
   }
 
   /* ═══════════ 3. wallet two-factor: one rule, one helper, every door ═══════════ */

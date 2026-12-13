@@ -447,6 +447,17 @@ CREATE TABLE IF NOT EXISTS og_claims (
   claimed_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ogclaims_user ON og_claims(user_id);
+/* What $GWC gave a member, locked into their account (owner, 2026-12-13: "don't take anything away that GWC gave users, just lock
+   that into their account"): one row per wallet, what it held at the freeze block (lib/viewonly.js), read from the coin tape once
+   the member's $100-bought verdict for $GWC is a yes. A wallet counts for one account, the first it was linked to; unlinking it,
+   selling or moving the coins changes nothing. The wallet is kept as a blind index, the amount encrypted; both go with the account. */
+CREATE TABLE IF NOT EXISTS gwc_lock (
+  addr_idx TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_enc TEXT NOT NULL,
+  locked_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gwclock_user ON gwc_lock(user_id);
 /* F021: which WALLET opened the participation gate, and for whom. The pass used to live only on the
    account, so one $100 bag could verify unlimited accounts by link → verify → unlink → relink. A wallet
    admits exactly one account; claims are not released on unlink, for the same reason og_claims are not.
@@ -2724,7 +2735,7 @@ const MIN_COMMUNITY_LIQ = 500;  // no communities on a dust pool (same floor as 
    Applies to $SEND, $GWC, community tokens, and any token a conviction play is measured on. */
 const MIN_HOLD_USD = 100;
 const MIN_COMMUNITY_HOLD_USD = MIN_HOLD_USD; // a verified member holds at least this much of the token, priced live
-const SWAP_MIN_USD = 10;           // a swap pays Send Power only when the wallet RECEIVES at least this much $SEND/$GWC
+const SWAP_MIN_USD = 10;           // a swap pays Send Power only when the wallet RECEIVES at least this much $SEND
 const OG_MIN_HOLD_USD = MIN_HOLD_USD; // an OG badge needs a real bag of every coin its tier needs (both for Diamond/Gold, $SEND for Silver/Bronze) behind it at grant time, summed over the linked wallets, not dust
 const COMM_HALFLIFE = 12 * 3600 * 1000;   // grid-activity half-life
 const W_join = 5, W_post = 3, W_react = 1; // activity weights (grid sort)
@@ -2885,6 +2896,9 @@ const RPC_RPM = Number(process.env.OUTBOUND_RPM_RPC) || 0;   // 0 = unmetered (t
 const HONEST_UA = require('./lib/marketdata.js').HONEST_UA;
 const rpcDispatcher = new UndiciAgent({ allowH2: true, connect: { lookup: outboundLookup, timeout: 10000 } });
 const TOK = { SEND: '0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105', GWC: '0x61339f11384dde4b2dc3a33e75b4dc23cc620f22' };
+const VO = require('./lib/viewonly.js');   // $GWC: shown, never sold here, and what it counts for is frozen at a block (owner, 2026-12-13)
+// a pool's page on Dexscreener, which has a trade box: not handed out for a view-only coin (its block explorer link stays)
+const dexPage = (token, pool) => (VO.isViewOnly('robinhood', token) ? null : 'https://dexscreener.com/robinhood/' + pool);
 const SWAP_ROUTER = '0x89e5db8b5aa49aa85ac63f691524311aeb649eba';
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'; // keccak256("Transfer(address,address,uint256)")
 function addrTopic(a) { return '0x' + a.toLowerCase().replace('0x', '').padStart(64, '0'); }
@@ -3036,13 +3050,13 @@ function publicDiamond(userId) {
   return { level: d.level, maxLevel: d.maxLevel, name: d.name, emoji: d.emoji };
 }
 
-// Wallet-tracking capacity scales with VERIFIED $GWC diamond-handing. Everyone gets 10 free; hold $GWC and
-// reach Diamond level N (a never-sold streak, read from chain — spoof-proof) → 100 × N, capped at 1000.
+// Wallet-tracking capacity: everyone gets 10. Members with $GWC locked in from before its freeze keep what it gave them —
+// Diamond level N (a never-sold streak, read from chain — spoof-proof) → 100 × N, capped at 1000.
 const TRACK_BASE = 10;
 function trackLimit(userId) {
   const h = db.prepare('SELECT * FROM holder_state WHERE user_id = ?').get(userId);
   const fresh = h && h.last_check && now() - h.last_check <= HOLDER_TTL;
-  if (h && h.gwc_tok > 0 && h.gwc_qual !== 0 && h.streak_start && fresh) {   // $100+ of $GWC, same floor as every other holder reward
+  if (h && qualGwcBp(h) > 0 && h.streak_start && fresh) {   // the $GWC locked into the account (gwc_lock)
     const lvl = diamondInfo(effHoldDays(h)).level;
     if (lvl >= 1) return Math.min(1000, lvl * 100);
   }
@@ -3126,6 +3140,30 @@ function callAllowance(u) {
 // read holdings from chain, detect sells, update the no-sell streak (resets the boost on a sell).
 // Fail-closed: any RPC read error throws (caller returns 502) so a transient outage can't reset an
 // honest holder's streak by mistaking a failed read for a zero balance.
+/* ----- $GWC, locked in at its freeze block (gwc_lock above; lib/viewonly.js) ----- */
+// what one wallet held at the freeze, from the coin tape; null while the tape is not read through that block
+function gwcAtFreeze(addr) {
+  const fz = VO.freezeOf(TOK.GWC), through = TAPE_LIB.transfersThrough(db, TOK.GWC);
+  if (through == null || through < fz.block) return null;
+  return VO.heldAt(TAPE_LIB.tapeRows(db, TOK.GWC, { wallet: addr, toBlock: fz.block }), [addr], fz.block);
+}
+// what is locked into this account, in wei; null when nothing is
+function gwcLockedWei(userId) {
+  const rows = db.prepare('SELECT amount_enc FROM gwc_lock WHERE user_id = ?').all(userId); if (!rows.length) return null;
+  let wei = 0n; for (const r of rows) { const v = decField(r.amount_enc); if (!/^\d+$/.test(String(v || ''))) throw new Error('a locked $GWC amount could not be read'); wei += BigInt(v); }
+  return wei;
+}
+// locks in the linked wallets that are not locked to an account yet (the caller has the member's verdict: yes)
+function gwcLockIn(userId, addrs) {
+  for (const a of addrs) {
+    const i = bidx(a); if (db.prepare('SELECT 1 FROM gwc_lock WHERE addr_idx = ?').get(i)) continue;
+    const wei = gwcAtFreeze(a); if (wei == null) return;
+    if (wei > 0n) db.prepare('INSERT OR IGNORE INTO gwc_lock (addr_idx, user_id, amount_enc, locked_at) VALUES (?,?,?,?)').run(i, userId, encField(wei.toString()), now());
+  }
+}
+function gwcLockedView(userId) { try { const w = gwcLockedWei(userId); return w == null ? null : { tokens: Number(w) / 1e18, block: VO.FREEZE.block, at: VO.FREEZE.at }; } catch { return null; } }
+// confirmed sales that may reset a streak: a $GWC sale made after the freeze is none of them
+const salesThatCount = (sales) => sales.filter((x) => !(x.token === 'GWC' && x.sale_at > VO.FREEZE.at));
 async function refreshHolder(userId, opts = {}) {
   const addrs = walletAddresses(userId).slice(0, MAX_LINKED_WALLETS); // defense-in-depth for rows linked before the cap
   const prev = db.prepare('SELECT * FROM holder_state WHERE user_id = ?').get(userId);
@@ -3142,7 +3180,7 @@ async function refreshHolder(userId, opts = {}) {
         const sales = db.prepare("SELECT id, token, sale_at FROM dh_moves WHERE user_id = ? AND status = 'sale' AND applied = 0 ORDER BY sale_at, id").all(userId);
         if (sales.length) {
           const latest = db.prepare('SELECT * FROM holder_state WHERE user_id = ?').get(userId);
-          const nx0 = dhStreakNext(latest, { scoreBp: 0, qGwcBp: 0 }, sales, now());
+          const nx0 = dhStreakNext(latest, { scoreBp: 0, qGwcBp: 0 }, salesThatCount(sales), now());
           db.prepare('UPDATE holder_state SET streak_start = ?, base_bp = ?, paused_at = ?, paused_ms = ?, gwc_streak_start = ?, gwc_base_bp = ?, gwc_paused_at = ?, gwc_paused_ms = ? WHERE user_id = ?')
             .run(nx0.streakStart, nx0.baseBp, nx0.pausedAt, nx0.pausedMs, nx0.gwcStreak, nx0.gwcBase, nx0.gwcPausedAt, nx0.gwcPausedMs, userId);
           for (const x of sales) db.prepare('UPDATE dh_moves SET applied = 1 WHERE id = ?').run(x.id);
@@ -3160,7 +3198,13 @@ async function refreshHolder(userId, opts = {}) {
   if (ss <= 0n || gs <= 0n) throw new Error('supply read failed');
   const sendTok = Number(sendWei) / 1e18, gwcTok = Number(gwcWei) / 1e18;
   const pctSend = Number(sendWei) / Number(ss) * 100;
-  const pctGwc = Number(gwcWei) / Number(gs) * 100;
+  /* $GWC counts as it stood at its freeze block, locked into the account (gwc_lock), not as it is held now; gwc_tok stays what the
+     wallets hold. A member whose verdict for it is a yes is locked in on this read; with the tape not read to that block yet, or
+     no yes, there is no lock and the holding now is used as before (a "no" counts for nothing below). */
+  const gwcYes = boughtVerdict(userId, TOK.GWC, 1);
+  if (gwcYes === true) gwcLockIn(userId, addrs);
+  const gwcLocked = gwcLockedWei(userId);
+  const pctGwc = Number(gwcLocked == null ? gwcWei : gwcLocked) / Number(gs) * 100;
   const sendBp = Math.round(pctSend * 10000), gwcBp = Math.round(pctGwc * 10000);
   /* THE $100 FLOOR, BOUGHT (owner, 2026-11-17: "make it $100 of value bought in the token not the current token value"). Per
      coin — the two coins carry separate streaks — the member's "$100 bought" verdict (boughtVerdict: $100 spent on counted
@@ -3174,7 +3218,7 @@ async function refreshHolder(userId, opts = {}) {
   const gwcUsd = gwcPx > 0 ? gwcTok * gwcPx : null;
   const qualOf = (v, before) => v == null ? (before == null ? null : (before ? 1 : 0)) : (v ? 1 : 0);
   const sendQual = qualOf(boughtVerdict(userId, TOK.SEND, 1), prev ? prev.send_qual : null);
-  const gwcQual = qualOf(boughtVerdict(userId, TOK.GWC, 1), prev ? prev.gwc_qual : null);
+  const gwcQual = gwcLocked != null ? 1 : qualOf(gwcYes, prev ? prev.gwc_qual : null);
   /* Only a coin that clears the floor contributes to a streak or to the boost. The raw %s are still stored
      (the holdings viz shows what you really hold), but the QUALIFYING score is what the streak logic and
      holderMultiplier run on — so dust is visible and worth nothing, rather than invisible and worth ×100. */
@@ -3196,7 +3240,7 @@ async function refreshHolder(userId, opts = {}) {
     const sales = db.prepare("SELECT id, token, sale_at FROM dh_moves WHERE user_id = ? AND status = 'sale' AND applied = 0 ORDER BY sale_at, id").all(userId);
     // the wallets changed while this read waited on the chain (one linked or unlinked): what it read is not theirs now
     if (walletAddresses(userId).slice(0, MAX_LINKED_WALLETS).join() !== addrs.join()) { db.exec('ROLLBACK'); if ((opts.again || 0) >= 2) throw new Error('the linked wallets kept changing during the read'); return refreshHolder(userId, { ...opts, skipResolve: true, again: (opts.again || 0) + 1 }); }
-    nx = dhStreakNext(latest, { scoreBp, qGwcBp }, sales, now());
+    nx = dhStreakNext(latest, { scoreBp, qGwcBp }, salesThatCount(sales), now());
     db.prepare(`INSERT INTO holder_state (user_id, score_bp, base_bp, send_tok, gwc_tok, send_bp, gwc_bp, streak_start, gwc_streak_start, gwc_base_bp, send_usd, gwc_usd, send_qual, gwc_qual, last_check, updated_at, paused_at, paused_ms, gwc_paused_at, gwc_paused_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(user_id) DO UPDATE SET score_bp=excluded.score_bp, base_bp=excluded.base_bp, send_tok=excluded.send_tok, gwc_tok=excluded.gwc_tok, send_bp=excluded.send_bp, gwc_bp=excluded.gwc_bp, streak_start=excluded.streak_start, gwc_streak_start=excluded.gwc_streak_start, gwc_base_bp=excluded.gwc_base_bp, send_usd=excluded.send_usd, gwc_usd=excluded.gwc_usd, send_qual=excluded.send_qual, gwc_qual=excluded.gwc_qual, last_check=excluded.last_check, updated_at=excluded.updated_at, paused_at=excluded.paused_at, paused_ms=excluded.paused_ms, gwc_paused_at=excluded.gwc_paused_at, gwc_paused_ms=excluded.gwc_paused_ms`)
       .run(userId, scoreBp, nx.baseBp, sendTok, gwcTok, sendBp, gwcBp, nx.streakStart, nx.gwcStreak, nx.gwcBase, sendUsd, gwcUsd, sendQual, gwcQual, now(), now(), nx.pausedAt, nx.pausedMs, nx.gwcPausedAt, nx.gwcPausedMs);
@@ -3219,6 +3263,7 @@ async function refreshHolder(userId, opts = {}) {
     // the floor, and exactly where this account sits against it, so the dashboard can say why a bag earns nothing: what was
     // bought (the basis since 2026-11-17) and, beside it, what the bag is worth now (labelled; it decides nothing)
     minHoldUsd: MIN_HOLD_USD, sendUsd, gwcUsd, basis: 'bought', bought: { SEND: boughtView(userId, TOK.SEND), GWC: boughtView(userId, TOK.GWC) },
+    gwcLocked: gwcLockedView(userId),   // kept whatever happens to the coins since
     sendQualifies: sendQual == null ? null : !!sendQual, gwcQualifies: gwcQual == null ? null : !!gwcQual };
 }
 
@@ -4541,12 +4586,12 @@ function ogGrantText(pick, from) {
     (pick.capped ? 'before the beta ended (on $SEND alone, that is Silver)' : 'inside the ' + name.toLowerCase() + ' window') +
     ' and still hold it (checked on-chain)' + pay + ' Sell out of $SEND and it goes for good.';
   return head + (t === OG_TIER.DIAMOND ? ' You were a net buyer of BOTH $SEND and $GWC in $GWC’s first month' : ' You bought BOTH $SEND and $GWC inside the ' + name.toLowerCase() + ' window') +
-    ' and hold both (checked on-chain)' + pay + ' Sell out of $GWC: Silver. Of $SEND: gone for good.';
+    ' and still hold $SEND (checked on-chain)' + pay + ' Sell out of $SEND and it goes for good.';
 }
 // Pure: what a Gold says when the Diamond question answers yes (grantDiamondUpgrade).
 function ogDiamondText() {
   return 'OG Diamond unlocked! You were a net buyer of BOTH $SEND and $GWC in $GWC’s first month (checked on-chain): your Gold is now Diamond, ' +
-    OG_DIAMOND_MULT + '× Send Power on everything (boosts add). Sell out of $GWC: Silver. Of $SEND: gone for good.';
+    OG_DIAMOND_MULT + '× Send Power on everything (boosts add). Sell out of $SEND and it goes for good.';
 }
 /* Pure: what a badge revoked for good says. Since 2026-11-17 only selling out of $SEND does that (ogLoss) — a Gold or Diamond
    that sells out of $GWC alone drops to Silver instead (ogDropText) — so `gone` (the coins it needed that were sold out)
@@ -4751,7 +4796,8 @@ function ogPauseWatch(userId, sendTok, gwcTok) {
     }
     if (!(sendTok > OG_DUST)) r.zero = t;
   }
-  if (top >= OG_TIER.GOLD) {
+  const asksGwc = top >= OG_TIER.GOLD && ogNeeds(top).includes('GWC');   // since 2026-12-13 no badge does: its $SEND back is all a paused Gold or Diamond waits for
+  if (asksGwc) {
     const r = (w.GWC = ogRec(u, w, 'GWC'));
     gwcSold = ogSoldCoin(userId, 'GWC', r, gwcTok, own);
     if (gwcSold === true) {   // Gold is gone for good: what is paused, or held meanwhile, is Silver
@@ -4762,7 +4808,7 @@ function ogPauseWatch(userId, sendTok, gwcTok) {
     } else if (!(gwcTok > OG_DUST)) r.zero = t;
   }
   const sendBack = off && sendTok > OG_DUST && w.SEND.m && sendSold === false;
-  const gwcBack = top >= OG_TIER.GOLD && gwcTok > OG_DUST && w.GWC.m && gwcSold === false;
+  const gwcBack = asksGwc ? top >= OG_TIER.GOLD && gwcTok > OG_DUST && w.GWC.m && gwcSold === false : top >= OG_TIER.GOLD;
   if (sendBack || (!off && gwcBack)) {
     const full = top < OG_TIER.GOLD || gwcBack, tier = full ? top : ogDropPick(top, u.og_buy_ms).tier;
     if (!tier) { db.prepare('UPDATE users SET og_watch = ? WHERE id = ? AND og_paused_tier > 0').run(JSON.stringify(w), userId); return null; }   // its date proves nothing on $SEND alone: it waits for its $GWC
@@ -4876,9 +4922,8 @@ function ogPausedDropText(tier) {
 }
 // Pure: what a badge says when the wallets that stay do not hold its $SEND (a disconnect, the last wallet, or the $SEND wallet unlinked).
 function ogPausedText(tier) {
-  const name = OG_TIER_NAME[tier] || 'Gold', gold = tier >= OG_TIER.GOLD || !tier;
-  return 'OG ' + name + ' paused — no wallet linked now holds the $SEND it needs. Relink the one that does to re-verify it; sell out of $SEND meanwhile and it ends for good' +
-    (gold ? ', and selling out of $GWC ends ' + name + '.' : '.');
+  const name = OG_TIER_NAME[tier] || 'Gold';
+  return 'OG ' + name + ' paused — no wallet linked now holds the $SEND it needs. Relink the one that does to re-verify it; sell out of $SEND meanwhile and it ends for good.';
 }
 /* Pure: what a badge says when its $SEND left wallets that are still linked and no sale explains it (pause-moved). Moving coins
    is not selling, and the note says so; it cannot promise there was no sale, only what happens if one is found. */
@@ -4894,7 +4939,7 @@ function ogGwcMovedText(tier, off) {
 // Pure: what a badge says when the coins that moved out are back (ogPauseWatch). `top`: the tier still paused above it, its $GWC not back yet (0: none).
 function ogBackText(tier, top) {
   const name = OG_TIER_NAME[tier] || '', mult = OG_TIER_MULT[tier] || 1;
-  return 'OG ' + name + ' is back! Your ' + (tier >= OG_TIER.GOLD ? '$SEND and $GWC are' : '$SEND is') + ' in your linked wallets again (checked on-chain): ' + mult + '× Send Power on everything (boosts add).' +
+  return 'OG ' + name + ' is back! Your $SEND is in your linked wallets again (checked on-chain): ' + mult + '× Send Power on everything (boosts add).' +
     (top > tier ? ' ' + OG_TIER_NAME[top] + ' comes back when your $GWC does too.' : '');
 }
 // Pure: what a Gold or Diamond says when the wallet holding its $GWC is unlinked and the others still hold $SEND (pause-gwc).
@@ -4906,7 +4951,7 @@ function ogGwcPausedText(tier) {
 // Pure: what a paused Gold or Diamond says when it comes back (liftOgSilver, or a grant after a pause).
 function ogResumeText(pick) {
   const name = OG_TIER_NAME[pick.tier] || '', mult = OG_TIER_MULT[pick.tier] || 1;
-  return 'OG ' + name + ' is back! Your wallets are linked again, and your $GWC was not sold while the badge was paused (checked on-chain): ' + mult + '× Send Power on everything (boosts add).';
+  return 'OG ' + name + ' is back! Your wallets are linked again (checked on-chain): ' + mult + '× Send Power on everything (boosts add).';
 }
 // Pure: what a paused Gold or Diamond says when its $GWC left its wallets since the pause and it was sold, or is not known yet not to have been.
 function ogPauseSilverText(from, pick) {
@@ -5376,7 +5421,8 @@ async function checkOg(userId, opts = {}) {
        (ogGoldHeldBack): sold out of $GWC while paused and bought back, it is not Gold. Nor while that is not known yet. It is
        not capped here (ogPauseWatch does that, on a confirmed sell-out), so it is decided on $SEND alone (Silver) and left
        open (og_lift); the pause stays on record until Gold is regained. */
-    const heldBack = pick.tier >= OG_TIER.GOLD && ogGoldHeldBack(u.og_paused_tier, u.og_paused_at, spans.GWC, () => ogPauseSold(userId, u, 'GWC'));
+    const heldBack = pick.tier >= OG_TIER.GOLD && !(u.og_paused_at >= VO.FREEZE.at) && ogGoldHeldBack(   // paused since the freeze: its $GWC no longer decides anything
+      u.og_paused_tier, u.og_paused_at, spans.GWC, () => ogPauseSold(userId, u, 'GWC'));
     if (heldBack) pick = ogAccountTier({ best: { SEND: best.SEND }, holdsAny: { SEND: !!holdsAny.SEND }, diamondOk: false, floor: { SEND: floor.SEND } });
     if (pick.unknown) return 0;
     /* A partial read decides only what the wallets that could not be read cannot change, or can change only upward later
@@ -5736,7 +5782,9 @@ async function holdsToken(uid, tokenAddr) {
    null is never a no: a grant path refuses for now and says it is still reading; a revoking path keeps what the member had.
    Asking for it is what puts the coin's tape and the member's verdict on the worker's list (prio: who goes first). */
 function boughtVerdict(uid, tokenAddr, prio) {
-  try { return BOUGHT ? BOUGHT.verdictOf(uid, String(tokenAddr || '').toLowerCase(), { prio: prio || 0 }) : null; } catch { return null; }
+  const t = String(tokenAddr || '').toLowerCase();
+  try { if (t === TOK.GWC && db.prepare('SELECT 1 FROM gwc_lock WHERE user_id = ?').get(uid)) return true; } catch {}   // locked into the account at the freeze: never asked again
+  try { return BOUGHT ? BOUGHT.verdictOf(uid, t, { prio: prio || 0 }) : null; } catch { return null; }
 }
 /* A member's own "$100 bought" figures for one coin, for their own dashboard: spent on counted buys, still held at cost, bought
    in the last 24 hours (counts from maturesAt), the verdict and its reason. null figures are unknown, never 0. */
@@ -6118,7 +6166,8 @@ function communityCardView(c, me) {
     supply: communitySupplyView(c),                                                       // members' share of supply (aggregate only)
     stock: c.demo ? stockView() : null,
     level: levelForXp(c.xp), activity: Math.round(act * 10) / 10, activityTier: actTier(act),
-    official: !!c.official, // the $Send / $GWC house communities — pinned first, always live
+    official: !!c.official, // the $Send house community — pinned first, always live
+    closed: !c.demo && VO.isViewOnly('robinhood', c.token_addr),   // open to the members it has, closed to new ones
     demo: !!c.demo,         // the open sandbox: joinable with no tokens, and grants no multiplier
     joined: me ? !!db.prepare('SELECT 1 FROM community_members WHERE community_id=? AND user_id=?').get(c.id, me.id) : false,
   };
@@ -6238,11 +6287,13 @@ async function seedOfficialCommunities() {
     let owner = db.prepare('SELECT id FROM users WHERE system = 1').get();
     if (!owner) {
       const uname = db.prepare('SELECT 1 FROM users WHERE username = ?').get('JustSendIt') ? 'JustSendIt_Official' : 'JustSendIt';   // the table, not usernameTaken: the reserved rule is for people
-      const r = db.prepare('INSERT INTO users (username, auto_named, created_at, system, bio, avatar) VALUES (?,?,?,?,?,?)').run(uname, 0, now(), 1, 'The site itself — not a person. Owns the official $Send and $GWC communities.', '🚀');
+      const r = db.prepare('INSERT INTO users (username, auto_named, created_at, system, bio, avatar) VALUES (?,?,?,?,?,?)').run(uname, 0, now(), 1, 'The site itself — not a person. Owns the official $Send community.', '🚀');
       owner = { id: Number(r.lastInsertRowid) };
     }
     let missing = 0;
-    for (const key of ['SEND', 'GWC']) {
+    // a view-only coin has no house community (owner, 2026-12-13: "no featured slot"): it keeps its page, its posts and its members, unpinned
+    for (const t of Object.keys(VO.VIEW_ONLY)) db.prepare('UPDATE communities SET official = 0 WHERE token_addr = ? COLLATE NOCASE AND official = 1').run(t);
+    for (const key of ['SEND']) {
       const token = TOK[key].toLowerCase();
       const ex = db.prepare('SELECT id, official, status FROM communities WHERE token_addr = ? COLLATE NOCASE').get(token);
       if (ex) { if (!ex.official || ex.status !== 'live') db.prepare("UPDATE communities SET official = 1, status = 'live', went_live_at = COALESCE(went_live_at, ?), founder_paid = 1 WHERE id = ?").run(now(), ex.id); continue; }
@@ -6377,6 +6428,7 @@ function squadCardView(sq, me) {
     official: !!sq.official, creator: creator ? creator.username : null,
     memberCount: sq.member_count, verifiedCount: sq.member_count,
     level: levelForXp(sq.xp), xp: sq.xp, levelInfo: commLevelInfo(sq.xp), xpWeek: wk.xpWeek, xpLast: wk.xpLast, createdAt: sq.created_at,
+    closed: sq.gate_kind !== 'none' && VO.isViewOnly('robinhood', sq.gate_token),   // its gate asks for a coin this site only shows: nobody new can join
     gate: squadGateView(sq), lifetime: squadLifetime(sq.id), mine: squadMine(sq.id, me && me.id, sq),
   };
 }
@@ -6433,7 +6485,7 @@ async function sweepSquadGates() {
   if (squadGateSweeping) return; squadGateSweeping = true;
   try {
   const rows = db.prepare(`SELECT m.squad_id, m.user_id FROM squad_members m JOIN squads s ON s.id = m.squad_id
-                           WHERE m.verified = 1 AND s.gate_kind <> 'none' ORDER BY COALESCE(m.check_at, 0) ASC LIMIT 40`).all();
+                           WHERE m.verified = 1 AND s.gate_kind <> 'none' AND COALESCE(s.gate_token, '') NOT IN (${Object.keys(VO.VIEW_ONLY).map((t) => "'" + t + "'").join(',')}) ORDER BY COALESCE(m.check_at, 0) ASC LIMIT 40`).all();   // a place behind a view-only coin is kept, not re-checked
   for (const r of rows) {
     const sq = db.prepare('SELECT * FROM squads WHERE id = ?').get(r.squad_id); if (!sq) continue;
     let h;
@@ -6541,35 +6593,21 @@ function squadConvictionView(sid) {
   });
   return { tokens, top, pointsAllTime: squadConvPoints(sid, 0), pointsWeek: squadConvPoints(sid, wkStart), checkedAt };
 }
-// the house squad: $GWC holders with 2% of the supply in their linked wallets — owned by the site's own account, verified like everyone
-async function seedOfficialSquad() {
+/* There is no house squad since 2026-12-13: the one there was asked for 2% of the $GWC supply, and $GWC is view only (lib/viewonly.js).
+   Its row and its member stay; it is unpinned, and browse does not offer it. */
+/* One note in every member's bell, once (owner, 2026-12-13: "let users know we are sunsetting GWC to focus just on Send, so there is
+   transparency with our users"). site_notices remembers it was sent; an account made later reads it in About instead. */
+function tellSunset() {
   try {
-    let owner = db.prepare('SELECT id FROM users WHERE system = 1').get();
-    if (!owner) return;
-    const tok = TOK.GWC.toLowerCase();
-    if (db.prepare('SELECT 1 FROM squads WHERE official = 1 AND gate_token = ?').get(tok)) return;
-    let dec = null; try { dec = await tokenDecimals(tok); } catch {}
-    if (dec == null) return;   // the chain would not say — seedOfficialSquadLater retries on a back-off, then the next boot
-    db.exec('BEGIN');
-    const r = db.prepare("INSERT INTO squads (creator_id, name, bio, gate_kind, gate_token, gate_symbol, gate_name, gate_decimals, gate_amount, official, member_count, created_at) VALUES (?,?,?,?,?,?,?,?,?,1,1,?)")
-      .run(owner.id, '$GWC 2% Squad', 'The house Send Squad for the biggest $GWC believers: it takes 2% of the whole $GWC supply, summed across your linked wallets, to get in — read on-chain, re-checked on a schedule. Run by the site itself.', 'pct', tok, 'GWC', 'Generational Wealth Coin', dec, 2, now());
-    db.prepare("INSERT INTO squad_members (squad_id, user_id, joined_at, role, verified, check_at) VALUES (?,?,?,?,1,?)").run(Number(r.lastInsertRowid), owner.id, now(), 'owner', now());
-    db.exec('COMMIT');
-    console.log('🛡️ seeded the official $GWC 2% Send Squad');
-  } catch (e) { try { db.exec('ROLLBACK'); } catch {} console.error('official squad seed failed:', e && e.message); }
+    db.exec('CREATE TABLE IF NOT EXISTS site_notices (id TEXT PRIMARY KEY, sent_at INTEGER NOT NULL, members INTEGER NOT NULL)');
+    if (db.prepare('SELECT 1 FROM site_notices WHERE id = ?').get('gwc-sunset')) return;
+    const us = db.prepare('SELECT id FROM users WHERE system = 0 AND deleted_at IS NULL').all();
+    db.prepare('INSERT INTO site_notices (id, sent_at, members) VALUES (?,?,?)').run('gwc-sunset', now(), us.length);   // first, so a crash half-way can never send it twice
+    for (const u of us) notify(u.id, '📣', VO.SUNSET_SAY, 'update', null, '/about#sunset');
+    if (us.length) console.log('📣 told ' + us.length + ' members that $GWC is being sunset');
+  } catch (e) { console.error('the sunset notice failed: ' + (e && e.message)); }
 }
-// runs after the community seeder (which creates the site's own account); a boot-time chain refusal is retried, then backed off
-let officialSquadTimer = null, officialSquadTries = 0;
-function seedOfficialSquadLater() {
-  if (officialSquadTimer) return;
-  const wait = [2500, 60e3, 5 * 60e3][officialSquadTries++] || 10 * 60e3;
-  officialSquadTimer = setTimeout(async () => {
-    officialSquadTimer = null;
-    try { await seedOfficialSquad(); } catch {}
-    if (!db.prepare('SELECT 1 FROM squads WHERE official = 1').get() && officialSquadTries < 8) seedOfficialSquadLater();
-  }, wait);
-  officialSquadTimer.unref();
-}
+function retireHouseSquad() { try { for (const t of Object.keys(VO.VIEW_ONLY)) db.prepare('UPDATE squads SET official = 0 WHERE gate_token = ? AND official = 1').run(t); } catch (e) { console.error('house squad: ' + (e && e.message)); } }
 // The opt-in / go-live / founder-bonus transaction — shared by create (creator auto-opt-in) and the join endpoint.
 // `holds` = verified on-chain (by the caller) that this user holds the community's own token.
 async function joinCommunity(me, cid, ip, holds) {
@@ -6579,6 +6617,7 @@ async function joinCommunity(me, cid, ip, holds) {
   // re-qualifies the same row (the XP/activity refs below are deduped, so a re-qualify can't double-pay)
   const existing = db.prepare('SELECT qualified FROM community_members WHERE community_id=? AND user_id=?').get(cid, me.id);
   if (existing && existing.qualified) return { alreadyMember: true };
+  if (!existing && VO.isViewOnly('robinhood', c.token_addr)) return { error: VO.CLOSED_SAY };   // members stay; nobody new is sent to hold it (lib/viewonly.js)
   const isNew = !existing;
   const reason = qualifyReason(me, c, ip, holds);
   const qual = !reason;
@@ -6883,7 +6922,7 @@ function gamifySummary(u) {
     og: u.og_tier || 0, ogTier: u.og_tier || 0, ogTierName: OG_TIER_NAME[u.og_tier || 0],
     ogBonus: OG_TIER_MULT[u.og_tier || 0] || 1,
     ogBuyMs: u.og_buy_ms || null,              // the date the tier was earned on — what it was derived from (both coins: the later coin's earliest buy; $SEND alone: its earliest buy)
-    ogNeeds: u.og_tier ? ogNeeds(u.og_tier) : [],   // the coins this badge must keep holding: both for Diamond/Gold, $SEND for Silver/Bronze
+    ogNeeds: u.og_tier ? ogNeeds(u.og_tier) : [],   // the coins this badge must keep holding: $SEND, every tier (2026-12-13)
     ogRevoked: !!u.og_revoked, // lost OG by selling out completely (can't be reclaimed)
     ogRequal: !!u.og_requal && !u.og_revoked,   // a Gold/Diamond with no $GWC left, waiting to be re-decided on $SEND alone (paid no OG bonus meanwhile)
     ogRestorePending: restore === 'pending',   // revoked before 2026-11-17's rule, not yet re-checked once — and a wallet linked when it was removed is still linked to be read
@@ -6915,6 +6954,7 @@ function gamifySummary(u) {
       minHoldUsd: MIN_HOLD_USD,
       sendUsd: h.send_usd == null ? null : h.send_usd, gwcUsd: h.gwc_usd == null ? null : h.gwc_usd,
       sendQualifies: h.send_qual == null ? null : !!h.send_qual, gwcQualifies: h.gwc_qual == null ? null : !!h.gwc_qual,
+      gwcLocked: gwcLockedView(u.id),   // what $GWC gave this account, kept since its freeze block; null for everyone else
       // "$100 bought" (2026-11-17): what qualifies is BOUGHT — the member's own figures from their verdicts (no chain read)
       basis: 'bought', bought: { SEND: boughtView(u.id, TOK.SEND), GWC: boughtView(u.id, TOK.GWC) },
     } : null,
@@ -7107,14 +7147,18 @@ const OG_TIER_CLOSE = {
 const OG_TIER_END = { 3: OG_TIER_CLOSE[3] - OG_LAUNCH.GWC, 2: OG_TIER_CLOSE[2] - OG_LAUNCH.GWC, 1: OG_TIER_CLOSE[1] - OG_LAUNCH.GWC };
 const OG_TIER_MULT = { 4: OG_DIAMOND_MULT, 3: OG_BONUS, 2: 5, 1: 3, 0: 1 };
 const OG_TIER_NAME = { 4: 'Diamond', 3: 'Gold', 2: 'Silver', 1: 'Bronze', 0: '' };
-/* The coins each tier needs — to earn it, to keep it, and to be paid it. Diamond and Gold were earned on BOTH coins and
-   are paid only while both are held; Silver and Bronze need only $SEND since the beta ended (owner, 2026-11-17: "only
-   consider people who have bought Send for the silver OG and bronze OG badges"). Selling out of $SEND ends any badge;
-   selling out of $GWC alone drops a Diamond or Gold to Silver (ogLoss, ogDropPick — the same day's "Drop to Silver"). A row
-   with no tier (a legacy boolean badge) is treated as the Gold it was backfilled to. Served in /api/og/campaign. */
+/* The coins each tier needs to be EARNED: Diamond and Gold were earned on BOTH coins, Silver and Bronze need only $SEND since the
+   beta ended (owner, 2026-11-17: "only consider people who have bought Send for the silver OG and bronze OG badges"). The $GWC side
+   is read as it stood at its freeze block (lib/viewonly.js), so a wallet that earned it can still be linked and nothing bought since
+   earns anything. Served in /api/og/campaign. */
 const OG_TIER_NEEDS = { 4: ['SEND', 'GWC'], 3: ['SEND', 'GWC'], 2: ['SEND'], 1: ['SEND'] };
-function ogNeeds(tier) { return OG_TIER_NEEDS[tier] || OG_TIER_NEEDS[OG_TIER.GOLD]; }
-// Pure: the coins this tier needs that `held` (coin -> still held?) says are gone. Empty = it keeps its badge (and its pay).
+/* …and to be KEPT, and paid: $SEND alone, every tier (owner, 2026-12-13: "Freeze GWC-derived badge credit at a block. Nobody who
+   already earned Gold or Diamond loses it"). Selling, moving or unlinking $GWC takes nothing from a badge; selling out of $SEND
+   still ends any badge. A row with no tier (a legacy boolean badge) is treated as the Gold it was backfilled to. */
+const OG_TIER_KEEPS = { 4: ['SEND'], 3: ['SEND'], 2: ['SEND'], 1: ['SEND'] };
+// what this badge must keep holding
+function ogNeeds(tier) { return OG_TIER_KEEPS[tier] || OG_TIER_KEEPS[OG_TIER.GOLD]; }
+// Pure: the coins this badge must keep that `held` (coin -> still held?) says are gone. Empty = it keeps its badge (and its pay).
 function ogSoldOut(tier, held) { return ogNeeds(tier).filter((k) => !(held && held[k])); }
 // Two different "ends", and conflating them would be wrong in both directions.
 // OG_LAST_CHANCE_MS is the honest public deadline: a tier is the LOWER of your two coins' tiers, so
@@ -7161,6 +7205,8 @@ function ogCampaign() {
     tierNow: ogTierNow(t),
     // the coins each tier needs bought and held: Diamond and Gold both coins, Silver and Bronze $SEND alone
     needs: OG_TIER_NEEDS,
+    keeps: OG_TIER_KEEPS,   // …and what each must keep holding: $SEND alone, since $GWC was frozen
+    frozen: { GWC: { block: VO.FREEZE.block, at: VO.FREEZE.at } },   // nothing bought after this moment counts (lib/viewonly.js)
     endsAt: OG_LAST_CHANCE_MS,
     // the same three moments for both coins, so a tier has one deadline
     closes: { gold: OG_TIER_CLOSE[OG_TIER.GOLD], silver: OG_TIER_CLOSE[OG_TIER.SILVER], bronze: OG_TIER_CLOSE[OG_TIER.BRONZE] },
@@ -9153,6 +9199,7 @@ BOUGHT = BOUGHT_LIB.createBought({
   db, now, tape: TAPE, enc: encField, dec: decField, idx: bidx,
   coins: { SEND: TOK.SEND, GWC: TOK.GWC },
   diamond: { from: OG_DIAMOND_START, until: OG_DIAMOND_END },
+  freeze: (t) => { const f = VO.freezeOf(t); return f ? f.block : null; },   // $GWC's verdicts are made at its freeze block: a later buy or sale changes none of them
   sys: [SWAP_ROUTER, FACTORY, WETH_ADDR],
   wallets: boughtWallets,
   followed: (uid, token) => { const coin = DH_COINS[String(token).toLowerCase()]; if (!coin) return []; return db.prepare('SELECT addr_enc FROM dh_follow WHERE user_id = ? AND token = ?').all(uid, coin).map((r) => String(decField(r.addr_enc) || '').toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a)); },
@@ -11811,6 +11858,24 @@ async function markLpKinds(p) {
   const kinds = await addrKinds(live.map((h) => h.address));
   for (const h of live) { const k = kinds.get(h.address); if (k != null) { h.contract = k; h.kindSource = 'chain'; } else if (h.contract != null) h.kindSource = 'goplus'; }
 }
+/* Who a taxed token pays its tax to, when its contract names a wallet (lib/contractfacts.js TAX_WALLET_GETTERS): one batch of
+   eth_calls, asked only for a token whose read tax is above zero, kept six hours. An answer with nothing in it is kept too ("the
+   contract names none"); a failed batch is not — the card then has no row for it, and the next profile read asks again. */
+const _taxToCache = new Map(), TAX_TO_TTL = 6 * 36e5;
+async function taxWalletsRead(token) {
+  const k = String(token || '').toLowerCase(); if (!/^0x[0-9a-f]{40}$/.test(k)) return null;
+  const c = _taxToCache.get(k); if (c && now() - c.at < TAX_TO_TTL) return c.v;
+  let out; try { out = await rpcBatch(CF.TAX_WALLET_GETTERS.map(([, sel]) => ['eth_call', [{ to: k, data: sel }, 'latest']])); } catch { return null; }
+  const v = CF.taxWallets(out);
+  pruneCache(_taxToCache, 5000); _taxToCache.set(k, { at: now(), v });
+  return v;
+}
+async function markTaxTo(p) {
+  const f = p && p.chainFacts; if (!f || !(f.buyTax > 0 || f.sellTax > 0 || f.transferTax > 0)) return;
+  const to = await taxWalletsRead(p.token.address); if (!to) return;
+  const kinds = to.length ? await addrKinds(to.map((w) => w.address)) : new Map();
+  f.taxTo = to.map((w) => { const c = kinds.get(w.address); return Object.assign({}, w, c == null ? {} : { contract: c }); });
+}
 /* GoPlus's honeypot reading on the home chain goes on the floor the way Ethereum's does (lib/multichain.js): the honeypot flag,
    its source named, the score re-finished — not a 100 with a "Caution" chip beside it. */
 function goplusHoneypotFloor(e) {
@@ -11947,7 +12012,7 @@ function buildPair(t, dex, meta, addr, holdersData, ts, reserves, ownerInfo, tok
     holders: { count, topHolderPct, top10Pct, top: topHolders, readAt: holdersAt, source: holdersSource, block: ledger ? ledger.block : null },
     indexed: !!dex,
     brand: brandFromDex(dex), // Dexscreener logo/banner/socials/enhanced+boosted status (dextools filled later if configured)
-    links: { dex: 'https://dexscreener.com/robinhood/' + t.pair, explorer: BLOCKSCOUT + '/token/' + t.token },
+    links: { dex: dexPage(t.token, t.pair), explorer: BLOCKSCOUT + '/token/' + t.token },
     risk: {},
   };
 }
@@ -12422,6 +12487,20 @@ if (MKT_COLLECT_ON) {
    the same function the public API uses (publicUserView, postView, callView, communityCardView). ----- */
 const ADMIN_CELL_MAX = 20000;   // a long value (a profile's JSON) is cut here; the answer says so
 const admJ = (v) => (v == null ? null : typeof v === 'object' ? JSON.stringify(v) : v);
+const gwcTokens = (wei) => Math.round(Number(wei) / 1e12) / 1e6;
+let _gwcHist = { at: 0, v: null };
+function gwcHistory() {   // admin only (ADMIN_COLLECTED): kept a minute, so listing the datasets and opening one is a single pass
+  if (_gwcHist.v && now() - _gwcHist.at < 60e3) return _gwcHist.v;
+  const rows = TAPE_LIB.tapeRows(db, TOK.GWC), times = new Map(db.prepare('SELECT block, ts FROM block_times').all().map((r) => [r.block, r.ts]));
+  const own = new Map();   // blind index of a wallet → its member
+  for (const r of db.prepare(`SELECT g.addr_idx i, u.id, u.username FROM gwc_lock g JOIN users u ON u.id = g.user_id WHERE u.deleted_at IS NULL
+      UNION ALL SELECT d.identifier i, u.id, u.username FROM identities d JOIN users u ON u.id = d.user_id WHERE d.type = 'wallet' AND u.deleted_at IS NULL`).all()) own.set(r.i, { id: r.id, username: r.username });
+  const seen = new Map(), who = (a) => { if (!seen.has(a)) seen.set(a, own.get(bidx(a)) || null); return seen.get(a); };
+  const v = VO.tradeHistory(rows, { pool: OG_PAIR.GWC, skip: [TOK.GWC, SWAP_ROUTER, ...CF.DEAD_ADDRS], who, timeOf: (b) => { const t = times.get(b); return t == null ? null : t; }, freeze: VO.FREEZE.block });
+  for (const m of v.members) { const lk = gwcLockedWei(m.id), u = db.prepare('SELECT og_tier FROM users WHERE id = ?').get(m.id); m.locked = lk == null ? null : gwcTokens(lk); m.og = (u && u.og_tier) || 0; }
+  _gwcHist = { at: now(), v };
+  return v;
+}
 const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mkt_new_pool: 'first_seen', mkt_radar: 'updated_at' }[d.table] || 'at', group: 'Market Data' }, d)).concat([
   { id: 'token_cache', group: 'Scanner and radar', title: 'Token cache', description: 'Every token the Scanner or the token popup surfaced, with its last full profile (kept fresh for the most-viewed).', table: 'token_cache', time: 'updated_at', q: ['token_addr', 'symbol', 'name'],
     cols: [['token_addr', 'Token'], ['symbol', 'Symbol'], ['name', 'Name'], ['found', 'Found'], ['reason', 'Not-found reason'], ['updated_at', 'Read at'], ['last_read_at', 'Last viewed'], ['reads', 'Views'], ['pair_json', 'Profile (JSON)']] },
@@ -12437,6 +12516,14 @@ const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mk
     cols: [['token_addr', 'Token'], ['last_block', 'Complete to block'], ['first_block', 'First block'], ['holders', 'Holders'], ['supply', 'Supply (raw)'], ['decimals', 'Decimals'], ['logs', 'Transfers folded'], ['consistent', 'Consistent'], ['top_json', 'Largest balances (JSON)'], ['status', 'Status'], ['error', 'Last error'], ['updated_at', 'Updated']] },
   { id: 'holder_balances', group: 'Holder ledger', title: 'Holder ledger — balances', description: 'Public on-chain balances, per token and holding address, from the token\'s own Transfer logs. Not linked to any member.', table: 'holder_balances', time: null, q: ['token_addr'],
     cols: [['token_addr', 'Token'], ['address', 'Holding address (public chain data)', 'wallet'], ['balance', 'Balance (raw)'], ['positive', 'Above zero']] },
+  /* $GWC's whole history beside the members whose wallets made it (owner, 2026-12-13): the public Transfers the tape keeps, matched
+     when this page is opened against the wallets linked now and the wallets locked in at the freeze. Nothing new is stored. */
+  { id: 'gwc_members', group: '$GWC history', title: '$GWC — members', description: 'Every member whose linked or locked-in wallet ever held $GWC: what they bought, sold and moved, what they held at the freeze block, and what they hold now. Worked out from the kept on-chain history each time this is opened.',
+    mem: () => gwcHistory().members.map((m) => ({ at: m.lastAt, username: m.username, addresses: m.wallets, og_tier: m.og, buys: m.buys, bought: gwcTokens(m.bought), sells: m.sells, sold: gwcTokens(m.sold), moved_in: gwcTokens(m.movedIn), moved_out: gwcTokens(m.movedOut), at_freeze: gwcTokens(m.atFreeze), held_now: gwcTokens(m.held), locked: m.locked, first_buy: m.firstBuyAt })),
+    cols: [['at', 'Last dated trade'], ['username', 'Member'], ['addresses', 'Wallets counted'], ['og_tier', 'OG tier'], ['buys', 'Buys'], ['bought', 'Bought'], ['sells', 'Sells'], ['sold', 'Sold'], ['moved_in', 'Moved in'], ['moved_out', 'Moved out'], ['at_freeze', 'Held at the freeze'], ['held_now', 'Held now'], ['locked', 'Locked into the account'], ['first_buy', 'First dated buy']], q: ['username'] },
+  { id: 'gwc_trades', group: '$GWC history', title: '$GWC — every trade and transfer', description: 'One line per wallet per transaction since the coin launched, newest first, with the member beside it when the wallet is linked or locked in. Public on-chain data; a block whose time was never read has no date.',
+    mem: () => gwcHistory().trades.map((t) => ({ at: t.at, block: t.block, kind: t.kind, tokens: gwcTokens(t.wei), member: t.member, wallet: t.wallet, tx: t.tx })),
+    cols: [['at', 'At'], ['block', 'Block'], ['kind', 'Kind'], ['tokens', '$GWC'], ['member', 'Member'], ['wallet', 'Wallet (public chain data)'], ['tx', 'Transaction']], q: ['member', 'wallet', 'tx', 'kind'] },
   { id: 'chart_sources', group: 'Chart switch', title: 'Chart sources', description: 'Which other sites chart each pool (Dexscreener, GeckoTerminal): true listed, false not listed, empty could not ask. In memory, since the last restart.',
     mem: () => [...chartSrcCache].map(([k, v]) => { const i = k.indexOf(':'); return { vendor: k.slice(0, i), pool: k.slice(i + 1), listed: v.v, at: v.at }; }).sort((a, b) => b.at - a.at),
     cols: [['vendor', 'Site'], ['pool', 'Pool'], ['listed', 'Listed'], ['at', 'Asked at']], q: ['pool', 'vendor'] },
@@ -12562,6 +12649,7 @@ async function enrichOne(item, opts = {}) {
   if (!dex && !opts.strictPair && arr[0]) dex = arr[0]; // strictPair (lookups): never borrow a DIFFERENT pool's market data
   const p = buildPair(t, dex, metaN, addr, holders, (dex && dex.pairCreatedAt) || 0, reserves, ownerInfo, tokenDec, gp, lpBurn);
   await markLpKinds(p).catch(() => {});   // the LP holders' kind from the node, not GoPlus's is_contract
+  await markTaxTo(p).catch(() => {});     // who the token's own tax is paid to, as its contract names it
   if (p.market.priceUsd == null && ownPoolOf(t.token)) await fillFromOwnPool(p);   // $SEND / $GWC: the pool prices them when the feed does not
   if (DEXTOOLS_ON) p.brand.dextools = await dextoolsInfo(t.token); // opt-in; no-op unless DEXTOOLS_API_KEY+CHAIN set
   // serial-deployer flag needs a window of other launches; the live New-Pairs set (passed by lookups) supplies one
@@ -13175,7 +13263,7 @@ function wlSnapshot(r) {
     market: { priceUsd: null, liquidityUsd: null, fdv: null, marketCap: null, reserves: null },
     volume: { m5: 0, h1: 0, h6: 0, h24: 0 }, txns: { h1: { buys: 0, sells: 0 }, h6: { buys: 0, sells: 0 }, h24: { buys: 0, sells: 0 } },
     priceChange: { h1: null, h6: null, h24: null }, holders: { count: null, topHolderPct: null, top10Pct: null, top: [] },
-    indexed: false, links: { dex: 'https://dexscreener.com/robinhood/' + r.pair_addr, explorer: BLOCKSCOUT + '/token/' + r.token_addr },
+    indexed: false, links: { dex: dexPage(r.token_addr, r.pair_addr), explorer: BLOCKSCOUT + '/token/' + r.token_addr },
     risk: { health: 0, triage: 'caution' }, _wl: { added_at: r.added_at, source: 'saved' } };
 }
 async function watchlistView(userId) {
@@ -13438,7 +13526,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /whitepaper — the white paper · /terms — the Terms · /privacy — the Privacy Policy
 /u/<username> — one person's Send Wall
 Private help from a person: ${'SendRH@Atomicmail.io'}. The site is not affiliated with Robinhood Markets, Inc.`;
-const SENDY_SYSTEM = `You are Sendy, the rocket mascot and helper of $Send (sendrh.com), a fan-built community site about the $SEND and $GWC memecoins on Robinhood Chain. You float in the corner of every page and answer questions in chat.
+const SENDY_SYSTEM = `You are Sendy, the rocket mascot and helper of $Send (sendrh.com), a fan-built community site about the $SEND memecoin on Robinhood Chain. The site is sunsetting a second coin, $GWC, to focus on $SEND: since 13 December 2026 it is view only here (price, chart and safety facts, no swap button and no buy link), nothing bought since counts for anything, and what it had given members is locked into their accounts. Say so plainly when someone asks about $GWC, and never tell anyone where to buy it. You float in the corner of every page and answer questions in chat.
 
 How to answer:
 - Answer from the site text below. Be specific: name the page (by its path, like /dex) or the control the person needs. Keep it short: two to five sentences of plain text. No markdown, no headings, no bold; number the steps only when there are steps.
@@ -14813,7 +14901,7 @@ function profileDesc(at, bio, posts, since) {
   const lead = at + ' on Just Send It: ';
   const core = String(posts) + (posts === 1 ? ' post' : ' posts') + ', sending since ' + since + '.';
   const end = ' Entertainment only.';
-  const tails = [' Their public Send Wall in the $SEND and $GWC meme community on Robinhood Chain.', ' Their public Send Wall on Robinhood Chain.', ''];
+  const tails = [' Their public Send Wall in the $SEND meme community on Robinhood Chain.', ' Their public Send Wall on Robinhood Chain.', ''];
   const q = (b) => '“' + b + '” — ';
   for (const t of tails) { const s = lead + (bio ? q(bio) : '') + core + t + end; if (cpLen(s) <= 160) return s; }
   const room = 160 - cpLen(lead + q('') + core + end);
@@ -16414,7 +16502,7 @@ async function linkWalletTo(me, address, how) {
   // connect points are earned only by a wallet that actually HOLDS $SEND/$GWC on-chain, and never
   // while read-only — so an empty throwaway keypair (or a flagged account) can't farm the bonus.
   let sendBal = 0, gwcHeld = false;
-  try { sendBal = Number(await erc20Balance(TOK.SEND, address)) / 1e18; gwcHeld = (await erc20Balance(TOK.GWC, address)) > 0n; } catch {}
+  try { sendBal = Number(await erc20Balance(TOK.SEND, address)) / 1e18; const g = gwcAtFreeze(address); gwcHeld = (g == null ? await erc20Balance(TOK.GWC, address) : g) > 0n; } catch {}   // $GWC: only what the wallet already had at the freeze
   // bidx, not the address. The ref only has to be a stable unique key for the once-per-address
   // dedup — and writing the raw address here undid the encryption everywhere else: identities and
   // tracked_wallets store addresses encrypted with a blind index precisely so a database leak does
@@ -16796,8 +16884,8 @@ function humanDur(ms) { const h = Math.round(ms / 3600000); if (h < 48) return h
 // decay at zero; the mute itself still costs READONLY_PCT a day, which is what keeps it a penalty.
 const READONLY_ALLOWED = [
   'Earn your daily "show up" bonus 📅 — and it stops the absence side of Send Power decay',
-  'Buy & hold $SEND / $GWC — your Holder Boost keeps compounding 💎',
-  'Swap for $SEND / $GWC — those points still count 🚀',
+  'Hold $SEND — your Holder Boost keeps compounding 💎',
+  'Swaps into $SEND still count 🚀',
   // Linking still works, but the 150 for it is withheld until the restriction lifts (see the connect route)
   'Connect or refresh a wallet 🔗 — though the points for linking one are held back until this lifts',
   'Mute anyone you do not want to see 🔇',
@@ -16928,7 +17016,7 @@ function settleBeta() {
 
    Deliberately NOT a security boundary on private data — that is what sessions and the per-route guards
    are for. This decides who may make an account. */
-const TOS_VERSION = '2026-12-12';   // 2026-12-12: only a sale breaks the hold after a buy-out, moving $SEND pauses it (§19(d); owner: "Yes, only sales"), and the Privacy Policy says the same record of moves decides it; 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
+const TOS_VERSION = '2026-12-13';   // 2026-12-13: $GWC is being sunset — view only, no swap or buy link (Terms §1(a), §37), and the Privacy Policy names what is locked into an account and the operator's $GWC history; 2026-12-12: only a sale breaks the hold after a buy-out, moving $SEND pauses it (§19(d); owner: "Yes, only sales"), and the Privacy Policy says the same record of moves decides it; 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
 /* The terms-acceptance step is HIDDEN unless TOS_GATE=1: the page, the scroll-to-the-end box and the
    need_tos refusal all sit behind this one switch. The tests run with it on so the flow stays covered. */
 const TOS_GATE = process.env.TOS_GATE === '1';
@@ -17923,7 +18011,7 @@ function callView(row, me) {
       return cu ? { username: cu.username, avatar: cu.avatar, avatarImg: cu.avatar_img ? '/uploads/' + cu.avatar_img : null, callerOg: cu.og_tier || 0, accent: cu.accent || '', note: wp ? wp.text : '', tokens: wp ? parseTokens(wp.tokens) : [], mine: !!(me && me.id === row.user_id) } : {};
     })() : {}),
     brand: (snap && snap.brand) || null,
-    links: (snap && snap.links) || { dex: 'https://dexscreener.com/robinhood/' + row.pair_addr, explorer: BLOCKSCOUT + '/token/' + row.token_addr },
+    links: (!VO.isViewOnly('robinhood', row.token_addr) && snap && snap.links) || { dex: dexPage(row.token_addr, row.pair_addr), explorer: BLOCKSCOUT + '/token/' + row.token_addr },
   };
 }
 // attach call widgets to a batch of post rows (postsView / postView reuse this)
@@ -18541,6 +18629,7 @@ const server = http.createServer(async (req, res) => {
         const pair = MC.chartAddress(url.searchParams.get('pair'), chain, true), token = MC.chartAddress(url.searchParams.get('token'), chain);
         if (!pair || !token) return bad(res, 'bad pair or token address');
         if (!Object.prototype.hasOwnProperty.call(LEAN_HOURS, tf)) return bad(res, 'unknown width: one of ' + Object.keys(LEAN_HOURS).join(', '));
+        if (VO.isViewOnly(chain, token) || pair === OG_PAIR.GWC) return send(res, 200, POOLLEAN.view({ chain, pair, token }, tf, VO.NOLEAN_SAY), { 'Cache-Control': 'private, no-store' });
         return send(res, 200, await POOLLEAN.ask({ chain, pair, token }, tf), { 'Cache-Control': 'private, no-store' });
       }
       if (p === '/api/feargreed') return FG.api(req, res, p, url, send, bad);
@@ -19489,7 +19578,7 @@ const server = http.createServer(async (req, res) => {
             db.prepare('DELETE FROM squads WHERE id = ?').run(sqr.id);
           }
           const memberOf = db.prepare('SELECT DISTINCT squad_id FROM squad_members WHERE user_id = ?').all(uid).map(r => r.squad_id);   // recounted below, once the rows are gone
-          for (const t of ['identities', 'sessions', 'tracked_wallets', 'holder_state', 'dh_follow', 'dh_moves', 'notifications', 'follows', 'points_events', 'easter_eggs', 'watchlist', 'pinned_tokens', 'reactions', 'post_votes', 'comments', 'hop_reactions', 'hop_comments', 'community_members', 'squad_members', 'squad_pin_state', 'proposal_votes', 'alerts', 'api_keys', 'arcade_rounds', 'arcade_guest_rounds', 'uploads', 'acq_state', 'hold_migration_log', 'size_topups', 'tracker_cache', 'wallet_hist', 'burn_proofs'])
+          for (const t of ['identities', 'sessions', 'tracked_wallets', 'holder_state', 'dh_follow', 'dh_moves', 'notifications', 'follows', 'points_events', 'easter_eggs', 'watchlist', 'pinned_tokens', 'reactions', 'post_votes', 'comments', 'hop_reactions', 'hop_comments', 'community_members', 'squad_members', 'squad_pin_state', 'proposal_votes', 'alerts', 'api_keys', 'arcade_rounds', 'arcade_guest_rounds', 'uploads', 'acq_state', 'hold_migration_log', 'size_topups', 'tracker_cache', 'wallet_hist', 'burn_proofs', 'gwc_lock'])
             try { db.prepare('DELETE FROM ' + t + ' WHERE user_id = ?').run(uid); } catch {}   // "$100 bought": the verdicts, the switch's log and sizes still to settle go with the account; buy_claims stay, like og_claims
           OIDC.forgetUser(uid);   // Sign in with Send: every app it allowed (consents, codes, tokens) and every app it registered, with everyone's sign-ins to them
           /* The invite codes they had not given out stop working: an account that is gone cannot keep letting people
@@ -20821,6 +20910,7 @@ const server = http.createServer(async (req, res) => {
         const b = await readBody(req);
         const token = String(b.token || '').toLowerCase().trim();
         if (!/^0x[0-9a-f]{40}$/.test(token)) return bad(res, 'that is not a valid token address');
+        if (VO.isViewOnly('robinhood', token)) return bad(res, VO.NOCALL_SAY, 403);
         /* A call can be sent to a Send Squad instead of the public wall: private to the squad's verified members, and
            every point it ever earns goes to the squad. One call per token per caller applies per squad, so calling a
            token publicly and to your squad are two different calls. */
@@ -20836,7 +20926,7 @@ const server = http.createServer(async (req, res) => {
         if (allow.remaining <= 0) {
           const left = allow.resetAt ? Math.max(1, Math.ceil((allow.resetAt - now()) / 60000)) : null;
           const when = left == null ? 'soon' : left >= 60 ? Math.floor(left / 60) + 'h ' + (left % 60) + 'm' : left + 'm';
-          const earnMore = allow.diamondLevel > 0 ? '' : ', or become a diamond-hand holder of $SEND/$GWC to multiply your daily limit';
+          const earnMore = allow.diamondLevel > 0 ? '' : ', or become a diamond-hand holder of $SEND to multiply your daily limit';
           return send(res, 429, {
             error: 'You’ve used all ' + allow.limit + ' of your Send Calls for now — your next one frees up in ' + when + '. Land winners (a call that doubles, 1x+) to earn more calls per day' + earnMore + '.',
             code: 'daily_limit', used: allow.used, limit: allow.limit, remaining: 0, resetAt: allow.resetAt,
@@ -21323,25 +21413,26 @@ const server = http.createServer(async (req, res) => {
         catch { return bad(res, 'could not verify the transaction', 502); }
         if (!rcpt || rcpt.status !== '0x1') return bad(res, 'transaction not found or unsuccessful');
         const from = (rcpt.from || '').toLowerCase(), to = (rcpt.to || '').toLowerCase();
-        if (to !== SWAP_ROUTER) return bad(res, 'that transaction is not a $Send / $GWC swap');
+        if (to !== SWAP_ROUTER) return bad(res, 'that transaction is not a $Send swap');
         // ownership FIRST — so a non-owner can never learn whether a hash was already claimed (membership oracle)
         if (!walletAddresses(me.id).includes(from)) return bad(res, 'that swap was not from a wallet linked to your account');
         // finality: give it a few blocks so a reorg can't strip a credited swap
         if (head > 0n && head - BigInt(rcpt.blockNumber || '0x0') < 5n) return bad(res, 'give the swap a few blocks to confirm, then try again');
-        // require a REAL $Send/$GWC transfer involving the wallet — not just any tx to the router (blocks no-op/dust farming)
+        // require a REAL $Send transfer involving the wallet — not just any tx to the router (blocks no-op/dust farming)
         const meTopic = addrTopic(from);
         // the wallet must RECEIVE the coin (a sell moves it the other way and earned the same 450), and it must be a
         // real buy: the received amount is valued at the live price and must clear SWAP_MIN_USD — 1 wei used to qualify
         let movedIn = 0n, movedTok = null;
         for (const l of rcpt.logs || []) {
           const la = (l.address || '').toLowerCase();
-          if (la !== TOK.SEND && la !== TOK.GWC) continue;
+          const fz = VO.freezeOf(la);
+          if (la !== TOK.SEND && !(la === TOK.GWC && fz && BigInt(rcpt.blockNumber || '0x0') <= BigInt(fz.block))) continue;   // $GWC: a buy up to its freeze block only (lib/viewonly.js)
           if (!l.topics || (l.topics[0] || '').toLowerCase() !== TRANSFER_TOPIC) continue;
           if ((l.topics[2] || '').toLowerCase() !== meTopic) continue;
           let val = 0n; try { val = BigInt(l.data || '0x0'); } catch {}
           if (val > movedIn) { movedIn = val; movedTok = la; }
         }
-        if (!(movedIn > 0n)) return bad(res, 'that transaction did not move any $Send or $GWC to your wallet');
+        if (!(movedIn > 0n)) return bad(res, 'that transaction did not move any $Send to your wallet');
         const px = await guardedPriceUsd(movedTok);   // Send Power on a swap is a payout: the guarded pool price, as for the $100 check
         if (!(px > 0)) return bad(res, 'the coin price cannot be read right now — try again in a minute', 503);
         if (Number(movedIn) / 1e18 * px < SWAP_MIN_USD) return bad(res, 'that swap brought in under $' + SWAP_MIN_USD + ' of the coin — Send Power is paid on real buys');
@@ -21609,6 +21700,7 @@ const server = http.createServer(async (req, res) => {
         if (!pools.length) return bad(res, 'bad pool address');
         const out = {};
         await Promise.all(pools.map(async (a) => {
+          if (a === OG_PAIR.GWC) { out[a] = { dexscreener: false, geckoterminal: false }; return; }   // view only (lib/viewonly.js): our own chart, not a page with a trade box
           const [ds, gt] = await Promise.all([chartSrcOf('dexscreener', a), chartSrcOf('geckoterminal', a)]);
           out[a] = { dexscreener: ds, geckoterminal: gt };   // true = listed there; false = not listed; null = could not ask just now
         }));
@@ -22379,6 +22471,7 @@ const server = http.createServer(async (req, res) => {
           const q = String(url.searchParams.get('q') || url.searchParams.get('token') || '').trim().slice(0, 60);
           const sort = String(url.searchParams.get('sort') || 'active'), gate = String(url.searchParams.get('gate') || 'all'), time = String(url.searchParams.get('time') || 'all');
           const where = [], args = [];
+          for (const t of Object.keys(VO.VIEW_ONLY)) { where.push('(gate_token IS NULL OR gate_token <> ?)'); args.push(t); }   // a squad gated on a view-only coin takes nobody new: browse does not offer it (its members keep it under "mine")
           if (/^0x[0-9a-fA-F]{40}$/.test(q)) { where.push('gate_token = ?'); args.push(q.toLowerCase()); }
           else if (q) { where.push("(name LIKE ? ESCAPE '\\' OR gate_symbol = ? COLLATE NOCASE)"); args.push('%' + q.replace(/[%_\\]/g, '\\$&') + '%', q.replace(/^\$/, '')); }
           if (gate === 'open') where.push("gate_kind = 'none'"); else if (gate === 'gated') where.push("gate_kind <> 'none'");
@@ -22411,6 +22504,7 @@ const server = http.createServer(async (req, res) => {
           if (gateKind !== 'none') {
             const token = String(b.gateToken || '').toLowerCase().trim();
             if (!/^0x[0-9a-f]{40}$/.test(token)) return bad(res, 'paste the contract address of the token that gates the squad');
+            if (VO.isViewOnly('robinhood', token)) return bad(res, VO.NOGATE_SAY, 403);
             const amount = Number(b.gateAmount);
             if (gateKind === 'pct') { if (!(amount >= SQUAD_GATE_PCT_MIN && amount <= SQUAD_GATE_PCT_MAX)) return bad(res, 'the gate is a percentage of the supply between ' + SQUAD_GATE_PCT_MIN + ' and ' + SQUAD_GATE_PCT_MAX); }
             else if (!(amount > 0 && amount <= 1e18)) return bad(res, 'enter how many tokens it takes to get in (more than 0)');
@@ -22466,6 +22560,7 @@ const server = http.createServer(async (req, res) => {
           if (!rateLimit('sqjoin:' + me.id, 30, 6e5)) return bad(res, 'slow down', 429);
           const ex = db.prepare('SELECT verified FROM squad_members WHERE squad_id = ? AND user_id = ?').get(sid, me.id);
           if (ex && ex.verified) return send(res, 200, { joined: true, alreadyMember: true, verified: true, squad: squadDetailView(sq, me) });
+          if (!ex && VO.isViewOnly('robinhood', sq.gate_token)) return bad(res, 'this squad takes no new members: it is gated on $GWC, which is view only on SendRH', 403);
           if (!ex && sq.member_count >= SQUAD_MAX_MEMBERS) return bad(res, 'this squad is full (' + SQUAD_MAX_MEMBERS + ' members)');
           let h; try { h = await squadHolds(me.id, sq, { fresh: true }); } catch { return bad(res, RPC_DOWN_MSG, 503); }
           if (!h.ok) return gateRefusal(sq, h);
@@ -22578,6 +22673,7 @@ const server = http.createServer(async (req, res) => {
         const token = String(b.token || '').toLowerCase().trim();
         if (!/^0x[0-9a-f]{40}$/.test(token)) return bad(res, 'paste a valid 0x token contract address');
         const existing = db.prepare('SELECT id FROM communities WHERE token_addr = ? COLLATE NOCASE').get(token);
+        if (!existing && VO.isViewOnly('robinhood', token)) return bad(res, '$GWC is view only on SendRH, so no community can be started on it', 403);
         if (existing) return send(res, 409, { error: 'a community already exists for this token', existingId: existing.id });
         // live price: c_price is stored and later becomes the basis of the $100 holder floor for this community
         let r; try { r = await lookupTokenPair(token, { maxAgeMs: PRICE_MAX_AGE_MS }); } catch { return bad(res, 'couldn’t read that token on-chain — try again', 502); }
@@ -22975,7 +23071,7 @@ const server = http.createServer(async (req, res) => {
               if (!holds) return bad(res, boughtShortText(me.id, c.token_addr, '$' + c.symbol, 'join this community'), 403);
             }
             const j = await joinCommunity(me, cid, clientIp(req), holds);
-            if (j.error) return bad(res, j.error === 'not found' ? 'community not found' : 'could not join', j.error === 'not found' ? 404 : 500);
+            if (j.error) return bad(res, j.error === 'not found' ? 'community not found' : j.error === VO.CLOSED_SAY ? VO.CLOSED_SAY : 'could not join', j.error === 'not found' ? 404 : j.error === VO.CLOSED_SAY ? 403 : 500);
             if (!c.demo) refreshCommunitySupply(c, { waitMs: 0 }).catch(() => {});   // the members' share moves with the membership
             if (j.alreadyMember) return send(res, 200, { joined: true, alreadyMember: true, qualified: j.qualified !== false, reason: j.reason || null, community: communityDetailView(c, me, clientIp(req)) }); // a member who holds but can't re-qualify gets the honest reason, not "Opted in!"
             return send(res, 200, { ...j, community: communityDetailView(db.prepare('SELECT * FROM communities WHERE id=?').get(cid), me, clientIp(req)) });
@@ -23150,7 +23246,7 @@ const server = http.createServer(async (req, res) => {
         // never contradict the limit (a stale holder would otherwise get limit:10 but diamondLevel:>=1 → a
         // nonsensical "Diamond unlocked 10 slots" display). Stale → present as free tier until re-verified on-chain.
         const holderFresh = !!(h && h.last_check && now() - h.last_check <= HOLDER_TTL);
-        const activeHolder = !!(h && h.gwc_tok > 0 && h.gwc_qual !== 0 && holderFresh);   // the same $100 floor trackLimit() applies (a paused streak keeps its level, not the slots)
+        const activeHolder = !!(h && qualGwcBp(h) > 0 && holderFresh);   // the same $100 floor trackLimit() applies (a paused streak keeps its level, not the slots)
         const dLvl = (activeHolder && h.streak_start) ? diamondInfo(effHoldDays(h)).level : 0;
         /* Your OWN wallets are always in your tracker. You proved they are yours with a signature, so
            having to "add" them again was busywork, and it meant the one place that shows your chain data
@@ -23190,7 +23286,7 @@ const server = http.createServer(async (req, res) => {
         if (!/^0x[0-9a-f]{40}$/.test(address)) return bad(res, 'that does not look like an EVM address');
         const count = db.prepare('SELECT COUNT(*) n FROM tracked_wallets WHERE user_id = ?').get(me.id).n;
         const limit = trackLimit(me.id);
-        if (count >= limit) return bad(res, `you can track up to ${limit} wallets right now — hold $GWC and diamond-hand it to unlock more`);
+        if (count >= limit) return bad(res, `you can track up to ${limit} wallets right now`);
         try {
           const r = db.prepare('INSERT INTO tracked_wallets (user_id, address, address_enc, label, created_at) VALUES (?,?,?,?,?)').run(me.id, bidx(address), encField(address), String(b.label || '').slice(0, 40), now());
           const tEarned = awardPoints(me.id, 'track_wallet', PTS.track_wallet, 'track:' + me.id + ':' + bidx(address)); // once per address ever
@@ -24162,11 +24258,12 @@ function scanVerdict(p) {
   const red = CF.redFacts(pp).found;
   if (red.length && (r.triage === 'ok' || r.triage === 'caution') && !r.honeypotSuspect && !r.dumping && !r.sniperDump) {
     const word = (k) => (CF.RED_EVM.find((x) => x[0] === k) || [k, k])[1].toLowerCase();
-    const owned = red.filter((k) => CF.OWNER_GATED.has(k)), always = red.filter((k) => !CF.OWNER_GATED.has(k) && k !== 'lpUnlocked'), ren = CF.renouncedReal(pp);
+    const owned = red.filter((k) => CF.OWNER_GATED.has(k)), always = red.filter((k) => !CF.OWNER_GATED.has(k) && k !== 'lpUnlocked' && k !== 'highTax'), ren = CF.renouncedReal(pp);
     const f = pp.chainFacts || {};
     const why = [];
     if (owned.length) why.push(owned.map(word).join(', ') + ' — ' + (ren === null ? 'whether ownership is renounced was not read' : (f.takeBack === true || f.hiddenOwner === true || f.proxy === true) ? 'ownership reads as renounced, but ' + (f.proxy === true ? 'the contract is a proxy whose code can be swapped' : 'GoPlus reads a way back to it or a hidden owner') : 'ownership is not renounced to a dead address') + ', so the owner can still use ' + (owned.length > 1 ? 'them' : 'it'));
     if (always.length) why.push(always.map(word).join(', ') + ' — ' + (always.length > 1 ? 'these apply' : 'this applies') + ' whoever the owner is');
+    if (red.includes('highTax')) why.push('a high trading tax: ' + CF.taxSay(f) + (ren === true ? ', and ownership is renounced, so no owner can lower it' : ''));   // every token, ours included (owner, 2026-12-13)
     if (red.includes('lpUnlocked')) why.push('less than half of its pool’s LP is burned or in a locker — whoever holds the rest can pull it');   // unlocked LP (owner, 2026-10-24: a caution flag)
     return { emoji: '🟡', word: 'Caution', note: 'The contract read reports ' + why.join('; ') + '. Not a promise either way; most new tokens still go to zero.' };
   }
@@ -24617,7 +24714,7 @@ function productionChecks() {
 }
 
 if (KEY_OWNER && KEY_ESCROW_MIRROR) KEYLIB.escrowMirror(KEY_ESCROW_DIR, KEY_ESCROW_MIRROR);   // the newest sealed copy, and a warning now rather than at the next rotation if that folder is no good
-server.listen(PORT, process.env.HOST || '127.0.0.1', () => { console.log(`🚀 JustSendIt running at ${BASE_URL}`); console.log('🔐 Encryption key: ' + DATA_KEY_SOURCE + (KEY_RING_FILE ? ' (keyring: data key ' + KEYS.current + ', index epoch ' + KEYS.epoch + (!KEY_OWNER ? ', READ ONLY: ' + KEY_NOT_OWNER_WHY : (KEY_ROTATE_HOURS ? ', rotates every ' + KEY_ROTATE_HOURS + ' h' : ', data key rotation off') + (IDX_ROTATE_DAYS ? ', index every ' + IDX_ROTATE_DAYS + ' d' : '') + (keyEscrowOk() ? '' : ', PAUSED: no escrow')) + ')' : ' (single key, no rotation)') + ' · backups: ' + BACKUP_DIR + (BACKUP_OFF_VOLUME ? ' (separate volume)' : ' (same volume as the data)') + ' · admins: ' + ADMIN_USER_IDS.size + ' · Node ' + process.version); for (const x of KEY_ROT.boot) console.log('🔐 ' + x); if (KEY_ROT.lastError) console.error('🔴 ' + KEY_ROT.lastError); productionChecks(); tgStart().catch(() => {}); setTimeout(() => { seedOfficialCommunities().then(seedDemoCommunity).catch(() => {}).then(() => seedOfficialSquadLater()); }, 2500).unref(); });
+server.listen(PORT, process.env.HOST || '127.0.0.1', () => { console.log(`🚀 JustSendIt running at ${BASE_URL}`); console.log('🔐 Encryption key: ' + DATA_KEY_SOURCE + (KEY_RING_FILE ? ' (keyring: data key ' + KEYS.current + ', index epoch ' + KEYS.epoch + (!KEY_OWNER ? ', READ ONLY: ' + KEY_NOT_OWNER_WHY : (KEY_ROTATE_HOURS ? ', rotates every ' + KEY_ROTATE_HOURS + ' h' : ', data key rotation off') + (IDX_ROTATE_DAYS ? ', index every ' + IDX_ROTATE_DAYS + ' d' : '') + (keyEscrowOk() ? '' : ', PAUSED: no escrow')) + ')' : ' (single key, no rotation)') + ' · backups: ' + BACKUP_DIR + (BACKUP_OFF_VOLUME ? ' (separate volume)' : ' (same volume as the data)') + ' · admins: ' + ADMIN_USER_IDS.size + ' · Node ' + process.version); for (const x of KEY_ROT.boot) console.log('🔐 ' + x); if (KEY_ROT.lastError) console.error('🔴 ' + KEY_ROT.lastError); productionChecks(); tgStart().catch(() => {}); setTimeout(() => { retireHouseSquad(); tellSunset(); seedOfficialCommunities().then(seedDemoCommunity).catch(() => {}); }, 2500).unref(); });
 
 // The New Pairs Radar is a members' view on Send Dex (dex.html; it was the Scanner page's tab) — no background refresher runs, so
 // the RPC/Blockscout/Dexscreener are not hit every 90s while nobody is looking. The /api/pairs/new endpoint

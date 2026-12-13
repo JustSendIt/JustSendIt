@@ -31,7 +31,11 @@
     ethereum: ['0x7a250d5630b4cf539739df2c5dacb4c659f2488d', '0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45', '0xd9e1ce17f2641f24ae83637ab66a2cca9c378b9f'],
   };
   const JUPITER = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
-  const HOME_CREDIT = ['0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105', '0x61339f11384dde4b2dc3a33e75b4dc23cc620f22'];   // $SEND, $GWC: the two coins /api/gamify/swap credits
+  const HOME_CREDIT = ['0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105'];   // $SEND: the coin /api/gamify/swap credits
+  /* Coins this site shows but sells nowhere (lib/viewonly.js; owner, 2026-12-13): no button is drawn for one, and the server refuses to
+     quote or build a swap into it. tests/viewonly.mjs holds this list, newpairs.js's and tracker.js's to the server's. */
+  const VIEW_ONLY = ['0x61339f11384dde4b2dc3a33e75b4dc23cc620f22'];
+  const viewOnly = (chain, addr) => (chain || 'robinhood') === 'robinhood' && VIEW_ONLY.includes(String(addr || '').toLowerCase());
 
   /* ---- numbers ---- */
   const units = (raw, dec) => { try { const b = BigInt(raw), d = BigInt(dec); return Number(b / 10n ** d) + Number(b % 10n ** d) / Number(10n ** d); } catch { return null; } };
@@ -96,7 +100,7 @@
   }
   function buttonHTML(p) {
     const chain = chainOf(p), c = CH[chain]; const t = (p && p.token) || {};
-    if (!c || !t.address || rwaCounted(p)) return '';
+    if (!c || !t.address || rwaCounted(p) || viewOnly(chain, t.address)) return '';
     const sym = t.symbol ? '$' + t.symbol : 'this token';
     const px = p.market && Number(p.market.priceUsd) > 0 ? Number(p.market.priceUsd) : null;   // the profile's own price: the home chain's quote carries no dollar figure of its own
     // the scan's read of the token's tax: GoPlus's buy tax on Ethereum (passed to the quote, which leaves room for it), its transfer fee on Solana (said only)
@@ -257,7 +261,7 @@
     }
     status(panel, 'Still pending after three minutes — the explorer link shows what happened ⏳ ' + link, 'info', true);
   }
-  // $SEND / $GWC bought on the home chain earn Send Points like the landing page's swap: the server re-verifies the receipt (a no-op signed out)
+  // $SEND bought on the home chain earns Send Points like the landing page's swap: the server re-verifies the receipt (a no-op signed out)
   function credit(chain, token, hash) {
     if (chain !== 'robinhood' || !HOME_CREDIT.includes(String(token).toLowerCase())) return;
     const ask = async (tries) => {
@@ -378,7 +382,7 @@
   function quickHTML(p, o) {
     o = o || {};
     const chain = p && p.chain ? (CH[p.chain] ? p.chain : null) : 'robinhood', t = (p && p.token) || {};
-    if (!chain || !t.address || (p && p.rwa === true) || rwaCounted(Object.assign({}, p, { chain }))) return '';
+    if (!chain || !t.address || (p && p.rwa === true) || rwaCounted(Object.assign({}, p, { chain })) || viewOnly(chain, t.address)) return '';
     if (CH[chain].evm ? !/^0x[0-9a-fA-F]{40}$/.test(t.address) : !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(t.address)) return '';
     const c = CH[chain], sym = t.symbol ? '$' + t.symbol : 'this token';
     const px = p.market && Number(p.market.priceUsd) > 0 ? Number(p.market.priceUsd) : null;
@@ -409,5 +413,5 @@
     e.preventDefault(); e.stopPropagation(); quickOpen(b);
   }, true);
 
-  window.SwapKit = { buttonHTML, quickHTML, quickOpen, rwaCounted, panelHTML, mount, CH, TO_OK, SLIP, IMPACT_WARN, b58enc, fmt, units, solTxKeys, hexChain, _solWallets: solWallets };
+  window.SwapKit = { buttonHTML, quickHTML, quickOpen, rwaCounted, viewOnly, panelHTML, mount, CH, TO_OK, SLIP, IMPACT_WARN, b58enc, fmt, units, solTxKeys, hexChain, _solWallets: solWallets };
 })();

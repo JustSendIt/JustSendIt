@@ -73,7 +73,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       return a > 0 && b > a && c > b; })());
   check('a burn proof is kept encrypted and indexed under the key registry, scrubbed from every backup, and deleted with the account',
     /\['burn_proofs', 'addr_enc'\], \['burn_proofs', 'tx_enc'\]/.test(KEYS) && /\{ t: 'burn_proofs', c: 'addr_idx' \}/.test(KEYS)
-    && SRC.slice(SRC.indexOf('const BACKUP_SCRUB = ['), SRC.indexOf('function scrubBackup(')).includes("'DELETE FROM burn_proofs'") && /'wallet_hist', 'burn_proofs'\]\)/.test(SRC));   // anywhere in the scrub list: later entries may follow it
+    && SRC.slice(SRC.indexOf('const BACKUP_SCRUB = ['), SRC.indexOf('function scrubBackup(')).includes("'DELETE FROM burn_proofs'") && /'wallet_hist', 'burn_proofs', 'gwc_lock'\]\)/.test(SRC));   // anywhere in the scrub list: later entries may follow it
   check('the picker offers GMGN and "my wallet isn\'t listed" — only where a wallet is being proved (and the home "Get a wallet" guide never offers GMGN)',
     /\{ key: 'gmgn', name: 'GMGN', [^}]*burn: true/.test(WAL) && /if \(pickOpts\.burn\) \{/.test(WAL) && /My wallet isn’t listed, or can’t sign/.test(WAL)
     && /!detected\.has\(k\.key\) && \(!k\.burn \|\| pickOpts\.burn\)/.test(WAL));
@@ -88,8 +88,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     /destroyed for good/.test(BP) && /costs a little ETH for gas/.test(BP) && /You make the transaction yourself/.test(BP) && /Only ever to the burn address shown here\.<\/b> Any amount counts/.test(BP)
     && /Send <b>any amount<\/b> of \$SEND/.test(BP) && !/exact amount/.test(BP));
   check('  ...and never tells anyone to buy', !/\bbuy (some|more|\$SEND)|purchase/i.test(BP));
-  check('the terms and the privacy policy say what it is, and their versions moved', /\(g\) Proving a wallet by a burn\./.test(PUB('terms.html')) && /Version 2026-12-12 ·/.test(PUB('terms.html'))
-    && /A wallet that cannot sign can be linked instead by a burn/.test(PUB('privacy.html')) && /Version 2026-12-12 ·/.test(PUB('privacy.html')));
+  check('the terms and the privacy policy say what it is, and their versions moved', /\(g\) Proving a wallet by a burn\./.test(PUB('terms.html')) && /Version 2026-12-13 ·/.test(PUB('terms.html'))
+    && /A wallet that cannot sign can be linked instead by a burn/.test(PUB('privacy.html')) && /Version 2026-12-13 ·/.test(PUB('privacy.html')));
   check('  ...and both say ETH counts too: straight from the wallet\'s own address, a contract wallet offered $SEND only, the transaction count kept',
     /you send any amount of \$SEND — or, for a wallet that sends its own transactions, of ETH — from that wallet/.test(PUB('terms.html')) && /Any amount above nothing counts, as much or as little as you choose/.test(PUB('terms.html'))
     && /if windows from more than one account are open on the same wallet when its burn lands, the burn cannot show whose it is, so it links none of them/.test(PUB('terms.html')) && !/exact (dust )?amount/.test(PUB('terms.html')) && /a wallet with contract code on Robinhood Chain \(other than an EIP-7702 delegation, which still sends its own transactions\) is offered \$SEND only, as is a wallet that sent more than ten transactions/.test(PUB('terms.html'))

@@ -8,6 +8,7 @@
    $SEND's 1% fee, live balances, a ledger that can fall behind and a node that can go down. No server, no real chain, no real
    member. ONLYSALES_SRC=<an older server.js> runs the same story on older code (where a lower balance is a sale). */
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { SERVER_JS, ROOT } from './_paths.mjs';
@@ -35,8 +36,8 @@ const fnSrc = (name) => {
 };
 const NEED = ['receiptLegs', 'sentBy', 'tradeLegs', 'dhInfo', 'dhFollowGet', 'dhFollowPut', 'dhFollowDrop', 'dhFollowUse', 'dhFollowAdd', 'dhFollowLeaving', 'dhPauseHolder', 'dhLedgerHook', 'ledgerBalances',
   'dhPassedOn', '_poolishCache', 'dhIsPoolish', 'dhIsPoolishRead', 'dhCatchUp', 'dhSaleTime', 'dhForwarded', 'dhLetGo', 'dhResolveRun', 'dhResolve', 'dhResetNotice', 'dhStreakNext', 'holdDaysOf', 'gwcDaysOf',
-  'walletAddresses', 'humanDur', 'redeemHoldMs', 'flagUser', 'checkProbation', 'checkGateHold', 'refreshHolder', 'probationOf',
-  'OG_BONUS', 'OG_DIAMOND_MULT', 'OG_LAUNCH', 'OG_TIER', 'OG_TIER_MULT', 'OG_TIER_NAME', 'OG_TIER_NEEDS', 'OG_DUST', 'OG_DUST_WEI',
+  'walletAddresses', 'humanDur', 'redeemHoldMs', 'flagUser', 'checkProbation', 'checkGateHold', 'refreshHolder', 'probationOf', 'gwcAtFreeze', 'gwcLockedWei', 'gwcLockIn', 'gwcLockedView', 'salesThatCount',
+  'OG_BONUS', 'OG_DIAMOND_MULT', 'OG_LAUNCH', 'OG_TIER', 'OG_TIER_MULT', 'OG_TIER_NAME', 'OG_TIER_NEEDS', 'OG_TIER_KEEPS', 'OG_DUST', 'OG_DUST_WEI',
   'ogTierForBuy', 'ogNeeds', 'ogSoldOut', 'ogLoss', 'ogCapped', 'ogDropPick', 'ogDropText', 'ogRevokedText', 'ogPausedText', 'ogGwcPausedText', 'ogPausedDropText', 'ogPauseRevokedText', 'ogAfterHolderRead', 'ogLeaveVerdict', 'ogLeaveOutcome', 'ogOnLeave', 'ogRequalSoon'];
 // what "only sales" added: absent from older code, where the sweep's own steps stand in for holdsRead
 const NEW = ['dhSince', 'holdStep', 'MOVE_FEES', 'OG_SOLD_SLACK', 'ogSoldCoin', 'ogSeen', 'ogWatchOf', 'ogRec', 'ogPauseSold', 'ogPauseWatch', 'ogMovedText', 'ogGwcMovedText', 'ogBackText', 'holdsRead', 'gateHoldOf', 'probationLinkFloor'];
@@ -59,7 +60,7 @@ db.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, system INTEGER NOT NULL DEF
   CREATE TABLE holder_index (token_addr TEXT PRIMARY KEY, last_block INTEGER, updated_at INTEGER);
   CREATE TABLE holder_state (user_id INTEGER PRIMARY KEY, score_bp INTEGER, base_bp INTEGER, send_tok REAL, gwc_tok REAL, send_bp INTEGER, gwc_bp INTEGER, streak_start INTEGER, gwc_streak_start INTEGER, gwc_base_bp INTEGER,
     send_usd REAL, gwc_usd REAL, send_qual INTEGER, gwc_qual INTEGER, last_check INTEGER, updated_at INTEGER, paused_at INTEGER, paused_ms INTEGER, gwc_paused_at INTEGER, gwc_paused_ms INTEGER);`);
-db.exec(table('dh_follow')); db.exec(table('dh_moves'));
+db.exec(table('dh_follow')); db.exec(table('dh_moves')); db.exec(table('gwc_lock'));
 
 const enc = (s) => (s == null ? null : 'E:' + s), dec = (s) => (s && String(s).startsWith('E:') ? String(s).slice(2) : s || null), bidx = (s) => 'I:' + String(s).toLowerCase();
 const E18 = 10n ** 18n, wei = (n) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
@@ -80,6 +81,7 @@ const ENV = { db, bidx, encField: enc, decField: dec, now: () => NOW, TOK, OG_PA
   dhTxEntry: null, notify: (id, e, m, k) => notes.push({ id, m: String(m), k }), DAY_MS: DAY, PERM_UNTIL: 32503680000000, PERM_HOLD_MS: 40 * DAY, PROOF_SELL_WINDOW_MS: DAY, MAX_LINKED_WALLETS: 5, MIN_HOLD_USD: 100,
   oidcRevokeUser: () => {}, erc20Balance: async (t, a) => { if (nodeDown) throw new Error('node down'); return bal(t, String(a).toLowerCase()); }, totalSupply: async () => { if (nodeDown) throw new Error('node down'); return 10n ** 27n; },
   guardedPriceUsd: async () => null, boughtVerdict: () => true, boughtView: () => null, holderMultiplier: () => 1, diamondInfo: () => null, effHoldDays: () => 0, _ogRequalQueue: { tail: Promise.resolve() }, checkOg: async () => 0,
+  VO: createRequire(import.meta.url)('../lib/viewonly.js'), TAPE_LIB: { transfersThrough: () => null, tapeRows: () => [] },   // nothing is locked in here: the $GWC lock has its own suite (tests/viewonly.mjs)
   indexHolders: async () => { sync(); }, OG_TIER_CLOSE: { 3: NOW - 60 * DAY, 2: NOW + DAY, 1: NOW + 2 * DAY } };
 const receiptOf = async (h) => { if (nodeDown || receiptsDown) throw new Error('node down'); const rc = receipts.get(h); if (!rc) throw new Error('no receipt yet'); return { entry: R.receiptLegs(rc), raw: rc.logs.map((l) => [l.address, '0x' + l.topics[1].slice(-40), '0x' + l.topics[2].slice(-40), BigInt(l.data)]) }; };
 ENV.dhTxEntry = receiptOf;
@@ -269,7 +271,7 @@ const ogShow = (id) => JSON.stringify({ ...og(id), watch: user(id).og_watch, not
 await story('OG sold', async () => {
   for (const t of [4, 3, 2, 1]) { const m = await badge(t); sell(m.w, all(m.w)); await pass(m.id); check('OG ' + t + ': sold out of $SEND, confirmed → revoked for good', is(m.id, { og: 0, tier: 0, revoked: 1, paused: 0 }), ogShow(m.id)); }
   const g = await badge(3); sell(g.w, all(g.w, 'GWC'), 'GWC'); await pass(g.id);
-  check('OG Gold: sold out of $GWC alone → Silver at once, for good', is(g.id, { og: 1, tier: 2, revoked: 0, cap: 2, paused: 0 }), ogShow(g.id));
+  check('OG Gold: sold out of $GWC alone → still Gold, uncapped (its half is frozen since 2026-12-13)', is(g.id, { og: 1, tier: 3, revoked: 0, cap: 0, paused: 0 }), ogShow(g.id));
   const h = await badge(2); sell(h.w, 900); await pass(h.id);
   check('OG: selling most of it, not all, changes nothing (as before)', is(h.id, { og: 1, tier: 2, revoked: 0, paused: 0 }), ogShow(h.id));
 });
@@ -298,18 +300,17 @@ await story('OG moved then sold', async () => {
   check('  ...the other half sold too → revoked', is(k.id, { og: 0, revoked: 1 }), ogShow(k.id));
 });
 await story('OG $GWC moved', async () => {
+  // since 2026-12-13 no badge needs its $GWC (frozen, lib/viewonly.js): whatever happens to it, the badge stays as it is
   const m = await badge(4), cold = addr(); put(WETH, cold, 10n ** 24n);
   move(m.w, cold, all(m.w, 'GWC'), 'GWC'); await pass(m.id);
-  check('OG Diamond: its $GWC moved, $SEND held → Silver meanwhile, Diamond paused, not capped', is(m.id, { og: 1, tier: 2, revoked: 0, cap: 0, paused: 4 }) && said(m.id, /^OG Diamond paused at Silver — your linked wallets hold no \$GWC now\. Moving it is not selling/).length === 1, ogShow(m.id));
-  move(cold, m.w, all(cold, 'GWC'), 'GWC'); await pass(m.id);
-  check('  ...back → Diamond again', is(m.id, { og: 1, tier: 4, cap: 0, paused: 0 }), ogShow(m.id));
-  move(m.w, cold, all(m.w, 'GWC'), 'GWC'); await pass(m.id); sell(cold, all(cold, 'GWC'), 'GWC'); await pass(m.id);
-  check('  ...moved again and sold from there → Silver for good', is(m.id, { og: 1, tier: 2, cap: 2, paused: 0, revoked: 0 }), ogShow(m.id));
-  buy(m.w, 900, 'GWC'); await pass(m.id); check('  ...and buying $GWC back never brings Diamond back', is(m.id, { og: 1, tier: 2, cap: 2 }), ogShow(m.id));
+  check('OG Diamond: its $GWC moved away → still Diamond, nothing paused, nothing said', is(m.id, { og: 1, tier: 4, revoked: 0, cap: 0, paused: 0 }) && said(m.id, /^OG Diamond (?:paused|removed)/).length === 0, ogShow(m.id));
+  sell(cold, all(cold, 'GWC'), 'GWC'); await pass(m.id);
+  check('  ...and sold from there → still Diamond', is(m.id, { og: 1, tier: 4, cap: 0, paused: 0, revoked: 0 }), ogShow(m.id));
+  const d = await badge(3); sell(d.w, all(d.w, 'GWC'), 'GWC'); await pass(d.id); await pass(d.id, 30 * DAY);
+  check('OG Gold: every $GWC sold from the linked wallet → still Gold, a month later too', is(d.id, { og: 1, tier: 3, cap: 0, paused: 0, revoked: 0 }) && said(d.id, /Silver/).length === 0, ogShow(d.id));
   const b = await badge(3), c2 = addr(); move(b.w, c2, all(b.w)); move(b.w, c2, all(b.w, 'GWC'), 'GWC'); await pass(b.id); const off = is(b.id, { og: 0, paused: 3, revoked: 0 });
-  move(c2, b.w, all(c2)); await pass(b.id); const half = is(b.id, { og: 1, tier: 2, paused: 3, cap: 0 });
-  move(c2, b.w, all(c2, 'GWC'), 'GWC'); await pass(b.id);
-  check('OG Gold: both coins moved → off; $SEND back → Silver; $GWC back → Gold', off && half && is(b.id, { og: 1, tier: 3, paused: 0 }), JSON.stringify({ off, half }) + ogShow(b.id));
+  move(c2, b.w, all(c2)); await pass(b.id);
+  check('OG Gold: both coins moved → off; $SEND back → Gold, its $GWC not asked for', off && is(b.id, { og: 1, tier: 3, paused: 0 }), JSON.stringify({ off }) + ogShow(b.id));
 });
 await story('OG unlinked', async () => {
   // the unlink handler's own steps, in its order: the verdict while every wallet is linked, the outcome written, the wallet gone
@@ -351,7 +352,7 @@ if (!process.env.ONLYSALES_SRC) {
   const left = Object.entries(pages).flatMap(([k, t]) => old.filter((re) => re.test(t)).map((re) => k + ' ' + re));
   check('no page still says that moving coins, or unlinking a wallet, is a sale', !left.length, left.join(' | '));
   check('the Terms say a move pauses the hold, at a version of their own (the server\'s, and the Privacy Policy\'s)', /\(d\) .{0,400}is not selling it: the holding period pauses/s.test(pages.terms) && [pages.terms, pub('privacy.html')].every((t) => t.includes('Version ' + (/const TOS_VERSION = '([^']+)'/.exec(SRC) || [])[1] + ' ·')));
-  check('the dashboard, the banner and the unlink toast know a paused hold and a badge whose coins moved', /pr\.paused/.test(pages.auth) && /p && p\.paused/.test(pages.gamify) && /ogPausedMoved/.test(pages.gamify) && /'gwc-moved'/.test(pages.profile) && /'moved'/.test(pages.profile));
+  check('the dashboard, the banner and the unlink toast know a paused hold and a badge whose coins moved', /pr\.paused/.test(pages.auth) && /p && p\.paused/.test(pages.gamify) && /ogPausedMoved/.test(pages.gamify) && /'moved'/.test(pages.profile) && /'all'/.test(pages.profile));
   const cols = ['gate_from', 'gate_paused_at', 'gate_low', 'redeem_from', 'redeem_paused_at', 'redeem_low', 'og_watch'];
   check('the new columns are only ever added (a boot on the live database changes no row)', cols.every((c) => new RegExp('"ALTER TABLE users ADD COLUMN ' + c + ' (INTEGER|REAL|TEXT)( NOT NULL DEFAULT 0)?",').test(SRC)), cols.filter((c) => !SRC.includes('ADD COLUMN ' + c)).join());
   check('  ...a deleted account keeps none of them', cols.every((c) => new RegExp(c + ' = (NULL|0)').test(SRC.slice(SRC.indexOf('gate_wallets = NULL, gate_hold_until = 0'), SRC.indexOf('gate_wallets = NULL, gate_hold_until = 0') + 700))));

@@ -92,7 +92,10 @@
     // opt-in button + your conviction
     const qualified = !!(joined && c.mine && c.mine.qualified); // the 10× + posting need a CURRENTLY-verified holder, not just an opt-in row (revoked members keep neither)
     const requalify = joined && !qualified; // de-qualified (sold / disconnected / moved bags) → the primary action is to re-verify, never a dead end
-    const optBtn = requalify
+    // a community whose coin this site only shows (c.closed, lib/viewonly.js): its members keep it, nobody new joins
+    const optBtn = c.closed && !joined
+      ? '<p class="modal-note">👀 <b>Closed to new members.</b> Its members keep everything they have. <a href="/about#sunset">Why we’re sunsetting $' + esc(c.symbol) + '</a>.</p>'
+      : requalify
       ? '<button class="btn btn-primary comm-join-btn" id="comm-join" type="button" data-tip="Re-checks your holdings on-chain and tries to get your spot back">' + (c.mine && c.mine.blockReason ? '↻ Re-check my slot' : '↻ Re-verify holdings &amp; opt back in') + '</button> <button class="btn btn-ghost btn-sm" id="comm-leave" type="button" data-tip="Leaves after a second press — your member level is wiped for good">Leave</button>'
       : '<button class="btn ' + (joined ? 'btn-ghost' : 'btn-primary') + ' comm-join-btn" id="comm-join" type="button" data-sfx="tap" data-tip="Opts you in, or a second tap leaves and wipes your level" aria-pressed="' + (!!joined) + '">' + (joined ? '✓ You’re in' + (c.mine && c.mine.isCreator ? ' (starter 👑)' : '') : '➕ Opt in' + (live ? ' & get 10×' : '')) + '</button>';
     const conv = (joined && c.mine) ? xpBar('💎 Your conviction · ' + esc(c.mine.convictionTitle), c.mine.convictionLevel, c.mine.convictionInto, c.mine.convictionSpan, 'comm-xp-conv') : '';
@@ -199,6 +202,7 @@
       document.getElementById('comm-wall-locked').innerHTML = wall === 'holders'
         ? '🔒 <b>This wall is for verified holders of $' + (C ? esc(C.symbol) : '') + '.</b> Its posts are never sent to anyone else — not to this page, not to the Send Wall, not to the public data feed. To read it, <b>opt in</b> above: connect a wallet (a free signature, never a transaction — or a burn of any amount for a wallet that can’t sign) and hold the token, checked on-chain. Sell it and the wall closes again.'
         : joined ? ''
+        : (C && C.closed) ? '👀 <b>Anyone can read this wall.</b> It is closed to new members, so only the members it has can post.'
         : ((C && C.demo)
           ? '👀 <b>Anyone can read this wall.</b> This is the open sandbox: <b>join with no token of its own to hold</b> (the $100 $SEND wallet check still applies) and try everything — posting, proposals and voting. It is for learning, so it earns <b>no Send Power multiplier</b>.'
           : '👀 <b>Anyone can read this wall.</b> To post, <b>opt in</b> above — that means <b>connecting a wallet</b> and confirming you <b>hold this token</b> on-chain. Members also earn <b>10× Send Power</b>. ⚡');

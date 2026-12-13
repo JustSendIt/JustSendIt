@@ -90,7 +90,7 @@
     finally { ovBody.removeAttribute('aria-busy'); }
   }
   /* ----- "$100 bought" (owner, 2026-11-17): the coin tapes, the verdicts, and what the switch changed — counts only, nobody named ----- */
-  const FEATURE_WORDS = { 'holder:SEND': 'Holder boost — $SEND', 'holder:GWC': 'Holder boost — $GWC', og: 'OG badges', gate: 'Participation check (old refusals re-asked)', community: 'Community slots' };
+  const FEATURE_WORDS = { 'holder:SEND': 'Holder boost — $SEND', 'holder:GWC': 'Holder boost — $GWC (locked in)', og: 'OG badges', gate: 'Participation check (old refusals re-asked)', community: 'Community slots' };
   function boughtPanel(b) {
     if (!b) return '';
     if (b.error) return '<div><h3 class="adm-h3">$100 bought</h3><p class="modal-note">⚠️ ' + esc(b.error) + '</p></div>';

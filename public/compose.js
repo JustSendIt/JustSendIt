@@ -610,6 +610,7 @@
   function callRowHTML(token, opts) {
     const tok = String(token || '').toLowerCase();
     if (!/^0x[0-9a-f]{40}$/.test(tok)) return '';
+    if (window.SwapKit && SwapKit.viewOnly && SwapKit.viewOnly('robinhood', tok)) return '';   // shown, not called (lib/viewonly.js): the server refuses it too
     opts = opts || {};
     return '<div class="call-row' + (opts.cls ? ' ' + opts.cls : '') + '" data-call-row data-tok="' + tok + '"' + (opts.viewed ? ' data-viewed="1"' : '') + '>' +
       '<button class="btn btn-primary btn-sm" type="button" data-call-go="wall" data-tip="Opens a Send Call on this token for the public Send Wall — a permanent, live scorecard that starts at today’s price">📣 Send Call to the Wall</button>' +

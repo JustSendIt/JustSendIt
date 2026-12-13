@@ -150,7 +150,7 @@
   function widgetHTML(call) {
     const g = call.grade || { g: 'E', emoji: '➖', label: 'Flat' };
     const sq = squadOf(call);
-    const chart = (call.links && call.links.dex) || ('https://dexscreener.com/robinhood/' + call.pair);
+    const chart = call.links ? call.links.dex : 'https://dexscreener.com/robinhood/' + call.pair;   // null: a coin with no outside trading page handed out (lib/viewonly.js)
     /* entry price + pair travel with the card so the X can be recomputed from a live on-chain spot price
        between server refreshes — the X is price ÷ entry, and the entry never changes. */
     return '<div class="sc-widget sc-g' + esc(g.g) + (call.rugged ? ' sc-is-rugged' : '') + '" data-call="' + call.id + '" data-token="' + esc(call.token) + '" data-sym="' + esc(call.symbol || '') + '" data-name="' + esc(call.name || '') + '"' +
@@ -185,7 +185,7 @@
       '<div class="sc-actions">' +
         '<button class="sc-btn sc-hop' + (call.hopped ? ' hopped' : '') + '" type="button" data-tip="Adds you publicly to the senders on this call — no undo" data-hop="' + call.id + '"' + (call.mineOwn ? ' disabled title="This is your own call"' : '') + '>🚀 ' + (call.hopped ? 'Sent it!' : 'Send It!') + ' <span class="sc-hopn">' + (call.hops || 0) + '</span></button>' +
         (call.wallet ? '<button class="sc-btn sc-track" type="button" data-tip="Adds that address to your wallet tracker" data-track="' + esc(call.wallet) + '" data-sym="' + esc(call.symbol || '') + '">➕ Track caller’s wallet</button>' : '') +
-        '<a class="sc-btn" data-tip="Opens this pair on Dexscreener in a new tab" href="' + esc(chart) + '" target="_blank" rel="noopener nofollow">📈 Chart</a>' +
+        (chart ? '<a class="sc-btn" data-tip="Opens this pair on Dexscreener in a new tab" href="' + esc(chart) + '" target="_blank" rel="noopener nofollow">📈 Chart</a>' : '') +
         '<button class="sc-btn sc-share" type="button" data-tip="Saves a card image and opens X to post it" data-share="' + call.id + '" title="Share this call on X — we build a card image you can attach"><span aria-hidden="true">𝕏</span><span class="sr-only">X</span> Share</button>' +
         '<button class="sc-btn sc-info" type="button" data-tip="Shows how Send Calls and their scores work" data-scinfo aria-expanded="false">ⓘ What’s a Send Call?</button>' +
       '</div>' +

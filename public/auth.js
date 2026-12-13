@@ -1605,7 +1605,6 @@
       el.title = 'In your connected wallet(s) · read-only';
       el.innerHTML =
         '<span class="nav-bal-item send"><b>' + fmtBal(b.send) + '</b> SEND</span>' +
-        '<span class="nav-bal-item gwc"><b>' + fmtBal(b.gwc) + '</b> GWC</span>' +
         '<span class="nav-bal-item eth"><b>' + fmtBal(b.eth) + '</b> ETH</span>';
     } catch {}
   }
@@ -1625,7 +1624,7 @@
       badge.innerHTML = '<span class="nav-xp-lv">Lv ' + lvl + '</span><span class="nav-xp-sep" aria-hidden="true">·</span><span class="nav-xp-pts">' + pts.toLocaleString('en-US') + '</span>' + navBoostHTML();
       slot.appendChild(badge);
       mountProfileMenu(slot, AUTH.user); // @name → account menu (My Wall · Dashboard · Disconnect wallet · Sign out)
-      loadNavBalances(); // fills a read-only SEND/GWC/ETH pill if the user has a linked wallet
+      loadNavBalances(); // fills a read-only SEND/ETH pill if the user has a linked wallet
     } else {
       slot.innerHTML = '';
       const b = document.createElement('button');

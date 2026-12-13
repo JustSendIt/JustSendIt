@@ -15,6 +15,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { DB_PATH, SERVER_JS } from './_paths.mjs';
 import { makeFakeBought } from './_ogfake.mjs';
 
@@ -58,7 +59,12 @@ try {
   const OG_LAUNCH = val(constSrc('OG_LAUNCH'));
   const OG_TIER_NAME = val(constSrc('OG_TIER_NAME'));
   const OG_TIER_MULT = val(constSrc('OG_TIER_MULT'), { OG_DIAMOND_MULT: val(constSrc('OG_DIAMOND_MULT')), OG_BONUS: val(constSrc('OG_BONUS')) });
-  const OG_TIER_NEEDS = val(constSrc('OG_TIER_NEEDS'));
+  /* Since 2026-12-13 no badge needs $GWC to keep (OG_TIER_KEEPS; $GWC is frozen, lib/viewonly.js): checked right below and, on a real
+     server, further down and in tests/viewonly.mjs. The two-coin drop and pause code is still there for a rule that needs a second coin,
+     so the decisions here run it with the table it was written for (what a tier needed to be earned) and a freeze that has not come. */
+  const OG_TIER_NEEDS = val(constSrc('OG_TIER_NEEDS')), LIVE_KEEPS = val(constSrc('OG_TIER_KEEPS')), OG_TIER_KEEPS = OG_TIER_NEEDS;
+  const VO0 = createRequire(import.meta.url)('../lib/viewonly.js'), VO = { ...VO0, FREEZE: { ...VO0.FREEZE, at: Infinity } };
+  check('every tier is kept on $SEND alone, $GWC frozen (owner, 2026-12-13: "Nobody who already earned Gold or Diamond loses it")', JSON.stringify(LIVE_KEEPS) === JSON.stringify({ 1: ['SEND'], 2: ['SEND'], 3: ['SEND'], 4: ['SEND'] }), JSON.stringify(LIVE_KEEPS));
   const OG_MIN_HOLD_USD = val(constSrc('MIN_HOLD_USD'));
   // the deadlines as this server computes them (BETA_END can move Gold and Silver): read back, never re-derived here
   const OG_TIER_CLOSE = { 3: C.closes.gold, 2: C.closes.silver, 1: C.closes.bronze };
@@ -73,7 +79,7 @@ try {
     'ogMovedText', 'ogGwcMovedText', 'ogBackText'];
   const missing = NAMES.filter((n) => !fnSrc(n));
   check('the rule is pure functions of server.js (' + NAMES.join(', ') + ')', !missing.length, missing.join(', '));
-  const ENV = { OG_DUST: 1, OG_TIER, OG_TIER_CLOSE, OG_TIER_NAME, OG_TIER_MULT, OG_TIER_NEEDS, OG_LAUNCH, OG_MIN_HOLD_USD, OG_DIAMOND_MULT: val(constSrc('OG_DIAMOND_MULT')) };
+  const ENV = { OG_DUST: 1, OG_TIER, OG_TIER_CLOSE, OG_TIER_NAME, OG_TIER_MULT, OG_TIER_NEEDS, OG_TIER_KEEPS, OG_LAUNCH, OG_MIN_HOLD_USD, OG_DIAMOND_MULT: val(constSrc('OG_DIAMOND_MULT')) };
   const L = new Function(...Object.keys(ENV), NAMES.map(fnSrc).join('\n') + '\nreturn { ' + NAMES.join(', ') + ' };')(...Object.values(ENV));
 
   // a wallet's scan of one coin, the shape ogScan returns (tier from its earliest buy, balance in wei)
@@ -184,7 +190,7 @@ try {
     check('  ...pays 5×, and says only a $SEND sell-out takes it', /a permanent badge, 5× Send Power on everything \(boosts add\)\./.test(silver) && /Sell out of \$SEND and it goes for good\.$/.test(silver), silver);
     check('  ...a capped one says the $SEND buy came before the beta ended', /You bought \$SEND before the beta ended \(on \$SEND alone, that is Silver\)/.test(capped) && !/GWC/.test(capped), capped);
     check('a $SEND-only Bronze says $SEND and 3×', /^OG Bronze unlocked! You bought \$SEND inside the bronze window/.test(bronze) && /3× Send Power/.test(bronze) && !/GWC/.test(bronze), bronze);
-    check('Gold still says both coins — and that selling $GWC drops it to Silver, selling $SEND ends it', /^OG Gold unlocked! You bought BOTH \$SEND and \$GWC inside the gold window and hold both/.test(gold) && /Sell out of \$GWC: Silver\. Of \$SEND: gone for good\.$/.test(gold), gold);
+    check('Gold still says both coins were bought — and that selling $SEND ends it', /^OG Gold unlocked! You bought BOTH \$SEND and \$GWC inside the gold window and still hold \$SEND/.test(gold) && /Sell out of \$SEND and it goes for good\.$/.test(gold), gold);
     check('Diamond still says the first month of $GWC', /^OG Diamond unlocked! You were a net buyer of BOTH \$SEND and \$GWC in \$GWC’s first month/.test(dia) && /20× Send Power/.test(dia), dia);
     const lifted = L.ogGrantText({ tier: 3, basis: 'both' }, 2);
     check('a lifted badge says what it was: "Your Silver is now OG Gold!"', /^Your Silver is now OG Gold! You bought BOTH \$SEND and \$GWC/.test(lifted) && !/Your/.test(gold), lifted);
@@ -277,11 +283,11 @@ try {
     const b1 = await fx(1, 5_000_000, 0);
     check('a Bronze with $SEND and no $GWC is paid 3×', b1.og === 3, b1.og);
     const g0 = await fx(3, 5_000_000, 0);
-    check('a Gold with no $GWC is paid nothing (Gold needs both)', g0.og === 1, g0.og);
+    check('a Gold that sold its $GWC is still paid 10× (frozen 2026-12-13)', g0.og === 10, g0.og);
     const g1 = await fx(3, 5_000_000, 20_000_000);
     check('  ...and 10× holding both', g1.og === 10, g1.og);
     const gs = await api('/api/gamify/me', s1.u.sid), gg = await api('/api/gamify/me', g1.u.sid);
-    check('the dashboard is told what the badge must keep holding', gs.j && JSON.stringify(gs.j.ogNeeds) === '["SEND"]' && gg.j && JSON.stringify(gg.j.ogNeeds) === '["SEND","GWC"]', JSON.stringify(gs.j && gs.j.ogNeeds) + ' ' + JSON.stringify(gg.j && gg.j.ogNeeds));
+    check('the dashboard is told what the badge must keep holding', gs.j && JSON.stringify(gs.j.ogNeeds) === '["SEND"]' && gg.j && JSON.stringify(gg.j.ogNeeds) === '["SEND"]', JSON.stringify(gs.j && gs.j.ogNeeds) + ' ' + JSON.stringify(gg.j && gg.j.ogNeeds));
     check('  ...and when its tier was earned', gs.j && gs.j.ogBuyMs === SILVER_TS && gs.j.ogTier === 2, gs.j && gs.j.ogBuyMs);
   }
   /* ═══ 8b. every OG note reaches the member WHOLE (2026-11-18 review, finding 8) ═══
@@ -340,7 +346,7 @@ try {
       db: mem, now: () => Date.now(), bidx: (a) => 'idx:' + String(a).toLowerCase(), notify: (uid, emo, text) => notes9.push({ uid, emo, text: String(text).slice(0, NOTIF_MAX), whole: String(text) }),
       decField: (x) => x,
       walletAddresses: (uid) => mem.prepare("SELECT identifier_enc FROM identities WHERE user_id = ? AND type = 'wallet' ORDER BY id").all(uid).map((r) => r.identifier_enc),
-      OG_MAX_WALLETS: 5, MAX_LINKED_WALLETS: 5, OG_DUST_WEI: 1000000000n, TOK: TOKS, OG_PAIR: { SEND: '0xp1', GWC: '0xp2' }, OG_LAUNCH, OG_TIER, OG_TIER_CLOSE, OG_TIER_NAME, OG_TIER_MULT, OG_TIER_NEEDS, OG_MIN_HOLD_USD,
+      OG_MAX_WALLETS: 5, MAX_LINKED_WALLETS: 5, OG_DUST_WEI: 1000000000n, TOK: TOKS, OG_PAIR: { SEND: '0xp1', GWC: '0xp2' }, OG_LAUNCH, OG_TIER, OG_TIER_CLOSE, OG_TIER_NAME, OG_TIER_MULT, OG_TIER_NEEDS, OG_TIER_KEEPS, VO, OG_MIN_HOLD_USD,
       OG_DIAMOND_MULT: val(constSrc('OG_DIAMOND_MULT')), OG_GRANT_UNTIL_MS: Date.now() + 365 * DAY,
       ogDisqualified: (f) => !!(f.dumped && f.notAccumulator),
       guardedPriceUsd: async (t) => (t === TOKS.SEND ? PX.SEND : PX.GWC),

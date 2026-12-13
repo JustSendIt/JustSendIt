@@ -41,7 +41,7 @@
     // the sandbox is branded for a listed company: its numbers are the stock's, labelled as such, never a token's
     const st = c.demo && c.stock ? c.stock : null, hasQ = !!(st && st.price != null);
     const tierClass = 'tier-' + String(c.activityTier || 'Dormant').toLowerCase();
-    const statusPill = (c.demo ? '<span class="comm-pill comm-pill-sandbox" title="Open to every member: no token of its own to hold (the $100 $SEND wallet check still applies), and no multiplier">🧪 Sandbox · stock, not a token</span> ' : '') + (c.official ? '<span class="comm-pill comm-pill-official" title="Run by the site itself">🏠 Official</span> ' : '') + (c.status === 'live'
+    const statusPill = (c.demo ? '<span class="comm-pill comm-pill-sandbox" title="Open to every member: no token of its own to hold (the $100 $SEND wallet check still applies), and no multiplier">🧪 Sandbox · stock, not a token</span> ' : '') + (c.official ? '<span class="comm-pill comm-pill-official" title="Run by the site itself">🏠 Official</span> ' : '') + (c.closed ? '<span class="comm-pill comm-pill-pending" title="Its members keep it; nobody new can join">Closed to new members</span> ' : '') + (c.status === 'live'
       ? '<span class="comm-pill comm-pill-live">🟢 LIVE · Lv ' + c.level + '</span>'
       : '<span class="comm-pill comm-pill-pending" role="progressbar" aria-valuenow="' + c.qualCount + '" aria-valuemin="0" aria-valuemax="' + c.need + '" aria-label="' + c.qualCount + ' of ' + c.need + ' to go live">⏳ ' + c.qualCount + '/' + c.need + ' to LIVE</span>');
     const goLiveBar = c.status === 'live' ? '' :
@@ -85,7 +85,7 @@
     grid.setAttribute('aria-busy', 'true');
     try {
       const j = await window.api('/api/communities?status=' + state.status + '&sort=' + state.sort);
-      // the official $Send / $GWC communities are pinned in their own strip on every tab; the main grid lists the rest
+      // the official community ($Send’s) is pinned in its own strip on every tab; the main grid lists the rest
       const officials = (j && j.officials) || [];
       const offSec = document.getElementById('comm-officials'), offGrid = document.getElementById('comm-officials-grid');
       hasOfficials = !!officials.length;
@@ -295,7 +295,7 @@
   function sqSay(el, text, asHTML) { if (!el || el._said === text) return; el._said = text; if (asHTML) el.innerHTML = text; else el.textContent = text; }
   const sqPts = (v) => (v == null || isNaN(v) ? '—' : fmtNum(Math.max(0, Math.round(Number(v)))));
 
-  // the gate cell: the API's own sentence ("Hold 1,000 $ABC", "Hold 2% of $GWC supply (≈ …)") or 🔓 Open — never composed here
+  // the gate cell: the API's own sentence ("Hold 1,000 $ABC", "Hold 2% of $ABC supply (≈ …)") or 🔓 Open — never composed here
   function sqGateCell(g) {
     if (!g || !g.kind) return '<span class="sq-gate" title="Gate">🔒 <b>—</b><span class="sr-only"> gate unknown</span></span>';
     if (g.kind === 'none') return '<span class="sq-gate" title="Anyone with an account can join">🔓 <b>Open</b><span class="sr-only"> to anyone with an account</span></span>';
@@ -313,6 +313,7 @@
     const mine = (c.mine && c.mine.member) ? c.mine : null;
     const you = mine ? '<span class="sq-you' + (mine.verified ? '' : ' sq-you-off') + '" title="' + (mine.verified ? (mine.role === 'owner' ? 'You started this squad' : 'You are a verified member') : 'You are a member, but your linked wallets did not pass the gate at the last check') + '">' + (mine.verified ? (mine.role === 'owner' ? '👑 yours' : '✅ you’re in') : '⏸ unverified') + '</span>' : '';
     const pills = (c.official ? '<span class="comm-pill comm-pill-official" title="Run by the site itself">🏠 Official</span> ' : '') +
+      (c.closed ? '<span class="comm-pill comm-pill-pending" title="Its members keep it; nobody new can join">Closed to new members</span> ' : '') +
       (gated ? '<span class="comm-pill comm-pill-pending" title="' + esc(g.text || 'Token-gated') + '">🔒 Gated</span>'
         : open ? '<span class="comm-pill comm-pill-live" title="Anyone with an account can join">🔓 Open</span>' : '');
     const label = c.name + ' squad, ' + fmtNum(c.memberCount) + ' members, ' + (lvl == null ? 'level unknown' : 'level ' + lvl) + ', ' + sqPts(c.xpWeek) + ' points this week, '

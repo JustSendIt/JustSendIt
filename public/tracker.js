@@ -549,6 +549,7 @@ function trkDate(ts) { return ts ? new Date(ts).toLocaleDateString('en-US', { mo
 function trkTime(ts) { return ts ? new Date(ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }) : ''; }
 function trkEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 // URL path segments from third-party APIs (addresses, tx hashes, pair ids) — neutralize any breakout chars
+const TRK_VIEW_ONLY = ['0x61339f11384dde4b2dc3a33e75b4dc23cc620f22'];   // shown, with no link to a page with a trade box (lib/viewonly.js)
 function trkSeg(s) { return encodeURIComponent(String(s == null ? '' : s)); }
 const trkN = (n) => Number(n || 0).toLocaleString('en-US');
 const trkPlural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
@@ -818,7 +819,7 @@ function trkTokenDetail(r, t, P, money, exp, priceHtml, shareTxt) {
     (t.legsUnread ? '<p class="modal-note">' + trkPlural(t.legsUnread, 'transaction') + ' of this token could not be read (or lie beyond the newest ' + trkN(r.legsRead) + ' read) — listed as transfers, not valued.</p>' : '') +
     (t.trades && t.trades.length ? trkTradeTable(t, exp) : '') +
     '<p class="modal-note"><a href="/dex?scan=' + trkSeg(t.address) + '">📊 token dashboard</a> · <a href="' + exp + '/token/' + trkSeg(t.address) + '" target="_blank" rel="noopener">token on explorer ↗</a>' +
-    (t.pair ? ' · <a href="https://dexscreener.com/robinhood/' + trkSeg(t.pair) + '" target="_blank" rel="noopener">chart ↗</a>' : '') + '</p>';
+    (t.pair && !TRK_VIEW_ONLY.includes(String(t.address || '').toLowerCase()) ? ' · <a href="https://dexscreener.com/robinhood/' + trkSeg(t.pair) + '" target="_blank" rel="noopener">chart ↗</a>' : '') + '</p>';
 }
 function trkTradeTable(t, exp) {
   const rows = t.trades.slice(0, 40).map(tr => {

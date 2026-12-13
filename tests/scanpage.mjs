@@ -378,15 +378,15 @@ try {
   check('the Scanner lead names its three chains (the trailing note stays)', /Paste a token or pool address on Robinhood Chain, Ethereum or Solana: market cap, liquidity, holders, contract powers, LP lock and honeypot flags\./.test(HTML)
     && /🏹 Robinhood Chain, Ξ Ethereum and ◎ Solana — the chain's colour frames every token read there\./.test(HTML) && !/Paste any token or pool address on Robinhood Chain and read/.test(HTML));
   const chips = [...HTML.matchAll(/<button class="np-chip" type="button" data-scan="[^"]+"[^>]*>/g)].map((m) => m[0]);
-  check('every example chip names its chain — $SEND and $GWC Robinhood Chain\'s, PEPE Ethereum\'s, BONK Solana\'s — and its tip says so without repeating the label',
-    chips.length === 4 && chips.every((c) => /data-scan-chain="(robinhood|ethereum|solana)"/.test(c) && /data-tip="[^"]+"/.test(c))
-    && /data-scan="0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105" data-scan-chain="robinhood" data-tip="Scans \$SEND on Robinhood Chain"/.test(HTML) && /data-scan="0x61339f11384dde4b2dc3a33e75b4dc23cc620f22" data-scan-chain="robinhood" data-tip="Scans \$GWC on Robinhood Chain"/.test(HTML)
+  check('every example chip names its chain — $SEND Robinhood Chain\'s, PEPE Ethereum\'s, BONK Solana\'s — and its tip says so without repeating the label',
+    chips.length === 3 && chips.every((c) => /data-scan-chain="(robinhood|ethereum|solana)"/.test(c) && /data-tip="[^"]+"/.test(c))
+    && /data-scan="0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105" data-scan-chain="robinhood" data-tip="Scans \$SEND on Robinhood Chain"/.test(HTML) && !/data-scan="0x61339f11384dde4b2dc3a33e75b4dc23cc620f22"/.test(HTML)
     && /data-scan="0x6982508145454ce325ddbe47a25d4ec3d2311933" data-scan-chain="ethereum"/.test(HTML) && /data-scan="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" data-scan-chain="solana"/.test(HTML), chips.join(' | '));
-  /* the other chains' examples are a row of their own (review, 2026-10-24): beside $SEND and $GWC they read as picks */
+  /* the other chains' examples are a row of their own (review, 2026-10-24): beside $SEND they read as picks */
   const tryRow = (lead) => (HTML.match(new RegExp('<p class="sc-try">' + lead + ' ([\\s\\S]*?)</p>')) || [])[1] || '';
   const homeRow = tryRow('Try one:'), farRow = tryRow('Example reads on other chains:');
-  check('  ..."Try one:" holds the home chain\'s two; "Example reads on other chains:" holds PEPE and BONK, each tipped as an example read, not a pick (no "memecoin" pitch)',
-    (homeRow.match(/class="np-chip"/g) || []).length === 2 && /data-scan-chain="robinhood"[^>]*>\$SEND</.test(homeRow) && /data-scan-chain="robinhood"[^>]*>\$GWC</.test(homeRow) && !/data-scan-chain="(ethereum|solana)"/.test(homeRow)
+  check('  ..."Try one:" holds $SEND alone ($GWC is view only, and has no featured spot); "Example reads on other chains:" holds PEPE and BONK, each tipped as an example read, not a pick (no "memecoin" pitch)',
+    (homeRow.match(/class="np-chip"/g) || []).length === 1 && /data-scan-chain="robinhood"[^>]*>\$SEND</.test(homeRow) && !/data-scan-chain="(ethereum|solana)"/.test(homeRow)
     && (farRow.match(/class="np-chip"/g) || []).length === 2 && /data-scan-chain="ethereum" data-tip="Scans PEPE on Ethereum — a widely traded token used only as an example read, not a pick">PEPE · Ξ</.test(farRow)
     && /data-scan-chain="solana" data-tip="Scans BONK on Solana — a widely traded token used only as an example read, not a pick">BONK · ◎</.test(farRow) && !/memecoin/.test(farRow + homeRow), JSON.stringify([homeRow.slice(0, 80), farRow.slice(0, 80)]));
   check('the help line says what is listed and where: the pools Dexscreener lists (up to 30, on Ethereum and Solana), and a name lists Robinhood Chain tokens (the name search reads that chain alone)',

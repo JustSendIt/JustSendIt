@@ -97,11 +97,12 @@
       '<span class="sr-only">' + esc(p.token.name) + ' ' + esc(p.token.symbol) + ', verdict ' + T.word + (ns ? '. ' + esc(ns.why || '') + ' ' : ', health ' + health + ' of 100. ') + (window.TokenModal ? 'Opens the full dashboard.' : 'Expand for detail.') + '</span>' +
       '</div>' + flagstripHTML(p) + '</summary>';
   }
+  const dexOf = (p) => (window.NPCard && NPCard.dexOf ? NPCard.dexOf(p) : (p.links && p.links.dex) || null);   // no outside trading page for a view-only coin
   // same 📈 chart the New Pairs detail shows — the watchlist renders its own (lighter) body, so it needs its own copy
   function chartHTML(p) {
     if (!p.indexed || !p.pair || !p.pair.address) return '<p class="np-why-clean">📈 No chart — the price feed does not index this pair, so there is no price history to draw. That says nothing about whether it trades.</p>';
     return '<div class="onchain-chart" data-pair="' + esc(p.pair.address) + '" data-token="' + esc(p.token.address) + '" data-tf="1h" data-poll="2000" data-cf-title="' + esc(p.token.symbol ? '$' + p.token.symbol + ' price chart' : 'Price chart') + '"></div>' +
-      '<p class="np-chart-note">Built live from on-chain swaps. <a href="' + esc(p.links.dex) + '" target="_blank" rel="noopener nofollow">Cross-check on Dexscreener ↗</a></p>';
+      '<p class="np-chart-note">Built live from on-chain swaps.' + (dexOf(p) ? ' <a href="' + esc(dexOf(p)) + '" target="_blank" rel="noopener nofollow">Cross-check on Dexscreener ↗</a>' : '') + '</p>';
   }
   function detailHTML(p) {
     const h = p.holders || {}, m = p.market || {}, r = p.risk || {};
@@ -132,7 +133,7 @@
       '<div class="np-addr-row"><span class="np-addr-lbl">Pair (LP)</span><code>' + esc(p.pair.address) + '</code>' + copyBtn(p.pair.address, 'pair') + '</div>' +
       (p.token.deployer ? '<div class="np-addr-row"><span class="np-addr-lbl">Deployer' + (p.token.deployerSource === 'goplus' ? ' (per GoPlus)' : '') + '</span><code>' + esc(shortAddr(p.token.deployer)) + '</code>' + copyBtn(p.token.deployer, 'deployer') + '</div>' : '') + owner +
       '<p class="np-supply">' + (p.token.isVerified === true ? '📄 <b>Verified</b> source' : p.token.isVerified === false ? '📄 <b class="red">Unverified</b>' : '📄 Verification unknown') + '</p>' +
-      '<div class="np-actions"><a class="btn btn-sm btn-ghost" href="' + esc(p.links.explorer) + '" target="_blank" rel="noopener nofollow" data-tip="Opens this token on the block explorer in a new tab">🔍 Explorer ↗</a><a class="btn btn-sm btn-ghost" href="' + esc(p.links.dex) + '" target="_blank" rel="noopener nofollow" data-tip="Opens this pair chart on Dexscreener in a new tab">📈 Chart ↗</a></div>';
+      '<div class="np-actions"><a class="btn btn-sm btn-ghost" href="' + esc(p.links.explorer) + '" target="_blank" rel="noopener nofollow" data-tip="Opens this token on the block explorer in a new tab">🔍 Explorer ↗</a>' + (dexOf(p) ? '<a class="btn btn-sm btn-ghost" href="' + esc(dexOf(p)) + '" target="_blank" rel="noopener nofollow" data-tip="Opens this pair chart on Dexscreener in a new tab">📈 Chart ↗</a>' : '') + '</div>';
     return '<div class="np-body">' +
       (noScoreOf(p) ? '<p class="np-why-clean">🏛️ ' + esc(noScoreOf(p).why || '') + '</p>' : '') +   // a real-world asset: why there is no score, where the score would be
       (activeFlags(p).length ? '<section class="np-why"><ul class="np-why-list">' + activeFlags(p).map(k => '<li class="np-why-' + (FLAG[k].sev === 'bad' ? 'bad' : 'warn') + '"><span aria-hidden="true">' + FLAG[k].ico + '</span> ' + esc(FLAG[k].word) + '</li>').join('') + '</ul></section>' : '') +

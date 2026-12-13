@@ -226,7 +226,7 @@ try {
       && b.migration && Array.isArray(b.unknown) && Number.isFinite(b.claims) && Number.isFinite(b.conflicts) && b.sizeTopups, JSON.stringify(b).slice(0, 300));
     check('  ...naming nobody and no address', !/0x[0-9a-f]{40}/i.test(JSON.stringify(b)) && !/user_?id|username/i.test(JSON.stringify(b)));
     check('  ...and the admin page shows it (boughtPanel)', /boughtPanel\(o\.bought\)/.test(readFileSync(new URL('../public/admin.js', import.meta.url), 'utf8')));
-    check('the switch\'s log, the verdicts and the sizes still to settle go with a deleted account (claims stay)', /'uploads', 'acq_state', 'hold_migration_log', 'size_topups', 'tracker_cache', 'wallet_hist', 'burn_proofs'\]\)/.test(SRC) && !/DELETE FROM buy_claims/.test(SRC));
+    check('the switch\'s log, the verdicts and the sizes still to settle go with a deleted account (claims stay)', /'uploads', 'acq_state', 'hold_migration_log', 'size_topups', 'tracker_cache', 'wallet_hist', 'burn_proofs', 'gwc_lock'\]\)/.test(SRC) && !/DELETE FROM buy_claims/.test(SRC));
   }
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n')[1]);

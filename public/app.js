@@ -69,11 +69,11 @@
   zone.setAttribute('aria-relevant', 'additions');
   document.body.appendChild(zone);
   /* Shared OG badge — rendered next to an OG's username everywhere. Hover shows a simple explanation
-     (native title). OG = verified early buyer who still holds what the tier needs: Diamond (×20, the first
+     (native title). OG = verified early buyer who still holds $Send: Diamond (×20, the first
      month of $GWC) and Gold (×10, until the beta ended) needed BOTH $Send and $GWC; since the beta ended,
      Silver (×5, until 90 days after it — a $Send buy from during the beta counts here, never as Gold) and
-     Bronze (×3, until $GWC turns one year old) need $Send alone. Lost only on a full sell-out of a coin the
-     tier needs (the server's ogSoldOut; /api/og/campaign serves the same rule as `needs`).
+     Bronze (×3, until $GWC turns one year old) need $Send alone. Lost only on a full sell-out of $Send
+     (the server's ogSoldOut; /api/og/campaign serves the same rule as `keeps`).
 
      The argument is the TIER (0-3), which is what every `og` field now carries from the server. It
      used to be a boolean and every label here was hardcoded to gold's "10×" — passing a silver holder
@@ -90,11 +90,10 @@
   window.ogTip = function (tier) {
     var t = window.OG_TIERS[tier];
     if (!t) return '';
-    return 'OG ' + t.name + ' — bought ' + (t.both ? 'BOTH $Send and $GWC ' : '$Send ') + t.when + ' and still holds ' + (t.both ? 'both' : 'it') + ' (checked on-chain). '
+    return 'OG ' + t.name + ' — bought ' + (t.both ? 'BOTH $Send and $GWC ' : '$Send ') + t.when + ' and still holds ' + (t.both ? 'the $Send' : 'it') + ' (checked on-chain). '
       + 'Permanent badge + a ' + t.mult + '× Send Power bonus on everything (+' + (t.mult - 1) + '× on top of any other boosts — boosts add, they don’t multiply). '
-      // since 2026-11-17 only selling out of $Send ends a badge; selling $GWC alone drops Gold or Diamond to Silver — what the $Send
-      // their own Gold-window buy proves earns on its own (the server's ogDropPick), so it is never Bronze and never nothing
-      + (t.both ? 'Drops to Silver if they sell out of $GWC; lost if they sell out of their $Send.' : 'Lost if they sell out of their $Send.');
+      // $GWC is locked in as it stood on 2026-12-13 (lib/viewonly.js): only selling out of $Send ends a badge, whatever its tier
+      + 'Lost if they sell out of their $Send.';
   };
   // kept for anything still reading the old global; gold is the tier it always described
   window.OG_TIP = window.ogTip(3);

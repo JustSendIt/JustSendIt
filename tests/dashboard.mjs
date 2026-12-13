@@ -170,7 +170,7 @@ try {
   {
     /* Since "$100 bought" (2026-11-17) every dollar floor is the BOUGHT verdict (boughtVerdict: true / false / null, read from the
        verdicts the background worker keeps) — no price decides it, and holdsToken is only the sell-out test (more than dust) */
-    check('the dollar floor is the bought verdict: no answer yet is null, never "dust will do"', /function boughtVerdict\(uid, tokenAddr, prio\) \{\n  try \{ return BOUGHT \? BOUGHT\.verdictOf\(/.test(SRC)
+    check('the dollar floor is the bought verdict: no answer yet is null, never "dust will do"', /function boughtVerdict\(uid, tokenAddr, prio\) \{\n[\s\S]{0,400}?\n  try \{ return BOUGHT \? BOUGHT\.verdictOf\([^\n]*: null; \} catch \{ return null; \}/.test(SRC)
       && /async function holdsToken\(uid, tokenAddr\) \{/.test(SRC) && !/holdsToken\([^)]*MIN_(COMMUNITY_)?HOLD_USD/.test(SRC));
     check('the revocation sweep treats undecided as "leave them alone"', /if \(holds === null\) \{ db\.prepare\('UPDATE community_members SET qual_check_at=\? WHERE community_id=\? AND user_id=\?'\)\.run\(t, r\.community_id, r\.user_id\); continue; \}/.test(SRC));
     check('the join path says which one it is', /if \(holds === null\) return send\(res, 503, \{ error: boughtCheckingText\(/.test(SRC) && /Nothing has been decided; try again shortly/.test(SRC));

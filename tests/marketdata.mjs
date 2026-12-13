@@ -2465,14 +2465,16 @@ try {
   dump('admin-collected-users', (await api('/api/admin/collected/users?limit=3', { sid: admin.sid })).j); dump('market-scan-ethereum', qs.j);
   dump('sendapi-chain-snapshots', dsn.j); dump('sendapi-scans', dsc.j);
   const served = new Set(), leaks = [];
+  // one column is an address on purpose: the $GWC history the owner asked to keep beside the members who linked a wallet (2026-12-13) — admins only, said in the Privacy Policy
+  const asked = (d, c) => d === 'gwc_trades' && c === 'wallet';
   for (const d of ac.j.datasets) {
-    for (const c of d.columns) { served.add(c.name); if (FORBIDDEN.test(c.name)) leaks.push(d.id + ' declares ' + c.name); }
+    for (const c of d.columns) { served.add(c.name); if (FORBIDDEN.test(c.name) && !asked(d.id, c.name)) leaks.push(d.id + ' declares ' + c.name); }
     const pg = await api('/api/admin/collected/' + d.id + '?limit=20', { sid: admin.sid });
     if (pg.status !== 200) { leaks.push(d.id + ' answered ' + pg.status); continue; }
-    for (const r of pg.j.rows) for (const k of Object.keys(r)) { served.add(k); if (FORBIDDEN.test(k)) leaks.push(d.id + ' serves ' + k); if (!d.columns.some((c) => c.name === k)) leaks.push(d.id + ' serves an undeclared ' + k); }
+    for (const r of pg.j.rows) for (const k of Object.keys(r)) { served.add(k); if (FORBIDDEN.test(k) && !asked(d.id, k)) leaks.push(d.id + ' serves ' + k); if (!d.columns.some((c) => c.name === k)) leaks.push(d.id + ' serves an undeclared ' + k); }
     if (JSON.stringify(pg.j.rows).includes('holders only — private')) leaks.push(d.id + ' served a private post');
   }
-  check('  ...and no dataset declares or serves an encrypted or private column (no *_enc, email, wallet, 2FA, prefs, sessions, IPs, keys, passwords, tracked wallets) — ' + served.size + ' column names checked', leaks.length === 0 && served.size > 100, leaks.join(' | '));
+  check('  ...and no dataset declares or serves an encrypted or private column (no *_enc, email, wallet, 2FA, prefs, sessions, IPs, keys, passwords, tracked wallets), but the one the owner asked for — ' + served.size + ' column names checked', leaks.length === 0 && served.size > 100, leaks.join(' | '));
   const up = await api('/api/admin/collected/users?q=__mkt_', { sid: admin.sid }), pp = await api('/api/admin/collected/mkt_pool_snap?limit=7', { sid: admin.sid }), pp2 = await api('/api/admin/collected/mkt_pool_snap?limit=7&before=' + (pp.j && pp.j.next), { sid: admin.sid });
   check('  ...a dataset pages (Older →) and searches; the members\' view is publicUserView\'s public profile', up.status === 200 && up.j.rows.length >= 3 && up.j.rows.every((r) => /^__mkt_/.test(r.username) && Object.keys(r).length === 13) && pp.j.rows.length === 7 && pp.j.next && pp2.j.rows.length === 7 && pp2.j.rows[0].id < pp.j.rows[6].id && (await api('/api/admin/collected/nope', { sid: admin.sid })).status === 404, brief({ up: up.j && up.j.rows[0], next: pp.j && pp.j.next }));
   const ob = await api('/api/admin/outbound', { sid: admin.sid });

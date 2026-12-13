@@ -34,7 +34,7 @@
   /* ---------- action metadata ---------- */
   const ACTION_LABEL = {
     egg: ['👻', 'Find a hidden ghost'],
-    swap: ['🚀', 'Swap for $Send / $GWC'],
+    swap: ['🚀', 'Swap for $Send'],
     connect_wallet: ['🔗', 'Connect your wallet'],
     first_post: ['✨', 'Your first post'],
     post: ['🧱', 'Post on the Send Wall'],
@@ -90,8 +90,8 @@
      capLine() below appends the real figure from g.rules.dailyCap at render time, so it cannot drift again. */
   const EARN_DESC = {
     egg: 'You found one of the hidden ghosts. A hundred haunt the site; each pays once — if today\'s allowance is full, it pays on a later visit.',
-    swap: 'Swap ETH for $SEND on the home page, or for $SEND or $GWC with 🚀 Swap in my wallet on a token\'s Scanner detail. Verified on-chain — the biggest fixed award on the board.',
-    connect_wallet: 'Link a wallet holding $SEND/$GWC (read-only signature, or a burn proof for a wallet that can’t sign). Once per wallet.',
+    swap: 'Swap ETH for $SEND on the home page, or with 🚀 Swap in my wallet on its Scanner detail. Verified on-chain — the biggest fixed award on the board.',
+    connect_wallet: 'Link a wallet holding $SEND (read-only signature, or a burn proof for a wallet that can’t sign). Once per wallet.',
     first_post: 'A one-time bonus for your very first post on the Send Wall.',
     post: 'Post on the Send Wall — memes, gains, pain.',
     track_wallet: 'Save a new wallet to your private tracker.',
@@ -148,9 +148,8 @@
   // a streak paused because the linked wallets no longer clear the floor without a sale (coins moved out of the account, a wallet
   // unlinked: since 2026-11-17 the floor is $100 bought, so a lower price never pauses anything) — the
   // combined one, or the $GWC one alone (still paused after a $SEND sale reset the combined clock): the days are kept
-  const pausedHold = (h) => !!h && (h.scorePct || 0) <= 0 && !!((h.streakStart && h.streakPaused) || (!h.streakStart && h.gwcStreakStart && h.gwcStreakPaused));
+  const pausedHold = (h) => !!h && (h.scorePct || 0) <= 0 && !!((h.streakStart && h.streakPaused) || (!h.streakStart && h.gwcLocked && h.gwcStreakStart && h.gwcStreakPaused));
   const pausedDays = (h) => Math.floor((h.streakStart ? h.holdDays : h.gwcDays) || 0);
-  const pausedCoin = (h) => (h.streakStart ? '$SEND or $GWC' : '$GWC');
   /* "$100 bought" (owner, 2026-11-17): a coin clears the floor when the linked wallets SPENT $100 on counted buys of it (a buy counts
      once its coins were held 24 hours) and at least this much of that purchase cost is still held. A fresh holdings read carries the
      server's own figure (holderLive → bought.<coin>.heldMinUsd); the literal is only what shows before one. */
@@ -164,25 +163,25 @@
     const v = Math.min(comb, gwc);
     return Number.isFinite(v) ? v : Math.max(0, d.nextDays - Math.floor(d.days || 0));
   }
-  // the $GWC clock paused on its own while the combined one runs: its days wait until $GWC clears the floor again
-  const gwcAlonePaused = (h) => !!h && !!h.streakStart && !h.streakPaused && !!h.gwcStreakStart && !!h.gwcStreakPaused;
+  /* $GWC is being sunset (owner, 2026-12-13): what it gave an account is locked in on the server (holder.gwcLocked) and is shown only
+     to the accounts it was locked into — nobody else is told about a coin they cannot earn with. */
+  const gwcLock = (h) => (h && h.gwcLocked) || null;
+  const lockDay = (h) => { const l = gwcLock(h); return l ? new Date(l.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
   function supplyTermOf(h) { return 10 * (qualPct(h.pctSend, h.sendQualifies) + GWC_W * qualPct(h.pctGwc, h.gwcQualifies)); }
   // does this account hold anything the floor is currently excluding? the strip says so rather than just shrinking
   function dustedCoins(h) {
     const out = [];
     if (h && h.sendQualifies === false && (h.pctSend || 0) > 0) out.push('$SEND');
-    if (h && h.gwcQualifies === false && (h.pctGwc || 0) > 0) out.push('$GWC');
     return out;
   }
   // the boost the server actually pays every point at: 1 + (Holder−1) + (OG−1) + (Community−1) + (Arcade−1) + (Prize−1) — boosts add (mirror effectiveMult)
   function effMult(g) {
     const holder = g.multiplier || 1;
     const h = g.holder;
-    // OG pays only while freshly verified & still holding what the tier needs — both coins for Diamond and Gold, $SEND
-    // for Silver and Bronze (campaign.needs; the server's ogSoldOut runs the same rule)
-    const ogHeld = ogNeeds(g.ogCampaign, Number(g.ogTier || g.og) || 0).every((k) => ((k === 'GWC' ? h && h.gwcTok : h && h.sendTok) || 0) > 0);
-    // a Gold or Diamond whose $GWC was found sold is paid nothing while it is re-decided on $Send alone (the server's effectiveMult)
-    const ogOn = !!(g.og && h && h.fresh !== false && ogHeld && !g.ogRequal);
+    // OG pays only while freshly verified & still holding what the badge must keep: $SEND, every tier (campaign.keeps; the
+    // server's ogSoldOut runs the same rule)
+    const ogHeld = ogKeeps(g.ogCampaign, Number(g.ogTier || g.og) || 0).every((k) => ((k === 'GWC' ? h && h.gwcTok : h && h.sendTok) || 0) > 0);
+    const ogOn = !!(g.og && h && h.fresh !== false && ogHeld);
     // No `|| 10` fallback: ogBonus is the USER'S tier multiplier (10/5/3), so falling back to 10 would
     // show a bronze holder four times the bonus they are actually paid.
     const og = ogOn ? (Number(g.ogBonus) || 1) : 1;
@@ -329,10 +328,10 @@
     if (pausedHold(h)) {
       const floor = h.minHoldUsd || 100;
       return '<div class="gobj">' +
-        '<div class="gobj-primary">⏸ Your <b>' + pausedDays(h) + '-day</b> Diamond streak is paused — your linked wallets don’t show $' + floor + ' of ' + pausedCoin(h) + ' bought, with $' + heldMin(h) + ' of it still held at cost, right now. Only a sale resets it: it picks up where it left off once they do again.</div>' +
+        '<div class="gobj-primary">⏸ Your <b>' + pausedDays(h) + '-day</b> Diamond streak is paused — ' + (gwcLock(h) && !hasWallet ? 'no wallet is linked right now. Your $GWC part is locked into this account: relink any wallet and it picks up where it left off.</div>' : 'your linked wallets don’t show $' + floor + ' of $SEND bought, with $' + heldMin(h) + ' of it still held at cost, right now. Only a sale resets it: it picks up where it left off once they do again.</div>') +
         '<div class="gobj-secondary">' + (hasWallet
           ? '💰 <button class="gobj-link js-refresh" type="button" data-tip="Re-checks your linked wallets on-chain and updates this dashboard">Refresh to check again</button>'
-          : '🔗 <button class="gobj-link js-connect" type="button" data-tip="Opens the Security panel where you link a wallet">Link a wallet</button> — it picks up again once your linked wallets clear the $' + floor + '-bought floor in ' + pausedCoin(h)) + '</div>' +
+          : '🔗 <button class="gobj-link js-connect" type="button" data-tip="Opens the Security panel where you link a wallet">Link a wallet</button>' + (gwcLock(h) ? '' : ' — it picks up again once your linked wallets clear the $' + floor + '-bought floor in $SEND')) + '</div>' +
       '</div>';
     }
     const stale = h && h.streakStart && h.fresh === false;
@@ -357,15 +356,13 @@
 
     let secondary;
     if (d && h.streakStart) {
-      secondary = gwcAlonePaused(h)
-        ? '⏸ Your <b>$GWC</b> clock is paused at <b>' + Math.floor(h.gwcDays || 0) + '</b> day' + (Math.floor(h.gwcDays || 0) === 1 ? '' : 's') + ' (its days count double) — $' + (h.minHoldUsd || 100) + ' of $GWC bought, $' + heldMin(h) + ' of it still held at cost, in your linked wallets picks it up again'
-        : d.nextDays != null
+      secondary = d.nextDays != null
         ? '💎 Don\'t break your <b>' + Math.floor(h.holdDays) + '-day</b> diamond streak — ' + diaLeft + ' day' + (diaLeft === 1 ? '' : 's') + ' to ' + esc(nextLbl)
         : '👑 <b>' + esc(d.name) + '</b> — the highest Diamond tier there is. Never sell. 💎';
     } else if (hasWallet) {
-      secondary = '💰 Your boost starts once your linked wallets show $' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of $SEND or $GWC bought, with $' + heldMin(h) + ' of it still held — <button class="gobj-link js-refresh" type="button" data-tip="Re-checks your linked wallets on-chain and updates this dashboard">Refresh holdings</button>';
+      secondary = '💰 Your boost starts once your linked wallets show $' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of $SEND bought, with $' + heldMin(h) + ' of it still held — <button class="gobj-link js-refresh" type="button" data-tip="Re-checks your linked wallets on-chain and updates this dashboard">Refresh holdings</button>';
     } else {
-      secondary = '🔗 <button class="gobj-link js-connect" type="button" data-tip="Opens the Security panel where you link a wallet">Connect a wallet</button> — the Holder Boost counts a coin once your linked wallets show $' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of it bought';
+      secondary = '🔗 <button class="gobj-link js-connect" type="button" data-tip="Opens the Security panel where you link a wallet">Connect a wallet</button> — the Holder Boost starts once your linked wallets show $' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of $SEND bought';
     }
     return '<div class="gobj">' +
       '<div class="gobj-primary">' + primary + '</div>' +
@@ -436,9 +433,9 @@
       '<div class="eq-row">' +
         '<span class="eq-chip eq-base">⚡ 1</span>' +
         '<span class="eq-op">+</span>' +
-        '<span class="eq-chip eq-supply">📊 ×' + supplyTerm.toFixed(1) + '<small>supply that counts · $GWC ×' + GWC_W + '</small></span>' +
+        '<span class="eq-chip eq-supply">📊 ×' + supplyTerm.toFixed(1) + '<small>supply that counts' + (gwcLock(h) ? ' · locked $GWC ×' + GWC_W : '') + '</small></span>' +
         '<span class="eq-op">×</span>' +
-        '<span class="eq-chip eq-dia">💎 ×' + factor.toFixed(1) + '<small>Diamond Lv ' + h.diamond.level + (h.gwcDays >= 1 ? ' · $GWC ' + Math.floor(h.gwcDays) + 'd' : '') + '</small></span>' +
+        '<span class="eq-chip eq-dia">💎 ×' + factor.toFixed(1) + '<small>Diamond Lv ' + h.diamond.level + (gwcLock(h) && h.gwcDays >= 1 ? ' · $GWC ' + Math.floor(h.gwcDays) + 'd' : '') + '</small></span>' +
         '<span class="eq-op">=</span>' +
         (stale
           ? '<span class="eq-chip eq-out">⏸ ' + paused.toFixed(2) + '×<small>PAUSED · paying 1× until you refresh</small></span>'
@@ -449,7 +446,7 @@
         (em.weekly > 1 ? '<span class="eq-op">+</span><span class="eq-chip eq-og">🏆 +' + (Math.round((em.weekly - 1) * 100) / 100) + '<small>prize · ' + em.weekly + '× alone</small></span>' : '') +
         (stacked ? '<span class="eq-op">=</span><span class="eq-chip eq-out">⚡ ' + em.eff.toFixed(2) + '×<small>SEND POWER</small></span>' : '') +
       '</div>' +
-      '<p class="eq-note">' + (stale ? '⏸ Paused until you Refresh — we re-verify your bags on-chain.' : '<b>$GWC counts ×3</b>, and holding $GWC longer levels your Diamond faster — bigger bags held longer scale this up with <b>no cap</b> · every point ×your Power · <b>resets when you sell</b> (moving coins to another wallet doesn’t).') + '</p>' +
+      '<p class="eq-note">' + (stale ? '⏸ Paused until you Refresh — we re-verify your bags on-chain.' : 'Bigger bags held longer scale this up with <b>no cap</b>' + (gwcLock(h) ? ' · 🔒 your $GWC part is locked in' : '') + ' · every point ×your Power · <b>resets when you sell</b> (moving coins to another wallet doesn’t).') + '</p>' +
       (dust.length ? '<p class="eq-dust">⚠️ Your ' + dust.join(' and ') + ' ' + (dust.length > 1 ? 'are' : 'is') + ' under the $' + ((g.rules && g.rules.holdFloorUsd) || 100) +
         '-bought floor, so ' + (dust.length > 1 ? 'they count' : 'it counts') + ' for nothing in the supply term above. That is why the number is smaller than your holdings suggest — <a href="#rekt-revoke-h">the floor, and where you stand against it</a>.</p>' : '') +
     '</div>';
@@ -473,6 +470,11 @@
     const n = c && c.needs && c.needs[tier];
     return Array.isArray(n) && n.length ? n : ['SEND', 'GWC'];
   }
+  // what the badge must KEEP holding: $SEND alone for every tier since $GWC was frozen (campaign.keeps); an older payload says what it needed
+  function ogKeeps(c, tier) {
+    const n = c && c.keeps && c.keeps[tier];
+    return Array.isArray(n) && n.length ? n : ogNeeds(c, tier);
+  }
   // true when the campaign serves the rule where some tier needs $SEND alone
   function ogSendOnlyTiers(c) { return !!(c && c.needs) && [1, 2].some((t) => ogNeeds(c, t).length === 1); }
   // OG status banner on your own dashboard. Every number and every window phrase comes from the
@@ -488,25 +490,10 @@
         : tier === 2 ? (both ? 'in the 90 days after the beta ended' : 'before Silver’s deadline, 90 days after the beta ended')
         : 'before $GWC turned one year old';
       const v = ogVariant(g);
-      /* $GWC found sold on a Gold or Diamond (owner, 2026-11-17: "Drop to Silver") and marked before the drop was written at once
-         (og_requal): the server is setting what $Send alone keeps — Silver, which the badge's own $Send buy proves — and pays no
-         OG bonus until it has. Said as that, not as the old tier. */
-      if (g.ogRequal) return '<div class="og-block' + (v ? ' og-block' + v : '') + '"><span class="og-block-badge">⏳ OG ' + (g.ogTierName || '') + '</span>'
-        + '<div class="og-block-body"><b>Your OG ' + (g.ogTierName || '') + ' is moving to Silver.</b> Your linked wallets no longer hold $GWC, which ' + (g.ogTierName || 'it') + ' needs, so it doesn’t come back. '
-        + 'Silver needs only $Send, and the $Send your ' + (g.ogTierName || 'badge') + ' was earned on came before the beta ended — it is being written from the chain now (unless your wallets turn out to hold no $Send). '
-        + 'No OG bonus is paid until that’s done; you’ll get a notification.</div></div>';
-      // a Gold or Diamond paused at Silver: the wallet holding its $GWC was unlinked (not a sale), the others hold $Send
-      const pausedUp = Number(g.ogPausedTier) > tier ? Number(g.ogPausedTier) : 0, pausedName = pausedUp ? (pausedUp === 4 ? 'Diamond' : 'Gold') : '';
       return '<div class="og-block' + (v ? ' og-block' + v : '') + '"><span class="og-block-badge">' + (tier === 4 ? '💎' : '🏅') + ' OG ' + (g.ogTierName || '') + '</span>'
         + '<div class="og-block-body"><b>You’re an OG ' + (g.ogTierName || '') + '.</b> You bought <b>' + (both ? 'both $Send and $GWC' : '$Send') + '</b> '
         + when + ' (checked on-chain) — a permanent <b>' + (Number(g.ogBonus) || 1) + '× Send Power</b> bonus on <b>everything</b> you do (+' + ((Number(g.ogBonus) || 1) - 1) + '× on top of any other boosts — boosts add, they don’t multiply). '
-        + (!both ? 'Keep holding <b>$Send</b> — this tier doesn’t need $GWC: sell out of $Send and it’s gone for good.'
-          // since 2026-11-17 selling $GWC alone drops a both-coins badge to Silver (what its own pre-beta $Send buy earns); only $Send ends one
-          : ogSendOnlyTiers(camp) ? 'Keep holding <b>both</b>: sell out of $GWC and it drops to Silver on $Send alone (' + (g.ogTierName || 'this tier') + ' doesn’t come back); sell out of $Send and it’s gone for good.'
-          : 'Keep holding <b>both</b>: sell out of either and it’s gone for good.')
-        + (pausedUp ? ' <b>Your OG ' + pausedName + ' is paused:</b> ' + (g.ogPausedMoved
-          ? 'your linked wallets hold no $GWC now. Moving it is not a sale — bring it back, or link the wallet it went to, and ' + pausedName + ' is back (checked on-chain).'
-          : 'the wallet holding its $GWC was unlinked, which is not a sale — relink it, its $GWC not sold meanwhile, and ' + pausedName + ' comes back (checked on-chain).') : '')
+        + (both ? 'Your $GWC part is <b>locked in</b>: sell it, move it or keep it, the badge stays. ' : '') + 'Keep holding <b>$Send</b>: sell out of it and the badge is gone for good.'
         + '</div></div>';
     }
     /* Revoked. Since 2026-11-17 only a sell-out of $Send ends a badge for good; one removed before that, when a sell-out of
@@ -514,25 +501,22 @@
        as Silver or Bronze if $Send alone earns it. One re-checked and not restored (ogRechecked) is never said to have sold
        $Send: which coin went was never recorded. */
     if (g.ogRevoked && g.ogRestorePending) return '<div class="og-block og-block-lost"><span class="og-block-badge">⏳</span><div class="og-block-body"><b>OG status removed — being re-checked once.</b> '
-      + 'Your badge was removed while OG still needed both $Send and $GWC to keep. Since the beta ended, Silver and Bronze need only <b>$Send</b>, so it is being re-checked on-chain, on the wallets that were linked when it was removed (a wallet linked since doesn’t count): '
+      + 'Your badge was removed under an older rule, when a badge needed more than $Send to keep. Since the beta ended, Silver and Bronze need only <b>$Send</b>, so it is being re-checked on-chain, on the wallets that were linked when it was removed (a wallet linked since doesn’t count): '
       + 'if they still hold $Send, held without a break since the badge was last checked, and your $Send buy earns Silver or Bronze ($100 of $Send bought with $10 of it still held at cost, the same standard as any badge), it comes back — with a notification. Gold and Diamond don’t.</div></div>';
     if (g.ogRevoked && g.ogRechecked) return '<div class="og-block og-block-lost"><span class="og-block-badge">🥀</span><div class="og-block-body"><b>OG status removed.</b> '
       + 'It was removed under the old rule, when selling out of either coin ended a badge, and was re-checked once on <b>$Send</b> alone: the wallets linked when it was removed don’t show everything a restore needs — $Send held without a break since it was last checked, a $Send buy that earns Silver or Bronze, and $100 of it bought — and a wallet linked since doesn’t count. '
       + 'It stays removed, with its Send Power bonus, and can’t be reclaimed.</div></div>';
     if (g.ogRevoked) return '<div class="og-block og-block-lost"><span class="og-block-badge">🥀</span><div class="og-block-body"><b>OG status removed.</b> '
-      + (ogSendOnlyTiers(camp)
-        ? 'Selling out of <b>$Send</b> ends an OG badge for good (selling only $GWC drops Gold or Diamond to Silver instead), and this account’s linked wallets were found holding none'
-        : 'OG requires holding <b>both</b> $Send and $GWC, and you sold out of one')
+      + 'Selling out of <b>$Send</b> ends an OG badge for good, and this account’s linked wallets were found holding none'
       + ' — your badge and its Send Power bonus are gone, and can’t be reclaimed.</div></div>';
     // Paused, not lost: wallets leaving, or coins moving out of them, took off what the badge needs, and no sale explains it (the server's ogOnLeave)
     if (Number(g.ogPausedTier) > 0) {
       const pt = Number(g.ogPausedTier), pn = pt === 4 ? 'Diamond' : pt === 3 ? 'Gold' : pt === 2 ? 'Silver' : 'Bronze';
       if (g.ogPausedMoved) return '<div class="og-block og-block-lost"><span class="og-block-badge">⏸ OG ' + pn + '</span><div class="og-block-body"><b>Your OG ' + pn + ' is paused.</b> '
-        + 'Your linked wallets don’t hold the coins it needs now. Moving them is not a sale: bring your <b>' + (pt >= 3 ? '$Send and $GWC' : '$Send') + '</b> back, or link the wallet they went to, and ' + pn + ' is back. '
+        + 'Your linked wallets don’t hold the coins it needs now. Moving them is not a sale: bring your <b>$Send</b> back, or link the wallet they went to, and ' + pn + ' is back. '
         + '<b>If your $Send was sold out, or is while it is paused, it ends for good.</b> No OG bonus is paid while it is paused.</div></div>';
       return '<div class="og-block og-block-lost"><span class="og-block-badge">⏸ OG ' + pn + '</span><div class="og-block-body"><b>Your OG ' + pn + ' is paused.</b> '
-        + 'It follows your wallets, and the wallets linked now don’t re-verify it on their own. Relink your <b>$Send</b> wallet and it is re-verified on-chain'
-        + (pt >= 3 ? ' — ' + pn + ' also needs its $GWC, not sold since it was paused; without that it comes back as Silver.' : '.')
+        + 'It follows your wallets, and the wallets linked now don’t re-verify it on their own. Relink your <b>$Send</b> wallet and it is re-verified on-chain.'
         + ' <b>Sell out of $Send while it is paused and it ends for good.</b> Moving it is not selling. No OG bonus is paid while it is paused.</div></div>';
     }
     // ogDq is one bit for the whole account: it says at least one wallet was ruled out by the dump
@@ -541,7 +525,7 @@
     // named a single cause and a single remedy, both of which could be wrong for the reader, and the
     // remedy pointed at a purchase, which is not something this site tells anyone to make.
     if (g.ogDq) return '<div class="og-block og-block-lost"><span class="og-block-badge">⚠️</span><div class="og-block-body"><b>One of your wallets didn’t meet the OG standard.</b> It bought inside a window, but it sold its whole holding to nothing inside its first month <b>and</b> holds less now than it did at the end of that month. That is not the only thing OG needs — it also requires '
-      + (ogSendOnlyTiers(camp) ? 'having bought <b>$Send</b> and still holding it (Gold and Diamond needed <b>both</b> $Send and $GWC)' : 'having bought <b>both</b> $Send and $GWC and still holding both')
+      + 'having bought <b>$Send</b> and still holding it'
       + '. Nothing here is permanent: your wallets are re-read from the chain on a schedule while the windows are open.</div></div>';
     // No badge, nothing lost: say which window is open and what it pays, from the server's own clock.
     // Every number here is the campaign the server serves — none is written into this file.
@@ -558,12 +542,9 @@
            the sentence that matters (what you have to do) into the middle of a paragraph. The full
            ladder is in the rulebook below, which is where a ladder belongs. */
         + '<div class="og-block-body"><b>The OG ' + esc(name) + ' window is open' + (left ? ' — it closes in ' + left : '') + '.</b> '
-        + (ogNeeds(c, c.tierNow).length > 1
-          ? 'A wallet that got into <b>both $Send and $GWC</b> before it shuts, and keeps holding both, earns a permanent badge and <b>' + mult + '× Send Power</b> on everything. '
-            + (ogSendOnlyTiers(c) ? 'Sell out of $GWC and it drops to Silver on $Send alone; sell out of $Send and it’s gone for good. Not a reason to buy.' : 'Sell out of either and it’s gone for good. Not a reason to buy.')
-          // this tier needs $Send alone: any buy of it before the close counts, one made during the beta too
-          : 'A wallet that bought <b>$Send</b> before it shuts (a buy from during the beta counts too) and keeps holding it earns a permanent badge and <b>' + mult + '× Send Power</b> on everything — $GWC isn’t needed. '
-            + 'Sell out of $Send and it’s gone for good. Not a reason to buy.')
+        // an open tier needs $Send alone: any buy of it before the close counts, one made during the beta too
+        + 'A wallet that bought <b>$Send</b> before it shuts (a buy from during the beta counts too) and keeps holding it earns a permanent badge and <b>' + mult + '× Send Power</b> on everything. '
+        + 'Sell out of $Send and it’s gone for good. Not a reason to buy.'
         + '</div></div>';
     }
     return '';
@@ -674,7 +655,7 @@
       '</div>' +
       '<div class="relic-name">' + d.emoji + ' ' + esc(d.name) + '</div>' +
       '<div class="relic-meta">Diamond Lv <b>' + d.level + '</b> / ' + d.maxLevel + ' · gives <b>×' + d.factor.toFixed(1) + '</b> hold boost</div>' +
-      (gwcAlonePaused(h) ? '<div class="relic-meta">⏸ $GWC clock paused at ' + Math.floor(h.gwcDays || 0) + ' days — once your linked wallets clear the $' + (h.minHoldUsd || 100) + '-bought floor in $GWC again, it counts double again</div>' : '') +
+      (gwcLock(h) ? '<div class="relic-meta">🔒 $GWC clock locked in: its days keep counting double</div>' : '') +
       '<div class="gd-bar relic-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + (maxed ? 100 : diaPct) + '" aria-valuetext="' + barText + '" aria-label="Progress to next Diamond tier">' +
         '<div class="gd-fill" data-fill="' + (maxed ? 100 : diaPct) + '" style="width:0"></div>' +
         '<span class="gd-text">' + barText + '</span>' +
@@ -694,11 +675,11 @@
           '<h3 class="eng-h">🏦 The Vault</h3>' +
           '<p class="modal-note" style="margin:0.3rem 0 0.7rem;">' + (hasWallet
             ? (h.streakStart
-              ? 'Your linked wallets don’t clear <b>$' + floor + ' bought</b> (with $' + heldMin(h) + ' of it still held at cost) in $SEND or $GWC right now, so the Holder Boost pays nothing until they do again.'
-              : 'Your linked wallets don’t clear <b>$' + floor + ' bought</b> (with $' + heldMin(h) + ' of it still held at cost) in $GWC right now, so your $GWC streak waits. Clearing it in $GWC picks the streak up again; clearing it in $SEND starts a new streak and brings the Holder Boost back.')
+              ? 'Your linked wallets don’t clear <b>$' + floor + ' bought</b> (with $' + heldMin(h) + ' of it still held at cost) in $SEND right now, so the Holder Boost pays nothing until they do again.'
+              : 'Your linked wallets don’t clear <b>$' + floor + ' bought</b> of $SEND right now, so the Holder Boost waits. Clearing it starts a new streak.')
             : h.streakStart
-              ? 'No wallet is linked right now, so the Holder Boost pays nothing until linked wallets clear <b>$' + floor + ' bought</b> of $SEND or $GWC again.'
-              : 'No wallet is linked right now. Your $GWC streak picks up again once linked wallets clear <b>$' + floor + ' bought</b> of $GWC; clearing it in $SEND starts a new streak and brings the Holder Boost back.') + '</p>' +
+              ? 'No wallet is linked right now, so the Holder Boost pays nothing until linked wallets clear <b>$' + floor + ' bought</b> of $SEND again' + (gwcLock(h) ? ', or until you relink any wallet: your $GWC part is locked into this account.' : '.')
+              : 'No wallet is linked right now, so the Holder Boost waits.' + (gwcLock(h) ? ' Your $GWC part is locked into this account: relink any wallet and it pays again.' : '')) + '</p>' +
           '<div class="lock-btns">' +
             (hasWallet ? '' : '<button class="btn btn-primary btn-sm js-connect" type="button" data-tip="Jumps to the Security panel to link a wallet">Connect wallet 🔗</button>') +
             '<button class="btn btn-ghost btn-sm js-refresh" type="button" data-tip="Re-reads your linked wallets on-chain and redraws this dashboard">↻ Refresh holdings</button>' +
@@ -715,8 +696,8 @@
         '<h3 class="eng-h">Holder Boost locked</h3>' +
         '<p class="modal-note" style="margin:0.3rem 0 0.7rem;">' +
           (hasWallet
-            ? 'A coin joins a boost that multiplies <b>every point</b> you earn once your linked wallets show <b>$' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of it bought</b> ($SEND or $GWC; a buy counts after 24 hours held) with $' + heldMin(h) + ' of that cost still held — then it climbs the longer you go without selling. Refresh re-reads your wallets.'
-            : 'The boost multiplies <b>every point</b> you earn once linked wallets show <b>$' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of $SEND or $GWC bought</b>, with $' + heldMin(h) + ' of it still held — and grows the longer you diamond-hand.') +
+            ? 'The boost multiplies <b>every point</b> you earn once your linked wallets show <b>$' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of $SEND bought</b> (a buy counts after 24 hours held) with $' + heldMin(h) + ' of that cost still held — then it climbs the longer you go without selling. Refresh re-reads your wallets.'
+            : 'The boost multiplies <b>every point</b> you earn once linked wallets show <b>$' + ((g.rules && g.rules.holdFloorUsd) || 100) + ' of $SEND bought</b>, with $' + heldMin(h) + ' of it still held — and grows the longer you diamond-hand.') +
         '</p>' +
         '<div class="lock-btns">' +
           (hasWallet ? '' : '<button class="btn btn-primary btn-sm js-connect" type="button" data-tip="Jumps to the Security panel to link a wallet">Connect wallet 🔗</button>') +
@@ -734,16 +715,15 @@
     const supplyTerm = splitKnown ? supplyTermOf(h) : 10 * scorePct;
     const vaultInner = splitKnown
       ? tokenRow('$SEND', 'send', h.sendTok || 0, p.send) +
-        tokenRow('$GWC', 'gwc', h.gwcTok || 0, p.gwc) +
+        (gwcLock(h) ? tokenRow('$GWC', 'gwc', gwcLock(h).tokens, p.gwc) + '<p class="modal-note vault-lock">🔒 Locked in ' + lockDay(h) + ': what $GWC gave you stays yours. Selling or moving it takes nothing away; buying more adds nothing.</p>' : '') +
         /* The weighted, QUALIFYING percentage — the one that actually produces the number beside it.
            scorePct is the raw combined %, unweighted and with no floor applied, so pairing it with the
            supply term read as an equation that does not hold: 0.150% × 10 is 1.5, not 3.9. */
-        '<div class="vault-foot">Together <b>' + pctFmt(supplyTerm / 10) + '%</b> weighted ($GWC counts ×' + GWC_W +
+        '<div class="vault-foot">Together <b>' + pctFmt(supplyTerm / 10) + '%</b> that counts' + (gwcLock(h) ? ' (locked $GWC ×' + GWC_W + ')' : '') +
           (dustedCoins(h).length ? ', and your ' + dustedCoins(h).join(' and ') + ' sits under the $' + ((g.rules && g.rules.holdFloorUsd) || 100) + '-bought floor so it counts for nothing' : '') +
-          ') → feeds your <b>×' + supplyTerm.toFixed(1) + '</b> supply boost</div>'
+          ' → feeds your <b>×' + supplyTerm.toFixed(1) + '</b> supply boost</div>'
       : '<div class="vtok"><span class="token-emblem send vtok-emblem" aria-hidden="true">$</span><div class="vtok-body"><div class="vtok-line"><span class="vtok-amt">' + compact(h.sendTok || 0) + '</span> <span class="vtok-sym">$SEND</span></div></div></div>' +
-        '<div class="vtok"><span class="token-emblem gwc vtok-emblem" aria-hidden="true">$</span><div class="vtok-body"><div class="vtok-line"><span class="vtok-amt">' + compact(h.gwcTok || 0) + '</span> <span class="vtok-sym">$GWC</span></div></div></div>' +
-        '<div class="vault-foot">You hold <b>' + pctFmt(scorePct) + '%</b> of combined supply → <b>×' + supplyTerm.toFixed(1) + '</b> supply boost · <button class="gobj-link js-refresh" type="button" data-tip="Re-reads your wallets on-chain to fill in the per-token split">Refresh to see your $SEND / $GWC split</button></div>';
+        '<div class="vault-foot">You hold <b>' + pctFmt(scorePct) + '%</b> of combined supply → <b>×' + supplyTerm.toFixed(1) + '</b> supply boost · <button class="gobj-link js-refresh" type="button" data-tip="Re-reads your wallets on-chain to fill in the per-token split">Refresh to see what counts</button></div>';
     return '<div class="engine engine-live">' +
       '<div class="vault">' +
         '<h3 class="eng-h">🏦 The Vault</h3>' +
@@ -1173,17 +1153,15 @@
         (ok ? 'clears the $' + floor + '-bought floor · counting.' : 'under the $' + floor + '-bought floor, so it counts for nothing.') + figs(b) + worth + '</span></li>';
     };
     const floorRows = h
-      ? '<ul class="rekt-list">' + q('$SEND', h.sendUsd, h.sendQualifies, bought.SEND) + q('$GWC', h.gwcUsd, h.gwcQualifies, bought.GWC) + '</ul>'
+      ? '<ul class="rekt-list">' + q('$SEND', h.sendUsd, h.sendQualifies, bought.SEND) + (gwcLock(h) ? '<li class="rekt-row rekt-row-ok"><span class="rekt-dot" aria-hidden="true">🔒</span><span><b>$GWC</b> — locked in ' + lockDay(h) + ' · counting, whatever you do with it.</span></li>' : '') + '</ul>'
       : '<p class="rekt-p">No holdings read yet — link a wallet and tap <b>Refresh holdings</b> to see where you stand against the floor.</p>';
     return '<section class="rekt-card" aria-labelledby="rekt-revoke-h">' +
       '<div class="rekt-head"><h4 class="rekt-h" id="rekt-revoke-h">💔 Revoked, not drained</h4></div>' +
       '<p class="rekt-lede">Some things are not taken a percent at a time. They are simply gone the moment the thing they were based on stops being true.</p>' +
       '<ul class="rekt-list">' +
         '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Sell, and your Diamond Level resets to zero.</b> A sale is a market sell from one of your linked wallets, a wallet you unlinked, or a wallet you sent the coins to. The streak is what the tier measures, so selling ends it — and the factor it was applying to your whole Holder Boost goes with it. Moving coins to another wallet is not a sale and never resets it.</span></li>' +
-        // by tier, as the server's ogSoldOut revokes (campaign.needs); a payload without `needs` is the older rule, where every tier needed both
-        '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span>' + (ogSendOnlyTiers(g.ogCampaign)
-          ? '<b>Sell out entirely of $SEND and your OG badge is revoked for good.</b> Sell out of $GWC alone and a Gold or Diamond badge drops to Silver on $SEND alone — Gold and Diamond don’t come back; Silver and Bronze never needed $GWC.'
-          : '<b>Sell out of either $SEND or $GWC entirely and the OG badge is revoked for good.</b>') +
+        // as the server's ogSoldOut revokes (campaign.keeps): $SEND alone, every tier
+        '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Sell out entirely of $SEND and your OG badge is revoked for good.</b>' +
           ' It cannot be re-earned. Moving coins is not a sale, and neither is unlinking a wallet: the badge pauses what your linked wallets can’t show, and bringing the coins back, or relinking the wallet, brings it back.</span></li>' +
         '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Sell a community’s token (or move it out) until your linked wallets no longer clear the $' + floor + '-bought floor in it, and that community’s ' + (rules.communityMult || 10) + '× is revoked,</b> along with your standing in it. Membership is re-checked from the chain, not taken on trust.</span></li>' +
         '<li class="rekt-row"><span class="rekt-dot" aria-hidden="true">▲</span><span><b>Let a holdings check go stale and every holding-based boost pays 1× until it is re-read.</b> Not a punishment — the site will not quote a multiplier it has not verified.</span></li>' +
@@ -1287,9 +1265,9 @@
         (b && b.fresh && b.spentUsd != null ? '$' + Number(b.spentUsd).toFixed(2) + ' bought · ' : '') + (usd == null ? 'worth now unknown' : 'worth $' + Number(usd).toFixed(2) + ' now, which decides nothing'),
         ok === false ? 'bad' : ok ? 'ok' : '');
       items.push(floorRow('$SEND', h.sendQualifies, h.sendUsd, bv.SEND));
-      items.push(floorRow('$GWC', h.gwcQualifies, h.gwcUsd, bv.GWC));
+      if (gwcLock(h)) items.push(recDt('$GWC', '🔒 Locked in', compact(gwcLock(h).tokens) + ' held on ' + lockDay(h) + ' · keeps counting', 'ok'));
       items.push(recDt('No-sell streak', days(h.holdDays), 'the clock the Diamond tier reads'));
-      items.push(recDt('$GWC streak', days(h.gwcDays), 'counts double toward the tier'));
+      if (gwcLock(h)) items.push(recDt('$GWC streak', days(h.gwcDays), 'locked in · counts double toward the tier'));
       if (h.diamond) items.push(recDt('Diamond tier', (h.diamond.emoji || '💎') + ' Lv ' + h.diamond.level, esc(h.diamond.name || '')));
       items.push(recDt('Holdings read', h.fresh ? 'Fresh' : 'Stale', h.fresh ? 'boosts are live' : 'boosts pay 1× until re-read', h.fresh ? 'ok' : 'bad'));
     }
@@ -1304,9 +1282,7 @@
     items.push(recDt('Wallets linked', nf(g.wallets || 0), (g.wallets || 0) === 0 ? 'boosts need at least one' : 'read-only: a signature or a burn proved each', (g.wallets || 0) === 0 ? 'bad' : ''));
     items.push(recDt('Participation', g.holderVerified ? 'Verified' : 'Read-only', g.holderVerified ? 'you can do everything' : 'prove your bags to act', g.holderVerified ? 'ok' : 'bad'));
 
-    if (g.og && g.ogRequal) items.push(recDt('OG badge', '⏳ ' + esc(g.ogTierName || ''), 'no $GWC left — moving to Silver on $Send alone, paid nothing meanwhile', 'bad'));
-    else if (g.og) items.push(recDt('OG badge', '🏅 ' + esc(g.ogTierName || ''), (g.ogBonus || 1) + '× — ' + (ogNeeds(g.ogCampaign, Number(g.ogTier || g.og) || 0).length > 1 && ogSendOnlyTiers(g.ogCampaign) ? 'drops to Silver if you sell out of $GWC, revoked if you sell out of $Send' : 'revoked if you sell out')
-      + (Number(g.ogPausedTier) > (Number(g.ogTier) || 0) ? '; ' + (Number(g.ogPausedTier) === 4 ? 'Diamond' : 'Gold') + (g.ogPausedMoved ? ' paused until your $GWC is back in a linked wallet' : ' paused until you relink the wallet holding its $GWC') : '')));
+    if (g.og) items.push(recDt('OG badge', '🏅 ' + esc(g.ogTierName || ''), (g.ogBonus || 1) + '× — revoked if you sell out of $Send'));
     else if (g.ogRevoked) items.push(recDt('OG badge', 'Revoked', g.ogRestorePending ? 'removed under the old both-coins rule — being re-checked once' : g.ogRechecked ? 'removed under the old rule — re-checked once, not restored' : 'no $Send left in your wallets — it cannot come back', 'bad'));
     else if (Number(g.ogPausedTier) > 0) items.push(recDt('OG badge', 'Paused', g.ogPausedMoved ? 'back when your coins are in a linked wallet again' : 'relink your $Send wallet to be re-verified', 'bad'));
 
@@ -1451,17 +1427,17 @@
     const state = !c ? '' : !c.open ? ' <b>Every window has now closed; no new OG badges are granted.</b>' : c.tierNow ? ' <b>Right now the ' + esc((c.name && c.name[c.tierNow]) || '').toLowerCase() + ' window is open.</b>' : '';
     const dm = c && c.diamond;
     const sendOnly = ogSendOnlyTiers(c);
-    const what = (t) => ogNeeds(c, t).length > 1 ? 'both' : '<b>$Send</b> — $GWC not needed —';
+    const what = (t) => ogNeeds(c, t).length > 1 ? 'both' : '<b>$Send</b>';
     const ogFloor = (g && g.rules && g.rules.holdFloorUsd) || 100;
     return '<p><b>🏅 OG — being early, four tiers.</b> ' + (sendOnly
-        ? 'Buy from the market and keep holding, and you earn a permanent OG badge and a Send Power multiplier. <b>Gold and Diamond needed both $Send and $GWC</b>; since the beta ended, <b>Silver and Bronze need only $Send</b>. A both-coins tier is the <b>lower</b> of your two coins’ tiers; the $Send-only tier is read from your earliest $Send buy and never goes above Silver; you get the higher of the two.'
+        ? 'Buy from the market and keep holding, and you earn a permanent OG badge and a Send Power multiplier. <b>Gold and Diamond needed both $Send and $GWC</b>, and both are closed; <b>Silver and Bronze need only $Send</b>. $GWC counts as it stood on ' + (c && c.frozen && c.frozen.GWC ? dt(c.frozen.GWC.at) : 'its freeze date') + ' and is locked in: nothing you do with it since changes a badge, and nothing bought since counts.'
         : 'Hold <b>both $Send and $GWC</b>, bought from the market, and keep holding both: you earn a permanent OG badge and a Send Power multiplier. There is <b>one standard</b>; only when you got in changes the size, and your tier is the <b>lower</b> of your two coins, because the rule is that you held both.')
       + state + '</p>' +
       '<ul>' +
         '<li><b>💎 Diamond — 20×.</b> Bought both in the first month of $GWC' + (dm ? ' (' + dt(dm.from) + ' – ' + dt(dm.until) + ')' : '') + ' <b>and</b> bought more of each than you sold that month, across all your linked wallets. That month is over, so Diamond is already decided by what happened on-chain then; a Gold badge that qualifies is upgraded on its own, and linking a wallet that qualifies replaces Gold with Diamond.</li>' +
         '<li><b>🥇 Gold — 10×.</b> Bought both before the beta ' + (c && c.closes && c.closes.gold && c.closes.gold <= Date.now() ? 'ended' : 'ends') + closes('gold') + '.</li>' +
         (sendOnly
-          ? '<li><b>🥈 Silver — 5×.</b> Bought ' + what(2) + ' any time before Silver closes, 90 days after the beta ended' + closes('silver') + '. A $Send buy from during the beta counts here too: without $GWC it is Silver, never Gold.</li>' +
+          ? '<li><b>🥈 Silver — 5×.</b> Bought ' + what(2) + ' any time before Silver closes, 90 days after the beta ended' + closes('silver') + '. A $Send buy from during the beta counts here too.</li>' +
             '<li><b>🥉 Bronze — 3×.</b> Bought ' + what(1) + ' after Silver closes and before $GWC turns one year old' + closes('bronze') + '.</li>'
           : '<li><b>🥈 Silver — 5×.</b> Bought both in the 90 days after the beta ended' + closes('silver') + '.</li>' +
             '<li><b>🥉 Bronze — 3×.</b> Bought both before $GWC turns one year old' + closes('bronze') + '.</li>') +
@@ -1470,9 +1446,9 @@
         '<li><b>💵 $' + ogFloor + ' bought, since 18 November 2026.</b> What the tier needs is $' + ogFloor + ' of each coin bought across your linked wallets (a buy counts once its coins were held 24 hours), with $' + heldMin(g && g.holder) + ' of that cost still held — ' + (sendOnly ? 'both coins for Diamond and Gold, $Send for Silver and Bronze' : 'both coins') + '. A coin’s date is its earliest counted buy; coins sent to you set an earlier one only when they carry $' + ogFloor + ' of the original buy’s cost. Linking a wallet asks again and only ever raises a tier. Today’s price never decides it, and no badge is lost by this rule — only by selling out.</li>' +
         '<li><b>Two things disqualify a wallet, the same way in every window:</b> if it dumped its whole holding to nothing inside its own first month <b>and</b> it holds less today than it did at the end of that month, it earns nothing. A wallet that sold out but bought back past where it stood keeps its place.</li>' +
         (sendOnly
-          ? '<li><b>Sell out entirely of $Send, ever, and the badge is revoked for good.</b> Sell out of $GWC alone and a Gold or Diamond badge drops to Silver — what the $Send it was earned on, bought before the beta ended, earns on its own — and Gold and Diamond don’t come back. Badges removed before this rule are re-checked once, on the wallets linked when they were removed, and restored as Silver or Bronze where $Send alone earns it.'
+          ? '<li><b>Sell out entirely of $Send, ever, and the badge is revoked for good.</b> Selling $GWC takes nothing from a badge. Badges removed before this rule are re-checked once, on the wallets linked when they were removed, and restored as Silver or Bronze where $Send alone earns it.'
           : '<li><b>Sell out of either coin entirely, ever, and the badge is revoked for good.</b>') +
-        ' The badge follows your wallets: unlink the one holding a coin it needs and that part pauses until you relink it. Moving a coin out of them pauses it the same way until the coin is back; only selling out ends it. Everything is read from the chain, and a read that cannot be completed is retried rather than guessed — nobody loses a badge to an outage.</li>' +
+        ' The badge follows your wallets: unlink the one holding your $Send and it pauses until you relink it. Moving your $Send out pauses it the same way until it is back; only selling out ends it. Everything is read from the chain, and a read that cannot be completed is retried rather than guessed — nobody loses a badge to an outage.</li>' +
       '</ul>';
   }
   /* The two community ladders, printed from the server's own tables. Before this, the community-XP rates
@@ -1510,10 +1486,11 @@
       '<div class="grules-body">' +
         '<p><b>🪙 Send Power (points).</b> You earn points for doing things on the site — posting, reacting, commenting, following, tracking wallets, connecting your wallet, showing up daily, and swapping. Each action is capped per day so it stays fair for everyone — and everything that is not Send Call performance shares <b>one ceiling of ' + nCap(R.socialDayCap, 73762) + ' Send Power per rolling 24 hours</b>, whatever your boosts. No single award can exceed <b>' + nCap(R.eventCap, 73762) + '</b> either. Boosts pay in full on calls held in profit; that is the fast lane.</p>' +
         '<p><b>🏆 Levels — infinite, exponential.</b> Points level you up on an exponential curve: early levels are quick, and each new level costs about <b>10% more Power than the last</b>, forever — there is <b>no level cap</b> (Level 10 ≈ 1,150 · Level 50 ≈ 101,000 · Level 99 ≈ 13,000,000 · Level 100 ≈ 14,400,000 · and it keeps climbing). Level 100 makes you the <b>Biggest Sender 👑</b>; beyond that lie <b>Send Deity ✨</b>, <b>Eternal Sender ♾️</b> and higher.</p>' +
-        '<p><b>🔥 Holder Boost.</b> Hold $SEND / $GWC and <b>every</b> point you earn is multiplied. Your boost is <b>1 + (Supply boost × Diamond boost)</b>:</p>' +
+        '<p><b>🔥 Holder Boost.</b> Hold $SEND and <b>every</b> point you earn is multiplied. Your boost is <b>1 + (Supply boost × Diamond boost)</b>:</p>' +
         '<ul>' +
-          '<li><b>📊 Supply boost — +10× for each 1% of supply you hold, and $GWC counts ×3.</b> Your %SEND and %GWC add together, with <b>$GWC weighted 3×</b> (so 1% of $GWC ≈ +30×, 1% of $SEND ≈ +10×) — $GWC is the Generational Wealth Coin, so holding it moves your Power the most.</li>' +
-          '<li><b>💎 Diamond boost — for holding without ever selling, and holding $GWC counts double.</b> The longer you hold, the higher your <b>Diamond Level</b> climbs through 11 tiers (Paper Grip → … → 👑 Immortal Diamond, 0 days up to ~2 years). <b>Every day you hold $GWC counts as two</b> toward your level, so diamond-handing $GWC levels you up twice as fast. Each tier multiplies your supply boost further — <b>up to ×100</b> at Immortal Diamond.</li>' +
+          '<li><b>📊 Supply boost — +10× for each 1% of $SEND supply you hold.</b></li>' +
+          '<li><b>💎 Diamond boost — for holding without ever selling.</b> The longer you hold, the higher your <b>Diamond Level</b> climbs through 11 tiers (Paper Grip → … → 👑 Immortal Diamond, 0 days up to ~2 years). Each tier multiplies your supply boost further — <b>up to ×100</b> at Immortal Diamond.</li>' +
+          '<li><b>🔒 $GWC, if you had it before we sunset it, is locked into your account.</b> It keeps its ×3 supply weight and its double days. Selling or moving it takes nothing away; buying it now adds nothing.</li>' +
           '<li>The two combine as <b>1 + (supply × diamond)</b>, with <b>no cap</b> — big bags held long enough scale your boost without limit.</li>' +
           '<li>Your Diamond Level and boost <b>reset the moment you sell</b> — from one of your linked wallets, a wallet you unlinked, or a wallet you sent the coins to. That\'s what makes it a <i>diamond hands</i> reward. Moving coins to another wallet is not selling: it never resets the streak, which only pauses while your linked wallets don’t clear the $100-bought floor in that coin — $100 of it bought (a buy counts once held 24 hours), $10 of that cost still held, since 18 November 2026. A lower price never pauses it, and only a sale resets it. They also pause if we haven\'t re-checked your holdings in a day; open your profile or tap <b>Refresh holdings</b> to keep them live.</li>' +
         '</ul>' +
@@ -1563,7 +1540,7 @@
     }
     const boostLine = a.diamondLevel > 0
       ? '💎 Diamond Lv ' + a.diamondLevel + ' → your daily limit is boosted <b>×' + a.boost + '</b> (2<sup>' + a.diamondLevel + '</sup>)'
-      : 'Hold $SEND / $GWC to climb Diamond levels — each level <b>doubles</b> your daily Send Calls (×2 per level).';
+      : 'Hold $SEND to climb Diamond levels — each level <b>doubles</b> your daily Send Calls (×2 per level).';
     return '<div class="g-callcap">' +
       '<div class="gcc-head"><span class="gcc-title">📣 Send Calls today</span>' +
         '<span class="gcc-count"><b>' + a.used + '</b> / ' + a.limit + '</span></div>' +
@@ -1661,7 +1638,6 @@
       /* every one of these is READ from the payload, and each says what its own body says — a summary
          that contradicts the section under it is worse than no summary at all */
       og: g.ogRevoked ? (g.ogRestorePending ? 'Removed under the old both-coins rule — being re-checked once' : g.ogRechecked ? 'Removed under the old rule — re-checked once, not restored' : 'Revoked — no $Send left in your wallets, and it cannot come back')
-        : tier && g.ogRequal ? (g.ogTierName || 'OG') + ' · no $GWC left — moving to Silver on $Send alone'
         : !tier && Number(g.ogPausedTier) > 0 ? (g.ogPausedMoved ? 'Paused — back when your coins are in a linked wallet again' : 'Paused — relink your $Send wallet to be re-verified')
         : tier ? (g.ogTierName || 'OG') + ' · ' + (em.og > 1 ? em.og + '× live on everything' : (Number(g.ogBonus) || 1) + '× — paused until your holdings are re-read')
         : (g.ogCampaign && g.ogCampaign.open ? 'Not earned yet — the windows are still open' : 'The windows have closed'),
@@ -1670,7 +1646,7 @@
         : (allComms ? allComms + ' joined · none live yet' : 'None joined yet'),
       boost: em.holder > 1 ? 'Your Holder Boost pays ' + em.holder.toFixed(2) + '× of a ⚡' + m.toFixed(2) + '× stack'
         : pausedHold(h) ? 'Paused — your linked wallets don’t clear the $' + (h.minHoldUsd || 100) + '-bought floor now; only a sale resets it, so your days wait'
-        : (h && h.streakStart ? 'Paused — refresh to re-verify your bags' : 'Locked — no qualifying $SEND or $GWC yet'),
+        : (h && h.streakStart ? 'Paused — refresh to re-verify your bags' : 'Locked — no qualifying $SEND yet'),
       eq: 'Every term in your ⚡ boost, and what each one adds',
       calls: a ? (a.readOnly ? 'Paused while your account is read-only' : a.remaining + ' of ' + a.limit + ' Send Calls left in the last 24h') : '',
       loot: lootBlurb(g),

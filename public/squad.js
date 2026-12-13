@@ -84,7 +84,9 @@
     const level = xpBar('🏆 Squad level', li.level != null ? li.level : s.level, li.intoLevel, li.spanLevel, 'comm-xp-community');
     // membership → the one primary action, plus a badge that says how the server sees you right now
     let actions, badge = '';
-    if (!isMember()) {
+    if (!isMember() && s.closed) {
+      actions = '<p class="modal-note">👀 <b>Closed to new members.</b> Its members keep their place. <a href="/about#sunset">Why</a>.</p>';
+    } else if (!isMember()) {
       actions = '<button class="btn btn-primary comm-join-btn" id="sqd-join" type="button" data-tip="' + (gated() ? 'Joins after reading your linked wallets on-chain to check you hold what it takes' : 'Adds you to this squad — anyone with an account can join') + '">🛡️ Join this squad</button>';
     } else if (isOwner()) {
       badge = '<span class="comm-2x-badge" title="You started this squad. The person who starts a squad cannot leave it.">👑 Squad owner</span>';
@@ -191,6 +193,7 @@
   // the door to a private tab, in words: who can see it and what to do about it. The server refuses the
   // feed itself to anyone without a verified slot — this control is the door, not the lock.
   function lockedCopy(what) {
+    if (!isMember() && S.closed) return '🔒 <b>The ' + what + ' is for this squad’s members</b>, and it is closed to new ones.';
     if (!isMember()) return '🔒 <b>The ' + what + ' is for verified members of this squad.</b> It is never sent to anyone else. <b>Join above</b>' + (gated() ? ' — the squad reads your linked wallets on-chain (linked by a free signature, never a transaction — or a burn of any amount for a wallet that can’t sign) and checks they hold ' + esc((S.gate && S.gate.text) || 'what the gate takes') + '.' : ' — anyone with an account can.');
     return '⏸ <b>Your spot isn’t verified right now</b>, so the ' + what + ' is closed to you. <b>Re-verify above</b> — the squad re-reads your linked wallets on-chain' + (gated() ? ' for ' + esc(gateSym()) : '') + '.';
   }

@@ -264,6 +264,13 @@
      reads this same test, so the flag and the warning can never disagree. */
   const LP_UNLOCKED = ['lpUnlocked', 'LP not burned or locked', 'less than half of the pool’s LP is burned or in a locker, so whoever holds the rest can pull it'];
   const lpUnlocked = (f) => { if (!f || f.lpEmptied || f.lpOtherPool) return null; const b = f.lpBurnedPct, l = f.lpLockerPct; return b == null || l == null ? null : b + l < 50; };
+  /* A high trading tax is a caution flag on every token, $SEND and $GWC included (owner, 2026-12-13) — lib/contractfacts.js HIGH_TAX /
+     highTax / taxSay, word for word: 5% or more of a buy, a sell or a transfer; null (not read) is never a flag. */
+  const HIGH_TAX = ['highTax', 'High trading tax', 'the token takes 5% or more of a trade for itself'], TAX_FLAG_PCT = 5;
+  const highTax = (f) => { if (!f) return null; const main = f.transferFeePct !== undefined ? [f.transferFeePct] : [f.buyTax, f.sellTax]; if (main.concat(f.transferTax).some((x) => x != null && x >= TAX_FLAG_PCT - 1e-9)) return true; return main.some((x) => x == null) ? null : false; };
+  const taxPct = (x) => String(Math.round(x * 100) / 100) + '%';
+  const taxSay = (f) => { const parts = f.transferFeePct != null ? [taxPct(f.transferFeePct) + ' of every transfer'] : [[f.buyTax, 'a buy'], [f.sellTax, 'a sell'], [f.transferTax, 'a transfer']].filter(([x]) => x > 0).map(([x, w]) => taxPct(x) + ' of ' + w); return 'the token takes ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0]) + ' for itself'; };
+  const FACT_ICO = { lpUnlocked: '🔓', highTax: '💸' }, factIco = (k) => FACT_ICO[k] || '⚠️';   // the emoji a contract fact's chip and line carry
   // nobody holds a key to these: the zero address, 0x…dEaD and 0xdead…42069 (lib/contractfacts.js DEAD_ADDRS)
   const DEAD_ADDRS = new Set(['0x0000000000000000000000000000000000000000', '0x000000000000000000000000000000000000dead', '0xdead000000000000000042069420694206942069']);
   const isDead = (a) => DEAD_ADDRS.has(String(a || '').toLowerCase());
@@ -281,7 +288,9 @@
     if (!f) return [];
     // who read each one: the contract facts are the vendor's (or Solana's node); the LP's burned share is the chain's own read where it was
     const src = vendorSrc(p), lpSrc = f.lpBurnSource === 'chain' ? 'The chain’s own LP read' : 'GoPlus Security';
-    const lp = lpUnlocked(f) === true ? [{ k: LP_UNLOCKED[0], word: LP_UNLOCKED[1], say: LP_UNLOCKED[2], src: lpSrc }] : [];
+    // a renounced owner does not clear a tax: it means no owner can lower it
+    const tax = highTax(f) === true ? [{ k: HIGH_TAX[0], word: HIGH_TAX[1], say: taxSay(f) + (chainOf(p).slug !== 'solana' && renouncedReal(p) === true ? ', and ownership is renounced, so no owner can lower it' : ''), src }] : [];
+    const lp = tax.concat(lpUnlocked(f) === true ? [{ k: LP_UNLOCKED[0], word: LP_UNLOCKED[1], say: LP_UNLOCKED[2], src: lpSrc }] : []);
     if (chainOf(p).slug === 'solana') {
       const rev = solRevoked(f), out = [];
       if (rev === false) {
@@ -304,6 +313,9 @@
   /* Does this token clear the bar the reader actually set? Health, the flags they chose to hide, the
      signals they insisted were genuinely checked — the same predicate the board filters on, so the tag
      and the list can never disagree about what qualifies. */
+  const VIEW_ONLY = ['0x61339f11384dde4b2dc3a33e75b4dc23cc620f22'];
+  const viewOnlyOf = (p) => !!(p && p.token) && (p.chain || 'robinhood') === 'robinhood' && VIEW_ONLY.includes(String(p.token.address || '').toLowerCase());
+  const dexOf = (p) => (viewOnlyOf(p) ? null : (p.links && p.links.dex) || null);   // the pair's Dexscreener page, where there is one to hand out
   /* The SITE's own bar, as a named predicate rather than an expression buried in a branch. Everything
      in it is a thing we actually checked and that actually passed: the data was readable, the risk
      model's top tier, a full score, and a clean first block. */
@@ -858,7 +870,7 @@
     // count (vendorFacts): a strip that read "✔ No automatic red flags" over a blacklist was the PEPE case
     const flags = activeFlags(p), V = vendorFacts(p);
     const chips = flags.map(k => '<span class="np-flag np-flag--' + FLAG[k].sev + '">' + FLAG[k].ico + ' ' + esc(flagWord(k, p)) + '</span>')
-      .concat(V.map(x => '<span class="np-flag np-flag--warn">' + (x.k === 'lpUnlocked' ? '🔓 ' : '⚠️ ') + esc(x.word) + '<span class="sr-only"> — ' + esc(x.src || vendorSrc(p)) + ' reports it' + (rwaCountedOf(p) ? '' : '; not in the score') + '</span></span>'));
+      .concat(V.map(x => '<span class="np-flag np-flag--warn">' + factIco(x.k) + ' ' + esc(x.word) + '<span class="sr-only"> — ' + esc(x.src || vendorSrc(p)) + ' reports it' + (rwaCountedOf(p) ? '' : '; not in the score') + '</span></span>'));
     let inner = '';
     if (!chips.length) {
       inner = '<span class="np-flag np-flag--ok">✔ No automatic red flags — still DYOR</span>';
@@ -987,8 +999,10 @@
   /* ---------- expanded detail panel ---------- */
   function copyBtn(addr, label) { return '<button class="copy-btn" type="button" data-tip="Copies this address to your clipboard" data-copy="' + esc(addr) + '" aria-label="Copy ' + esc(label || 'address') + '">📋</button>'; }
   // "Pin to my wall" button HTML — appears on every token's on-chain detail (DEX list, Hot Feed, lookup, Send Call widget, popup). State/handler are set up at the top of the IIFE.
+  // a view-only coin (viewOnlyOf) gets no pin and no call button: a pin already on a wall keeps its button, to take it off
   function pinBtnHTML(p) {
     const on = isPinned(p.token.address);
+    if (!on && viewOnlyOf(p)) return '';
     return '<button class="np-pin btn btn-sm' + (on ? ' is-pinned' : '') + '" type="button" data-tip="' + (on ? PIN_TIP_ON : PIN_TIP_ADD) + '" data-pin="' + esc(p.token.address) + '" data-pair="' + esc(p.pair.address) + '" data-sym="' + esc(p.token.symbol) + '" data-name="' + esc(p.token.name) + '"' + (p.brand && p.brand.imageUrl ? ' data-logo="' + esc(p.brand.imageUrl) + '"' : '') + '>' + (on ? '💎 A Conviction Play' : '💎 Pin as Conviction Play') + '</button>';
   }
   /* 📣 Send Call straight from the DEX list row.
@@ -1000,7 +1014,7 @@
   const CALL_MIN_LIQ = 500;
   function callBtnHTML(p) {
     const liq = p.market && p.market.liquidityUsd;
-    if (!(liq != null && liq >= CALL_MIN_LIQ)) return '';
+    if (!(liq != null && liq >= CALL_MIN_LIQ) || viewOnlyOf(p)) return '';
     return '<button class="np-row-call" type="button" data-tip="Posts a permanent call on this token — a second tap confirms" data-call-ico="📣" data-call-token="' + esc(p.token.address) + '" data-call-sym="' + esc(p.token.symbol) + '"' +
       ' title="Make a Send Call on $' + esc(p.token.symbol) + '" aria-label="Make a Send Call on ' + esc(p.token.symbol) + '. Press once to confirm — a Send Call is permanent.">📣</button>';
   }
@@ -1009,6 +1023,7 @@
      rows already offer it. The shared [data-pin] handler picks it up — nothing new to wire. */
   function rowPinHTML(p) {
     const on = isPinned(p.token.address);
+    if (!on && viewOnlyOf(p)) return '';
     const sy = p.token.symbol ? '$' + p.token.symbol : 'this token';
     return '<button class="np-row-pin np-pin' + (on ? ' is-pinned' : '') + '" type="button" data-tip="' + (on ? PIN_TIP_ON : PIN_TIP_ADD) + '" data-pin-ico="1"' +
       ' data-pin="' + esc(p.token.address) + '" data-pair="' + esc(p.pair.address) + '" data-sym="' + esc(p.token.symbol) + '" data-name="' + esc(p.token.name) + '"' +
@@ -1116,7 +1131,7 @@
     }
     // Our own chart, drawn from this pair's Swap events, is the default: same underlying data every aggregator uses,
     // minus the tracking surface and the extra hop. Dexscreener's and CoinGecko's are a tap away, never loaded unasked.
-    const dex = p.links && p.links.dex;   // a stored snapshot can carry no link (the server drops any that is not plain http/https)
+    const dex = dexOf(p);   // a stored snapshot can carry no link (the server drops any that is not plain http/https)
     // the whole switch is what opens full screen (ChartFull, app.js): ours, or the outside chart picked, with the buttons to swap
     // a chain only Market Data reads (CHART_META) has a chart and no Scanner page; a v4 pool is a 32-byte id, drawn from GeckoTerminal on every chain
     const ch = CHART_META[p.chain] || chainOf(p), far = ch.slug !== 'robinhood' || /^0x[0-9a-f]{64}$/i.test(p.pair.address);
@@ -1301,7 +1316,7 @@
       let why = '<section class="np-why"><' + hx + ' class="np-why-h">' + (T.noScore ? 'What the automatic checks found' : (T.yours ? 'Why your settings say ' : 'Why we say ') + '<span class="np-verdict-word ' + T.cls + '">' + T.word + '</span>') + '</' + hx + '><ul class="np-why-list">';
       flags.forEach(k => { why += '<li class="np-why-' + (FLAG[k].sev === 'bad' ? 'bad' : 'warn') + '"><span aria-hidden="true">' + FLAG[k].ico + '</span> ' + esc(FLAG[k].say(p)) + '</li>'; });
       // another chain's contract powers (vendorFacts): found by the read, not in the score — said so, so the list and the number agree
-      V.forEach(x => { why += '<li class="np-why-warn"><span aria-hidden="true">' + (x.k === 'lpUnlocked' ? '🔓' : '⚠️') + '</span> ' + esc((x.src || vendorSrc(p)) + ' reports: ' + x.word + ' — ' + x.say + '. ' + (T.noScore ? 'The Contract card has the read.' : 'Not counted in the score; the Contract card has the read.')) + '</li>'; });
+      V.forEach(x => { why += '<li class="np-why-warn"><span aria-hidden="true">' + factIco(x.k) + '</span> ' + esc((x.src || vendorSrc(p)) + ' reports: ' + x.word + ' — ' + x.say + '. ' + (T.noScore ? 'The Contract card has the read.' : 'Not counted in the score; the Contract card has the read.')) + '</li>'; });
       return why + '</ul></section>';
     }
     if (T.noScore) return '<section class="np-why"><p class="np-why-clean">✔ None of the automatic checks tripped. They are built for memecoin risks and are not a rating of a real-world asset — the real-world-asset card has its issuer facts. Do your own research.</p></section>';
@@ -1468,7 +1483,7 @@
          a hazard on an action that can never be undone. The links stay: they belong with the contract. */
       '<div class="np-actions">' +
         '<a class="btn btn-sm btn-ghost" data-tip="Opens this token on the chain explorer in a new tab" href="' + esc(p.links.explorer) + '" target="_blank" rel="noopener nofollow">🔍 Explorer ↗</a>' +
-        (p.indexed && p.links.dex ? '<a class="btn btn-sm btn-ghost" data-tip="Opens this pair on Dexscreener in a new tab" href="' + esc(p.links.dex) + '" target="_blank" rel="noopener nofollow">📈 Chart ↗</a>' : '') +   // only a pair Dexscreener lists: a link to "not found" is no chart
+        (p.indexed && dexOf(p) ? '<a class="btn btn-sm btn-ghost" data-tip="Opens this pair on Dexscreener in a new tab" href="' + esc(dexOf(p)) + '" target="_blank" rel="noopener nofollow">📈 Chart ↗</a>' : '') +   // only a pair Dexscreener lists: a link to "not found" is no chart
       '</div>';
 
     return '<div class="np-body">' + brandHeadHTML(p) + auditHTML(p) + whyHTML(p) +
@@ -1492,7 +1507,7 @@
          actions the reader already had, gathered where the reading ends. */
       '<div class="np-body-actions">' +
         // the same Send Call pair every view of a token ends in — 📣 to the Wall, 🛡️ to your Send Squad when you are in one — opening the composer (compose.js)
-        (opts.hideCall || !(window.COMPOSE && COMPOSE.callRowHTML) ? '' : COMPOSE.callRowHTML(p.token.address, { cls: 'np-call-row', viewed: true })) +   // this card IS the full detail
+        (opts.hideCall || viewOnlyOf(p) || !(window.COMPOSE && COMPOSE.callRowHTML) ? '' : COMPOSE.callRowHTML(p.token.address, { cls: 'np-call-row', viewed: true })) +   // this card IS the full detail
         pinBtnHTML(p) +
         (window.Watchlist ? Watchlist.btnHTML(p, 'btn btn-sm btn-ghost np-watch-wide', true) : '') +
       '</div></div>';
@@ -1625,6 +1640,14 @@
       rows.push(['Cannot buy', yn(f.cannotBuy, 'yes — per GoPlus, buying is blocked', 'no')]);
       rows.push(['Buy tax', pct(f.buyTax)]); rows.push(['Sell tax', pct(f.sellTax)]);
       if (f.transferTax) rows.push(['Transfer tax', pct(f.transferTax)]);
+      /* Who the tax pays, and whether it can change — for every taxed token (owner, 2026-12-13). The wallet is the contract's own
+         answer (server.js taxWalletsRead), read on this chain; a contract that names none is said as that, never guessed. */
+      if (f.buyTax > 0 || f.sellTax > 0 || f.transferTax > 0) {
+        if (Array.isArray(f.taxTo)) rows.push(['Where the tax goes', f.taxTo.length
+          ? f.taxTo.map((w) => addrLinkHTML(p, w.address, 'the wallet this contract names for its tax') + esc(w.contract == null ? '' : kindWord(w.contract))).join(', ') + ' <small class="np-src">the contract’s own ' + esc(f.taxTo.map((w) => w.name + '()').join(', ')) + ', read on-chain</small>'
+          : 'the contract names no tax wallet this site can read <small class="np-src">read on-chain</small>']);
+        if (renouncedReal(p) === true) rows.push(['Can the tax change', f.slippageModifiable === true ? 'GoPlus reads a way to change it, but ownership is renounced, so no owner can use it' : 'no owner can change it — ownership is renounced, so it stays as it is']);
+      }
       rows.push(['Mintable', pw('mintable', 'yes — supply can grow', 'no')]);
       rows.push(['Blacklist', pw('blacklist', 'yes — wallets can be blocked', 'none')]);
       rows.push(['Pausable transfers', pw('pausable', 'yes', 'no')]);
@@ -1810,6 +1833,9 @@
   }
   /* where the Swap button would be, on a real-world asset counted on evidence: why there is none (owner, 2026-11-03) — and beside the
      button of a Robinhood token listed but not confirmed yet, who Robinhood says its Stock Tokens are not for, in Robinhood's words */
+  /* A coin this site shows but sells nowhere (lib/viewonly.js, swapkit.js VIEW_ONLY; owner, 2026-12-13): a plain line where the Swap
+     button would be, and no link to a page with a trade box. Its price, our chart, its safety facts and the explorer link stay. */
+  const viewOnlyHTML = (p) => (viewOnlyOf(p) ? '<p class="tkd-note tkd-viewonly">👀 <b>View only.</b> SendRH has no swap and no buy link for $GWC. <a href="/about#sunset">We’re sunsetting it to focus on $SEND</a>.</p>' : '');
   const rwaNoSwapHTML = (p) => (rwaCountedOf(p) ? '<p class="tkd-note tkd-rwa-noswap">🏛️ ' + esc(RWA_NOSWAP_SAY) + '</p>' : '');
   function rwaSwapNoteHTML(p) {
     if (!rwaIsRhj(p) || rwaCountedOf(p)) return '';
@@ -2073,7 +2099,7 @@
         '<div class="tkd-acts" role="group" aria-label="' + esc('What you can do with ' + (t.symbol ? '$' + t.symbol : 'this token')) + '">' +
           // 📣 to the Wall, and 🛡️ to your Send Squad when you are a verified member of one (compose.js adds that button as the row appears).
           // Send Calls, the watchlist and wall pins are the home chain's (their records are keyed by a Robinhood Chain address)
-          (opts.hideCall || foreignChain(p) || !(window.COMPOSE && COMPOSE.callRowHTML) ? '' : COMPOSE.callRowHTML(t.address, { cls: 'tkd-call', viewed: true })) +   // this IS the full detail
+          (opts.hideCall || foreignChain(p) || viewOnlyOf(p) || !(window.COMPOSE && COMPOSE.callRowHTML) ? '' : COMPOSE.callRowHTML(t.address, { cls: 'tkd-call', viewed: true })) +   // this IS the full detail
           (window.Watchlist && !foreignChain(p) ? Watchlist.btnHTML(p, 'btn btn-sm btn-ghost np-watch-wide', true) : '') +
           (foreignChain(p) ? '' : pinBtnHTML(p)) +
           (lk.explorer ? '<a class="btn btn-sm btn-ghost" data-tip="Opens this token on the chain explorer in a new tab" href="' + esc(lk.explorer) + '" target="_blank" rel="noopener nofollow">🔍 Explorer ↗</a>' : '') +
@@ -2082,7 +2108,7 @@
           // …none on a real-world asset counted on evidence on Robinhood Chain (owner, 2026-11-03): SwapKit gives no button for it, the server builds none
           (window.SwapKit && !opts.hideSwap && !ns ? SwapKit.buttonHTML(p) : '') +
         '</div>' +
-        (window.SwapKit && !opts.hideSwap ? (ns ? rwaNoSwapHTML(p) : rwaSwapNoteHTML(p)) : '') +   // in its place, why there is none; a Robinhood token not confirmed yet: who Robinhood says it is not offered to
+        (window.SwapKit && !opts.hideSwap ? (viewOnlyOf(p) ? viewOnlyHTML(p) : ns ? rwaNoSwapHTML(p) : rwaSwapNoteHTML(p)) : '') +   // in its place, why there is none; a Robinhood token not confirmed yet: who Robinhood says it is not offered to
         (foreignChain(p) ? '<p class="tkd-note tkd-chain-note">Send Calls, the watchlist and wall pins work with Robinhood Chain tokens; on ' + esc(chainOf(p).name) + ' the Scanner reads the profile.</p>' : '') +
       '</div>';
 
@@ -3266,7 +3292,7 @@
       '<div class="np-slide-rail" aria-label="Actions">' +
         (window.Watchlist ? Watchlist.btnHTML(p, 'np-rail-btn') : '') +
         '<button class="np-rail-btn np-feed-react" type="button" data-tip="Adds a private hype tap saved only in this browser" data-addr="' + esc(p.pair.address) + '">🚀<span class="sr-only">Hype this token — a private tap only you can see, not advice. </span><span class="np-rail-count">' + rocketLabel(p.pair.address) + '</span></button>' +
-        '<a class="np-rail-btn" data-tip="Opens this pair on Dexscreener in a new tab" href="' + esc(p.links.dex) + '" target="_blank" rel="noopener nofollow" aria-label="Open chart">📈</a>' +
+        (dexOf(p) ? '<a class="np-rail-btn" data-tip="Opens this pair on Dexscreener in a new tab" href="' + esc(dexOf(p)) + '" target="_blank" rel="noopener nofollow" aria-label="Open chart">📈</a>' : '') +
         '<a class="np-rail-btn" data-tip="Opens this token on the chain explorer in a new tab" href="' + esc(p.links.explorer) + '" target="_blank" rel="noopener nofollow" aria-label="Open explorer">🔍</a>' +
         '<button class="copy-btn np-rail-btn" type="button" data-tip="Copies the contract address to your clipboard" data-copy="' + esc(p.token.address) + '" aria-label="Copy contract address">📋</button>' +
         '<button class="np-rail-btn np-slide-expand" type="button" data-tip="Opens the full dashboard for this token" aria-label="Open the full dashboard">ℹ️</button>' +
@@ -3525,15 +3551,15 @@
   function runnerRow(r, i) {
     const logo = (r.brand && r.brand.imageUrl) ? '<img class="np-runner-logo-img" src="' + esc(r.brand.imageUrl) + '" alt="" loading="lazy" decoding="async">' : '<span class="np-runner-logo-none" aria-hidden="true">🪙</span>';
     const sym = r.symbol ? '$' + esc(r.symbol) : 'Token';
-    const pinOn = isPinned(r.token);
-    const pin = '<button class="np-pin np-runner-pin' + (pinOn ? ' is-pinned' : '') + '" type="button" data-tip="' + (pinOn ? PIN_TIP_ON : PIN_TIP_ADD) + '" data-pin-ico="1" data-pin="' + esc(r.token) + '"' + (r.pair ? ' data-pair="' + esc(r.pair) + '"' : '') + ' data-sym="' + esc(r.symbol || '') + '" data-name="' + esc(r.name || '') + '"' + (r.brand && r.brand.imageUrl ? ' data-logo="' + esc(r.brand.imageUrl) + '"' : '') +
+    const pinOn = isPinned(r.token), shown = viewOnlyOf({ token: { address: r.token } });
+    const pin = shown && !pinOn ? '' : '<button class="np-pin np-runner-pin' + (pinOn ? ' is-pinned' : '') + '" type="button" data-tip="' + (pinOn ? PIN_TIP_ON : PIN_TIP_ADD) + '" data-pin-ico="1" data-pin="' + esc(r.token) + '"' + (r.pair ? ' data-pair="' + esc(r.pair) + '"' : '') + ' data-sym="' + esc(r.symbol || '') + '" data-name="' + esc(r.name || '') + '"' + (r.brand && r.brand.imageUrl ? ' data-logo="' + esc(r.brand.imageUrl) + '"' : '') +
       (pinOn ? ' aria-label="' + sym + ' is one of your Conviction Plays" title="Convicted — one of your Conviction Plays (remove it from your profile)">📌</button>' : ' aria-label="Convict ' + sym + ' — pin to your wall" title="Convict — pin to your wall">📌</button>');
-    const chart = '<a class="np-runner-chart" href="https://dexscreener.com/robinhood/' + esc(r.pair || r.token) + '" target="_blank" rel="noopener nofollow" aria-label="Open ' + sym + ' chart in a new tab" title="Open chart ↗">📈</a>';
+    const chart = shown ? '' : '<a class="np-runner-chart" href="https://dexscreener.com/robinhood/' + esc(r.pair || r.token) + '" target="_blank" rel="noopener nofollow" aria-label="Open ' + sym + ' chart in a new tab" title="Open chart ↗">📈</a>';
     /* Send Call straight off a runner. Same permanence, so the same two-press confirm the DEX list uses — a
        call can never be edited or deleted, and one tap on a scrolling list is not consent. Hidden below the
        same liquidity floor the server enforces, so the button is never offered for a call that would be
        refused. Note this path skips the on-chain detail, so the call is honestly recorded as un-researched. */
-    const call = (r.liq != null && r.liq >= CALL_MIN_LIQ)
+    const call = (r.liq != null && r.liq >= CALL_MIN_LIQ && !shown)
       ? '<button class="np-runner-call np-row-call" type="button" data-tip="Posts a permanent call on this token — a second tap confirms" data-call-ico="🚀" data-call-token="' + esc(r.token) + '" data-call-sym="' + esc(r.symbol || '') + '"' +
         ' title="Make a Send Call on ' + sym + '" aria-label="Make a Send Call on ' + sym + '. Press once to confirm — a Send Call is permanent.">🚀</button>'
       : '';
@@ -3689,10 +3715,10 @@
     bundleSummaryHTML,   // bundlers.js redraws the bundler card with these when a read comes back
     bundleAsideHTML,
     // the red-fact rule as the page applies it — tests/contractfacts.mjs runs it beside lib/contractfacts.js's redFacts on the same profiles
-    redFactsOf: (p) => ({ found: vendorFacts(p).map((x) => x.k), neutralised: vendorNeutral(p).map((x) => x.k) }), VENDOR_EVM, OWNER_GATED: [...OWNER_GATED], DEAD_ADDRS: [...DEAD_ADDRS], LP_UNLOCKED,
+    redFactsOf: (p) => ({ found: vendorFacts(p).map((x) => x.k), neutralised: vendorNeutral(p).map((x) => x.k) }), VENDOR_EVM, OWNER_GATED: [...OWNER_GATED], DEAD_ADDRS: [...DEAD_ADDRS], LP_UNLOCKED, HIGH_TAX, TAX_FLAG_PCT, highTax, taxSay,
     verdictWordOf: (p) => { const v = verdictOf(p); return { word: v.word, vendor: /np-t-vendor/.test(v.cls || '') }; },   // the verdict the page gives — the same test runs it beside scanVerdict
     // a real-world asset counted on evidence (no score, no swap) — and the DEX row, the Hot Feed's test and a runner's figures, for tests/rwanoscore.mjs
-    rwaCountedOf, RWA_NOSCORE_WHY, RWA_NOSWAP_SAY, rowHTML, feedQualifies, saferOk, saferEmptyHTML, runnerMetricsHTML, passFilters: (p, f) => passFilters(p, Object.assign(defaultFilters(), f || {})),
+    viewOnlyOf, dexOf, viewOnlyHTML, rwaCountedOf, RWA_NOSCORE_WHY, RWA_NOSWAP_SAY, rowHTML, feedQualifies, saferOk, saferEmptyHTML, runnerMetricsHTML, passFilters: (p, f) => passFilters(p, Object.assign(defaultFilters(), f || {})),
   };
 
   /* Lazy-load the honeypot/contract read the first time its section is expanded. Attached on EVERY page,

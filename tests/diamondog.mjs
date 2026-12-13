@@ -4,6 +4,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { DB_PATH, ROOT, SERVER_JS } from './_paths.mjs';
 import { makeFakeBought } from './_ogfake.mjs';
@@ -56,8 +57,8 @@ try {
     && /return await grantDiamondUpgrade\(userId, best, held, \{ same, monthFrom, floor \}\);/.test(SRC)
     && /if \(!\(floor\.SEND === true && floor\.GWC === true\)\) \{/.test(SRC) && !/best\.(SEND|GWC)\.balWei/.test(SRC));
   /* revocation is by tier since 2026-11-17, and since the owner's "Drop to Silver" the same day a sell-out of $SEND ends Diamond
-     (and Gold) for good while a sell-out of $GWC alone drops them to what $SEND alone earns (tests/ogsilver.mjs runs both) */
-  check('Diamond (and Gold) need both coins; selling out of $SEND loses them for good, selling out of $GWC alone drops them (ogLoss)', /const OG_TIER_NEEDS = \{ 4: \['SEND', 'GWC'\], 3: \['SEND', 'GWC'\],/.test(SRC)
+     (and Gold) for good; a sell-out of $GWC dropped them to Silver until 2026-12-13, when its half was frozen (tests/ogsilver.mjs) */
+  check('Diamond (and Gold) were earned on both coins and are kept on $SEND alone since 2026-12-13; selling out of $SEND loses them for good', /const OG_TIER_NEEDS = \{ 4: \['SEND', 'GWC'\], 3: \['SEND', 'GWC'\],/.test(SRC) && /const OG_TIER_KEEPS = \{ 4: \['SEND'\], 3: \['SEND'\], 2: \['SEND'\], 1: \['SEND'\] \};/.test(SRC)
     && /if \(sendTok <= OG_DUST \|\| gwcTok <= OG_DUST\) ogAfterHolderRead\(userId, sendTok, gwcTok, was\);/.test(SRC)
     && /const loss = ogLoss\(sold\);\n\s+if \(loss === 'revoke'\) \{\n\s+db\.prepare\('UPDATE users SET og = 0, og_tier = 0, og_revoked = 1, og_requal = 0, og_lift = 0, og_paused_tier = 0, og_paused_at = 0 WHERE id = \?'\)/.test(SRC)
     && /return gone\.includes\('SEND'\) \? 'revoke' : 'drop';/.test(SRC));
@@ -85,10 +86,10 @@ try {
   check('  ...and the OG part of the boost is 20×', me.j && me.j.user && me.j.user.boost && me.j.user.boost.og === 20, JSON.stringify(me.j && me.j.user && me.j.user.boost));
   db.prepare('UPDATE holder_state SET gwc_tok = 0 WHERE user_id = ?').run(d.id);
   const sold = await api('/api/me', d.sid);
-  check('  ...and pays nothing while one coin reads empty', sold.j && sold.j.user && sold.j.user.boost && sold.j.user.boost.og === 1, JSON.stringify(sold.j && sold.j.user && sold.j.user.boost));
+  check('  ...and goes on paying 20× with every $GWC sold: its half is frozen (2026-12-13)', sold.j && sold.j.user && sold.j.user.boost && sold.j.user.boost.og === 20, JSON.stringify(sold.j && sold.j.user && sold.j.user.boost));
   db.prepare('UPDATE holder_state SET gwc_tok = 20000000, send_tok = 0 WHERE user_id = ?').run(d.id);
   const soldS = await api('/api/me', d.sid);
-  check('  ...whichever coin it is', soldS.j && soldS.j.user && soldS.j.user.boost && soldS.j.user.boost.og === 1, JSON.stringify(soldS.j && soldS.j.user && soldS.j.user.boost));
+  check('  ...and pays nothing while $SEND reads empty', soldS.j && soldS.j.user && soldS.j.user.boost && soldS.j.user.boost.og === 1, JSON.stringify(soldS.j && soldS.j.user && soldS.j.user.boost));
   // a Silver needs only $SEND since 2026-11-17: the same empty $GWC that stops Diamond's pay leaves Silver's 5×
   db.prepare('UPDATE users SET og_tier = 2 WHERE id = ?').run(d.id);
   db.prepare('UPDATE holder_state SET gwc_tok = 0, send_tok = 5000000 WHERE user_id = ?').run(d.id);
@@ -136,7 +137,7 @@ try {
     const OG_TIER = val(constSrc('OG_TIER')), OG_LAUNCH = val(constSrc('OG_LAUNCH')), OG_DIAMOND_MULT = val(constSrc('OG_DIAMOND_MULT'));
     const ENV0 = { OG_TIER, OG_LAUNCH, OG_TIER_CLOSE: { 3: C.closes && C.closes.gold, 2: C.closes && C.closes.silver, 1: C.closes && C.closes.bronze },
       OG_TIER_NAME: val(constSrc('OG_TIER_NAME')), OG_TIER_MULT: val(constSrc('OG_TIER_MULT'), { OG_DIAMOND_MULT, OG_BONUS: val(constSrc('OG_BONUS')) }),
-      OG_TIER_NEEDS: val(constSrc('OG_TIER_NEEDS')), OG_MIN_HOLD_USD: val(constSrc('MIN_HOLD_USD')) };
+      OG_TIER_NEEDS: val(constSrc('OG_TIER_NEEDS')), OG_TIER_KEEPS: val(constSrc('OG_TIER_KEEPS')), VO: createRequire(import.meta.url)('../lib/viewonly.js'), OG_MIN_HOLD_USD: val(constSrc('MIN_HOLD_USD')) };
     const PURE = ['ogTierForBuy', 'ogBetterScan', 'ogAccountTier', 'ogDiamondOk', 'ogLiftable', 'ogLiftWhat', 'ogReadDecides', 'ogClaimWallets', 'ogCapped',
       'ogGrantText', 'ogRevokedText', 'ogDropText', 'ogRestoreText', 'ogHeldThrough',
       // what checkOg and the lift reach since the 2026-11-18 OG review: the drop proven by the badge's own grant, the pause's continuity, their notes
