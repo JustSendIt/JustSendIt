@@ -4,7 +4,7 @@
    Both sites reach people through Cloudflare (the tunnel), and both ask people to sign with their wallets. Anyone who took
    over the Cloudflare account, or one of its API tokens, could change a page or a script on the way out (a Worker, a Snippet,
    a rewrite) without touching either server. This compares, once an hour at a random moment of it (owner, 2026-12-08: "do the check every hour randomly not every 15
-   minutes"; launchd com.justsendit.edgecheck wakes it every 5 minutes with `scheduled`, and it runs only when its hour's moment has come; `node
+   minutes"; launchd keeps com.justsendit.edgecheck running, scripts/stay.sh, which wakes this every 5 minutes with `scheduled`, and it runs only when its hour's moment has come; `node
    scripts/edgecheck.mjs install`, `uninstall`), each site's pages and every script and stylesheet they load, following ES
    module imports, as Cloudflare serves them (https://<site>) against the same file from the site's own server on this Mac
    (127.0.0.1): status, bytes (SHA-256), and on pages the security headers (CSP and the rest the server sets).
@@ -30,8 +30,9 @@ const HEADERS = ['content-security-policy', 'x-frame-options', 'x-content-type-o
 const MAX_FILES = 900, CONCURRENCY = 6, TIMEOUT_MS = 20000;
 
 if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
-  const uid = process.getuid(), pl = path.join(os.homedir(), 'Library/LaunchAgents', LABEL + '.plist');
-  try { execFileSync('launchctl', ['bootout', 'gui/' + uid + '/' + LABEL], { stdio: 'ignore' }); } catch {}
+  const uid = process.getuid(), lc = process.env.LAUNCHCTL || '/bin/launchctl', pl = path.join(os.homedir(), 'Library/LaunchAgents', LABEL + '.plist');
+  try { execFileSync(lc, ['bootout', 'gui/' + uid + '/' + LABEL], { stdio: 'ignore' }); } catch {}
+  for (let i = 0; i < 20; i++) { try { execFileSync(lc, ['print', 'gui/' + uid + '/' + LABEL], { stdio: 'ignore' }); } catch { break; } execFileSync('sleep', ['0.5']); }   // the one that was running has ended
   if (process.argv[2] === 'uninstall') { try { execFileSync('rm', ['-f', pl]); } catch {} console.log('edgecheck off'); process.exit(0); }
   writeFileSync(pl, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -41,6 +42,9 @@ if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
 	<string>${LABEL}</string>
 	<key>ProgramArguments</key>
 	<array>
+		<string>/bin/bash</string>
+		<string>${path.join(ROOT, 'scripts/stay.sh')}</string>
+		<string>300</string>
 		<string>${process.execPath}</string>
 		<string>${path.join(ROOT, 'scripts/edgecheck.mjs')}</string>
 		<string>scheduled</string>
@@ -49,6 +53,8 @@ if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
 	<string>${ROOT}</string>
 	<key>StartInterval</key>
 	<integer>300</integer>
+	<key>KeepAlive</key>
+	<true/>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>Nice</key>
@@ -60,7 +66,7 @@ if (process.argv[2] === 'install' || process.argv[2] === 'uninstall') {
 </dict>
 </plist>
 `);
-  execFileSync('launchctl', ['bootstrap', 'gui/' + uid, pl]);
+  execFileSync(lc, ['bootstrap', 'gui/' + uid, pl]);
   console.log('edgecheck on: ' + pl + ' (once an hour, at a random time)');
   process.exit(0);
 }
@@ -74,7 +80,7 @@ const SITES = process.env.EDGECHECK_SITES ? JSON.parse(process.env.EDGECHECK_SIT
 ];
 const DIR = process.env.EDGECHECK_DIR || path.join(ROOT, 'data');
 /* The schedule: one check in each clock hour, at a moment of it picked at random when the check before it ended (so nobody
-   watching the clock knows when the next one reads the edge). launchd wakes this every 5 minutes with `scheduled`; a wake
+   watching the clock knows when the next one reads the edge). scripts/stay.sh wakes this every 5 minutes with `scheduled`; a wake
    before the moment exits at once, having fetched nothing. A run by hand (no argument) checks now and leaves the schedule alone. */
 const HOUR = 3600e3, NEXT = path.join(DIR, '.edgecheck-next');
 const nextMoment = (t, rnd = Math.random()) => (Math.floor(t / HOUR) + 1) * HOUR + Math.floor(rnd * HOUR);

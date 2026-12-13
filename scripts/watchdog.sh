@@ -1,8 +1,8 @@
 #!/bin/bash
 # ===== watchdog.sh — keeps SendRH.com answering (owner, 2026-12-03: "Build the watchdog and fix automatically no need for the
 # alert", then "instead put all that info logs in the admin section") =====
-# launchd runs this every minute (com.justsendit.watchdog; `scripts/watchdog.sh install` sets that up, `uninstall` removes
-# it). Each run asks the server's /healthz on 127.0.0.1, 15 seconds at most. Three failed checks in a row restart the server
+# It runs every minute: launchd (com.justsendit.watchdog; `scripts/watchdog.sh install` sets that up, `uninstall` removes it)
+# keeps scripts/stay.sh running, which runs this. Each run asks the server's /healthz on 127.0.0.1, 15 seconds at most. Three failed checks in a row restart the server
 # (launchctl kickstart -k); while it stays down, each later restart waits 5 minutes longer than the one before (30 at most),
 # so a Mac that is out of memory is not made worse by a restart every minute. A server that is not loaded in launchd was
 # stopped on purpose: it is left alone and nothing is logged.
@@ -10,13 +10,14 @@
 #                        (U = waiting on the disk, which is how the 2026-12-02 outage looked) and the heaviest processes
 #   data/watchdog.log    one JSON line per failed check, restart and recovery (the last 1,000 to 2,000 kept)
 # The admin page reads both (GET /api/admin/watchdog, adminwatch.js). It alerts no one.
-# Tests point it elsewhere: WATCHDOG_URL, WATCHDOG_DIR, WATCHDOG_SERVICE, WATCHDOG_RESTART (a command run instead of the
+# Tests point it elsewhere: LAUNCHCTL (the installer's and the restart's), WATCHDOG_URL, WATCHDOG_DIR, WATCHDOG_SERVICE, WATCHDOG_RESTART (a command run instead of the
 # kickstart), WATCHDOG_FAILS, WATCHDOG_GAP, WATCHDOG_TIMEOUT.
 set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LABEL=com.justsendit.watchdog
 UIDN=$(id -u)
+LAUNCHCTL=${LAUNCHCTL:-/bin/launchctl}
 
 case "${1:-}" in
   install)
@@ -31,12 +32,17 @@ case "${1:-}" in
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/bash</string>
+		<string>$ROOT/scripts/stay.sh</string>
+		<string>60</string>
+		<string>/bin/bash</string>
 		<string>$ROOT/scripts/watchdog.sh</string>
 	</array>
 	<key>WorkingDirectory</key>
 	<string>$ROOT</string>
 	<key>StartInterval</key>
 	<integer>60</integer>
+	<key>KeepAlive</key>
+	<true/>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardOutPath</key>
@@ -46,11 +52,12 @@ case "${1:-}" in
 </dict>
 </plist>
 EOF
-    launchctl bootout "gui/$UIDN/$LABEL" 2>/dev/null
-    launchctl bootstrap "gui/$UIDN" "$PL" && echo "watchdog on: $PL (every 60 s)"
+    "$LAUNCHCTL" bootout "gui/$UIDN/$LABEL" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do "$LAUNCHCTL" print "gui/$UIDN/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done   # the one that was running has ended
+    "$LAUNCHCTL" bootstrap "gui/$UIDN" "$PL" && echo "watchdog on: $PL (every 60 s)"
     exit $?;;
   uninstall)
-    launchctl bootout "gui/$UIDN/$LABEL" 2>/dev/null
+    "$LAUNCHCTL" bootout "gui/$UIDN/$LABEL" 2>/dev/null
     rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
     echo "watchdog off"; exit 0;;
 esac
@@ -71,7 +78,7 @@ NOW=$(date +%s)
 
 # stopped on purpose (not loaded in launchd): leave it be
 LOADED=true
-if [ -z "${WATCHDOG_RESTART:-}" ] && ! launchctl print "$SERVICE" >/dev/null 2>&1; then LOADED=false; fi
+if [ -z "${WATCHDOG_RESTART:-}" ] && ! "$LAUNCHCTL" print "$SERVICE" >/dev/null 2>&1; then LOADED=false; fi
 
 OUT=$(curl -s -o /dev/null -m "$TIMEOUT" -w '%{http_code} %{time_total}' "$URL" 2>/dev/null)
 CODE=$((10#$(num "${OUT%% *}")))   # curl says 000 for no answer
@@ -87,7 +94,7 @@ LOAD=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ print $2 "," $3 "," $4 }')
 case "$LOAD" in *[0-9]*) case "$LOAD" in *[!0-9.,]*) LOAD=null;; *) LOAD="[$LOAD]";; esac;; *) LOAD=null;; esac
 SWAP=$(sysctl -n vm.swapusage 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) { if ($i == "total") t = $(i + 2); if ($i == "used") u = $(i + 2) } sub(/M/, "", t); sub(/M/, "", u); printf "%d %d", t, u }')
 FREE=$(memory_pressure -Q 2>/dev/null | awk -F': ' '/free percentage/ { sub(/%/, "", $2); print $2 + 0 }')
-PID=$(launchctl print "$SERVICE" 2>/dev/null | awk '$1 == "pid" && $2 == "=" { print $3; exit }')
+PID=$("$LAUNCHCTL" print "$SERVICE" 2>/dev/null | awk '$1 == "pid" && $2 == "=" { print $3; exit }')
 SERVER=null
 if [ -n "$PID" ] && [ "$(num "$PID")" != 0 ]; then
   read -r PSTAT PRSS <<< "$(ps -o stat=,rss= -p "$PID" 2>/dev/null)"
@@ -124,7 +131,7 @@ else
   event fail $((NOW - SINCE)) "$([ "$CODE" = 0 ] && echo "no answer in ${TIMEOUT} s" || echo "answered $CODE")"
   if [ "$FAILS" -ge "$FAILS_TO_RESTART" ] && [ $((NOW - LAST)) -ge "$WAIT" ]; then
     if [ -n "${WATCHDOG_RESTART:-}" ]; then sh -c "$WATCHDOG_RESTART"; RC=$?
-    else launchctl kickstart -k "$SERVICE"; RC=$?; fi
+    else "$LAUNCHCTL" kickstart -k "$SERVICE"; RC=$?; fi
     RESTARTS=$((RESTARTS + 1)) LAST=$NOW
     event restart $((NOW - SINCE)) "$([ "$RC" = 0 ] && echo "restarted after $FAILS failed checks" || echo "the restart failed (exit $RC)")"
   fi

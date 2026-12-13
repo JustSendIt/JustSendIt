@@ -54,9 +54,9 @@ check('  ...the rulebook: Gold and Diamond needed both, Silver and Bronze need o
   /<b>Gold and Diamond needed both \$Send and \$GWC<\/b>; since the beta ended, <b>Silver and Bronze need only \$Send<\/b>/.test(GAM) && /without \$GWC it is Silver, never Gold/.test(GAM)
   && /<li><b>Sell out entirely of \$Send, ever, and the badge is revoked for good\.<\/b> Sell out of \$GWC alone and a Gold or Diamond badge drops to Silver — what the \$Send it was earned on, bought before the beta ended, earns on its own/.test(GAM));
 // since the owner's "Drop to Silver" (2026-11-17): selling $SEND ends a badge for good, selling $GWC alone drops a Gold or Diamond
-check('  ...and the "Revoked, not drained" card says the same — $SEND ends a badge for good, $GWC alone drops Gold and Diamond to Silver, unlinking only pauses — keeping the old line only for a payload without `needs`',
+check('  ...and the "Revoked, not drained" card says the same — $SEND ends a badge for good, $GWC alone drops Gold and Diamond to Silver, moving coins or unlinking only pauses — keeping the old line only for a payload without `needs`',
   /'<b>Sell out entirely of \$SEND and your OG badge is revoked for good\.<\/b> Sell out of \$GWC alone and a Gold or Diamond badge drops to Silver on \$SEND alone/.test(GAM)
-  && /Unlinking a wallet is not a sale: it pauses what your other wallets can’t show, and relinking it brings that back \(Gold or Diamond only with \$GWC held without a break meanwhile\)\./.test(GAM)
+  && /Moving coins is not a sale, and neither is unlinking a wallet: the badge pauses what your linked wallets can’t show, and bringing the coins back, or relinking the wallet, brings it back\./.test(GAM)
   && /\(ogSendOnlyTiers\(g\.ogCampaign\)\s*\? '<b>Sell out entirely of \$SEND and your OG badge/.test(GAM)
   && !/either \$SEND or \$GWC for Gold and Diamond/.test(GAM));
 check('the About page\'s state line says when the open window needs only $SEND, read from the campaign',
@@ -107,12 +107,12 @@ check('  ...a removal re-checked and not restored never says $SEND was sold, on 
   && !/\bsold\b/i.test(GAM.slice(GAM.indexOf('if (g.ogRevoked && g.ogRechecked)'), GAM.indexOf('</div></div>', GAM.indexOf('if (g.ogRevoked && g.ogRechecked)')))));
 check('  ...the one re-check is promised only on the wallets linked when the badge was removed (a wallet linked since doesn\'t count)',
   /it is being re-checked on-chain, on the wallets that were linked when it was removed \(a wallet linked since doesn’t count\)/.test(GAM));
-check('  ...and a badge paused by unlinking is said as a pause — on the dashboard, the record and the unlink toast — never as a sale',
-  /if \(Number\(g\.ogPausedTier\) > 0\) \{/.test(GAM) && /is paused:<\/b> the wallet holding its \$GWC was unlinked, which is not a sale/.test(GAM)
-  && /j\.ogPaused === 'gwc' \? ' — it holds your \$GWC, so your OG badge is paused at Silver until you relink it'/.test(pub('profile.js')));
+check('  ...and a badge paused by unlinking, or by coins moved away, is said as a pause — on the dashboard, the record and the unlink toast — never as a sale',
+  /if \(Number\(g\.ogPausedTier\) > 0\) \{/.test(GAM) && /is paused:<\/b> ' \+ \(g\.ogPausedMoved\s*\? 'your linked wallets hold no \$GWC now\. Moving it is not a sale/.test(GAM) && /: 'the wallet holding its \$GWC was unlinked, which is not a sale/.test(GAM)
+  && /j\.ogPaused === 'gwc' \? ' — it holds your \$GWC, so your OG badge is paused at Silver until you relink it'/.test(pub('profile.js')) && /j\.ogPaused === 'gwc-moved' \? ' — no \$GWC in your wallets now, so your OG badge is paused at Silver/.test(pub('profile.js')));
 check('  ...and selling out of $SEND while a badge is paused ends it for good: the dashboard, About, the White Paper and README say so',
-  /<b>Sell out of \$Send while it is paused and it ends for good<\/b>/.test(GAM)
-  && /selling out of \$SEND while a badge is paused ends it for good/.test(ABOUT) && /Selling out of \$SEND while a badge is paused is selling out/.test(WP) && /never re‑granted after its \*\*\$Send\*\* was sold out while paused \(`ogPauseHeld`\)/.test(README));
+  /<b>Sell out of \$Send while it is paused and it ends for good\.<\/b> Moving it is not selling\./.test(GAM)
+  && /Sell out while it is paused, from any of those wallets, and it counts as it always does: \$SEND ends the badge for good/.test(ABOUT) && /Selling out while a badge is paused is still selling out/.test(WP) && /of \$SEND, the badge is revoked for good, never re-granted on a buy-back/.test(WP) && /A sell‑out of \*\*\$Send\*\* while paused[^.]*revokes the badge for good, and it is never re‑granted on a buy‑back \(`ogPauseHeld`\)/.test(README));
 check('  ...and none of the new copy tells anyone to buy', !/\b(buy now|you should buy|go buy|buy more|buy \$GWC again to)\b/i.test(GAM + ABOUT.slice(ABOUT.indexOf('id="og-rules"'), ABOUT.indexOf('id="og-rules"') + 9000)));
 
 /* ═══ 2. in a browser ═══ */

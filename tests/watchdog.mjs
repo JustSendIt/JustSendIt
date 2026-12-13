@@ -80,7 +80,7 @@ try {
   mode = 'ok'; await runDog();
   check('the log keeps its last 1,000 lines once it passes 2,000', log().length === 1000 && log()[0].t === 1001);
   check('the real restart is launchctl kickstart -k on the server\'s service, only when launchd has it loaded; installed, it runs every 60 seconds; restarts wait 30 minutes at most',
-    /launchctl print "\$SERVICE" >\/dev\/null 2>&1; then LOADED=false/.test(SH) && /else launchctl kickstart -k "\$SERVICE"; RC=\$\?; fi/.test(SH) && /<key>StartInterval<\/key>\n\t<integer>60<\/integer>/.test(SH) && /GAP_MAX=1800/.test(SH) && /FAILS_TO_RESTART=\$\{WATCHDOG_FAILS:-3\}/.test(SH));
+    /"\$LAUNCHCTL" print "\$SERVICE" >\/dev\/null 2>&1; then LOADED=false/.test(SH) && /LAUNCHCTL=\$\{LAUNCHCTL:-\/bin\/launchctl\}/.test(SH) && /else "\$LAUNCHCTL" kickstart -k "\$SERVICE"; RC=\$\?; fi/.test(SH) && /<key>StartInterval<\/key>\n\t<integer>60<\/integer>/.test(SH) && /GAP_MAX=1800/.test(SH) && /FAILS_TO_RESTART=\$\{WATCHDOG_FAILS:-3\}/.test(SH));
 } catch (e) { check('the script checks ran to the end', false, e && e.stack); }
 fake.close();
 try { rmSync(TMP, { recursive: true, force: true }); } catch {}
