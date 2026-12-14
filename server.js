@@ -10820,6 +10820,16 @@ const RISK = {
      group as a whole finished flat. Trading seeks profit; buying the look of demand does not. Measured first on
      $SEND: 797 wallets, 856 buys, 99% forwarded each time, the group within 2% of break-even. */
   sweepCluster:    { w: 24, sev: 'high',     label: '🧹 Wallets funnelled into one seller' },
+  /* Chosen wallets were exempted from the trading gate and bought through it before it opened for anybody else. Two
+     separate contract events, each with its own block — no inference from timing. Measured on $SEND: three wallets were
+     exempted 95,000 blocks early, bought in the last 1,400 blocks before the gate, and took 89% of all dev-side profit
+     in the token. The deployer, exempted at launch like the contract itself, never bought and is not counted. */
+  earlyBuyers:     { w: 30, sev: 'high',     label: '🔓 Chosen wallets bought before trading opened' },
+  /* The fee is paid out to a wallet, and the wallet was set BEFORE ownership was renounced — so nobody can ever change
+     it again, the person who set it included. Renouncing normally reads as reassurance; with a fee pointed at a wallet
+     it is the opposite. Measured on $GWC: the recipient was moved to one wallet and ownership renounced 5,170 blocks
+     later, and 5% of every trade has gone to that wallet ever since — 13.8 WETH so far — and always will. */
+  taxLocked:       { w: 20, sev: 'high',     label: '💸 The fee goes to a wallet, locked on for good' },
 };
 
 /* ===== Block-0 snipers: who bought in the very first block, and what they did with it ==================
@@ -11346,6 +11356,8 @@ const BUND = {
   QUIET_TTL: 48 * 3600 * 1000,      // ...so the sweep reads it again only this often (a viewer still gets VIEW_TTL)
   FRESH_POOL_MS: 2 * 60 * 1000,     // a viewer looking at a pool read before its first trade gets a new read this soon (a launch is minutes away)
   COOL_MS: 10 * 60 * 1000,          // after the node refuses a bundle read, the sweep stands down this long
+  MAX_ADMIN_LOGS: 20000,     // the contract's own admin events (gate, exemptions, ownership, fee address): more than this is not a launch, it is a system
+  MAX_EARLY_LISTED: 200,     // wallets listed as having bought before trading opened (the count is always exact)
 };
 const EIP7702_CODE = /^0xef0100[0-9a-f]{40}$/i;   // an ordinary wallet that delegated to a contract (EIP-7702) is still a wallet
 
@@ -11469,6 +11481,26 @@ async function scanBundles(token, pair) {
      extra chain read — it is the flows bundleFold already built (lib/devpatterns.js, tests/devpatterns.mjs). */
   const sweep = DEVPAT.sweepFind(fold, notWallets);
 
+  /* The two questions a transfer log cannot answer: who was allowed to trade before everybody else, and whether a fee
+     was pointed at a wallet and then locked there by a renounce. Both come from the contract's OWN events, each its own
+     fact with its own block, never inferred from timing (lib/devpatterns.js, tests/devpatterns.mjs).
+
+     Read from block 0, not from the pool's first trade: the exemptions that matter are granted BEFORE the pool ever
+     trades — on $SEND, 95,000 blocks before. Four passes, one topic each, because this node caps a query that sends
+     several values in one topic position at 100,000 blocks. A token whose template emits none of these events answers
+     null to both rules and raises no flag: "we did not see it" is not evidence, and a missing event is not a verdict.
+
+     A failure here is a note, never the end of the scan: the bundlers and the sweep above are already read and true. */
+  let gate = null, tax = null;
+  try {
+    const admin = DEVPAT.adminRead(await transferLogWalk(token, DEVPAT.ADMIN_TOPIC_SETS, 0, head, BUND.MAX_ADMIN_LOGS, read));
+    const g = DEVPAT.gateCheck({ gateBlock: admin.gateBlock, exempt: admin.exempt, firstBuy: DEVPAT.buyBlocks(fold, notWallets) });
+    if (g) gate = { gateBlock: g.gateBlock, earlyCount: g.early.length, exemptedEarly: g.exemptedEarly, early: g.early.slice(0, BUND.MAX_EARLY_LISTED) };
+    tax = DEVPAT.taxOrder({ renouncedAtBlock: admin.renouncedAtBlock, recipientSetAtBlock: admin.recipientSetAtBlock, recipient: admin.recipient });
+  } catch (e) {
+    notes.push('The contract’s own admin events could not be read (' + (String((e && e.message) || 'the node did not answer')).slice(0, 120) + '), so nothing is said here about who could trade before the gate opened, or about where a fee is paid.');
+  }
+
   // what each wallet holds now (never asked of an unread address: its holding is unknown, not zero), and the pool's price
   const addrs = [...new Set([].concat(...groups.map((g) => g.wallets.map((w) => w.addr))))].filter((a) => !unread.has(a));
   const bals = addrs.length ? await bundleBatchRead(B, addrs.map((a) => ['eth_call', [{ to: token, data: '0x70a08231' + a.slice(2).padStart(64, '0') }, 'latest']])) : [];
@@ -11489,7 +11521,16 @@ async function scanBundles(token, pair) {
   for (const l of pairLogs) { const b = parseInt(l.blockNumber, 16); if (b > lastBlock) lastBlock = b; }
   return { ...base, fromBlock: first, lastBlock, transfers: tokenLogs.length, buyTxs: fold.buyTxs, sellTxs: fold.sellTxs,
     routers: fold.routers.size, feeWallets: fold.fees.size, float: float.toString(), priceQ,
-    bundlers, totals: bundleTotals(all), sweep, notes, capped, calls: B.used };
+    bundlers, totals: bundleTotals(all), sweep: sweepOut(sweep), gate, tax, notes, capped, calls: B.used };
+}
+
+/* The sweep as it is STORED. lib/devpatterns.js counts in BigInt, like lib/bundles.js, and every BigInt must become a
+   string before it reaches the scan row: JSON.stringify throws on one, and a throw here is recorded as "the chain could
+   not be read" — the whole panel for the token, not just this one figure. bundleEntry does the same for the bundlers. */
+function sweepOut(sw) {
+  if (!sw) return sw;
+  const S = (v) => (v == null ? null : v.toString());
+  return { ...sw, clusters: sw.clusters.map((c) => ({ ...c, bought: S(c.bought), cost: S(c.cost), proceeds: S(c.proceeds), net: S(c.net) })) };
 }
 
 /* What this read teaches the others: its routers and fee wallets — but only on strong evidence. A router must have
@@ -11578,7 +11619,14 @@ function bundleSummary(d) {
     buyTxs: d.buyTxs == null ? null : d.buyTxs, transfers: d.transfers == null ? null : d.transfers,
     sweeps: d.sweep ? d.sweep.clusters.length : null, sweepFeeders: d.sweep ? d.sweep.feeders : null,   // the sweep shape, for applyBundleFlags
     sweepTop: d.sweep && d.sweep.clusters[0] ? { collector: d.sweep.clusters[0].collector, feeders: d.sweep.clusters[0].feeders,
-      buys: d.sweep.clusters[0].buys, netPctOfCost: d.sweep.clusters[0].netPctOfCost, medianForwardedPct: d.sweep.clusters[0].medianForwardedPct } : null };
+      buys: d.sweep.clusters[0].buys, netPctOfCost: d.sweep.clusters[0].netPctOfCost, medianForwardedPct: d.sweep.clusters[0].medianForwardedPct } : null,
+    /* Who could trade before the gate opened, and whether the fee is locked on a wallet (applyBundleFlags). null where
+       the contract emits none of these events — not false, which would read as "we checked and it is clean". */
+    gateBlock: d.gate ? d.gate.gateBlock : null, gateEarly: d.gate ? d.gate.earlyCount : null, gateExempted: d.gate ? d.gate.exemptedEarly : null,
+    gateWallets: d.gate ? d.gate.early.filter((e) => e.exempted).slice(0, 10).map((e) => e.addr) : null,
+    gateFirstEarlyBuy: d.gate && d.gate.early.some((e) => e.exempted) ? d.gate.early.find((e) => e.exempted).firstBuyBlock : null,
+    taxLocked: d.tax ? d.tax.locked : null, taxRecipient: d.tax ? d.tax.recipient : null,
+    taxSetAt: d.tax ? d.tax.recipientSetAtBlock : null, taxRenouncedAt: d.tax ? d.tax.renouncedAtBlock : null };
 }
 
 function bundleRow(token) {
@@ -11688,6 +11736,9 @@ function applyBundleFlags(e, r) {
     : { status: row ? (row.status === 'failed' ? 'failed' : 'pending') : 'unscanned', bundlers: null };
   // read, never inferred: the flag is raised only by a scan that actually found the shape
   if (s && s.sweeps > 0) r.sweepCluster = true;
+  // an exempted wallet that actually BOUGHT before the gate: the exemption alone is not the finding, the buy is
+  if (s && s.gateExempted > 0) r.earlyBuyers = true;
+  if (s && s.taxLocked === true) r.taxLocked = true;
 }
 
 function num(x) { const n = Number(x); return isFinite(n) ? n : 0; }

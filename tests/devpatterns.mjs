@@ -17,7 +17,7 @@ const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' 
 
 const flow = (o = {}) => ({
   bought: 0n, cost: 0n, sold: 0n, proceeds: 0n, liquidity: 0n, sent: 0n, received: 0n, feeIn: 0n,
-  sentTo: new Map(), buys: 0, sells: 0, ...o,
+  sentTo: new Map(), buys: 0, sells: 0, firstBuy: null, ...o,
 });
 const A = (i) => '0x' + String(i).padStart(40, '0');
 const COLLECTOR = A(999);
@@ -124,6 +124,119 @@ function sweepFlows(n, { forwardPct = 99n, feederSells = 0, proceeds = 97n, coll
   check('two separate sweeps are both found', r.clusters.length === 2, JSON.stringify(r.clusters.map((c) => c.feeders)));
   check('the bigger cluster is listed first', r.clusters[0].feeders === 20 && r.clusters[1].feeders === 8);
   check('the total feeder count adds up', r.feeders === 28, String(r.feeders));
+}
+
+/* ═══ 7. the contract's own admin events ═══
+   The logs below are the REAL ones, as they came off Robinhood Chain on 2026-12-13: the same blocks, the same
+   addresses, the same data words. Two tokens from the same launchpad, and each trips exactly one of the two
+   rules — $SEND let three wallets through its trading gate and paid its tax into liquidity; $GWC let nobody
+   through and pointed its tax at a wallet, then locked it there. Neither trips the other's rule, which is the
+   point: a rule that fired on both would be measuring "launched by this factory", not conduct. */
+{
+  const { id } = await import('ethers');
+  // the topics, recomputed from the signatures — a typo in a 32-byte constant is otherwise invisible and silently
+  // turns a rule into "this token emits nothing, so it is clean"
+  check('the gate topic is keccak("TradingEnabled()")', DP.ADMIN.GATE === id('TradingEnabled()'));
+  check('the exemption topic is keccak("ExcludeFromTradingRestriction(address,bool)")', DP.ADMIN.EXEMPT === id('ExcludeFromTradingRestriction(address,bool)'));
+  check('the ownership topic is keccak("OwnershipTransferred(address,address)")', DP.ADMIN.OWNER === id('OwnershipTransferred(address,address)'));
+  check('the fee-address topic is keccak("WalletTaxAddressUpdated(uint8,address)")', DP.ADMIN.TAXADDR === id('WalletTaxAddressUpdated(uint8,address)'));
+  check('one topic value per pass, so the node allows its widest window', DP.ADMIN_TOPIC_SETS.length === 4 && DP.ADMIN_TOPIC_SETS.every((t) => t.length === 1 && t[0].length === 1 * 66));
+
+  const W = (hex) => '0x' + String(hex).replace(/^0x/, '').padStart(64, '0');
+  const log = (block, topics, data = '0x', logIndex = 0) => ({ blockNumber: '0x' + block.toString(16), logIndex: '0x' + logIndex.toString(16), topics, data });
+  const ex = (block, addr, on = 1, i = 0) => log(block, [DP.ADMIN.EXEMPT, W(addr)], W(on), i);
+  const own = (block, from, to, i = 0) => log(block, [DP.ADMIN.OWNER, W(from), W(to)], '0x', i);
+  const ZERO = '0x0000000000000000000000000000000000000000';
+
+  // --- $SEND, token 0xa40a9c0e…, as read on 2026-12-13 ---
+  const D1 = '0x99e192d330b37d8858d8a32cea7916faf3c22e12';       // the deployer
+  const SELF = '0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105';     // the token contract itself
+  const W1 = '0x30c8e80cd30eeb919c9bdd569a564c3eda2adacd';
+  const W2 = '0x3363a9b431ccabb87bd076c05880279cc717b033';
+  const W3 = '0xf3daae7ff154cdbdeb27bd3530514eda004ddd0e';
+  const sendLogs = [
+    own(45961397, ZERO, '0x896cb15542a50e084cb01138211daa110b1fe8f2', 1),   // the factory takes ownership
+    ex(45961397, D1, 1, 2), ex(45961397, SELF, 1, 3),
+    own(45961397, '0x896cb15542a50e084cb01138211daa110b1fe8f2', D1, 4),     // ...and hands it to the deployer
+    ex(45962319, W1), ex(45962799, W2), ex(45963208, W3),                   // three wallets, 95,000 blocks before the gate
+    log(46057493, [DP.ADMIN.GATE]),                                         // trading opens for everybody
+    own(46095213, D1, ZERO),                                                // and ownership is renounced
+  ];
+  const a = DP.adminRead(sendLogs);
+  check('$SEND: the gate opened at the block it really opened at', a.gateBlock === 46057493, String(a.gateBlock));
+  check('$SEND: all five exemptions are found, each with its own block', a.exempt.size === 5 && a.exempt.get(W1) === 45962319 && a.exempt.get(W3) === 45963208, JSON.stringify([...a.exempt]));
+  check('$SEND: ownership ended at the zero address', a.renouncedAtBlock === 46095213 && a.renouncedTo === ZERO && a.owner === ZERO);
+  check('$SEND: no fee address was ever set, so nothing is claimed about one (its tax went into liquidity)', a.recipient === null && a.recipientSetAtBlock === null && a.recipients.size === 0);
+  check('$SEND: and so the locked-fee rule says nothing at all', DP.taxOrder({ renouncedAtBlock: a.renouncedAtBlock, recipientSetAtBlock: a.recipientSetAtBlock, recipient: a.recipient }) === null);
+
+  /* The whole finding, end to end: of the five exempted addresses, the three that BOUGHT before the gate are the
+     three that are named — and the deployer, exempted at launch alongside the contract itself, never bought and is
+     not among them. The buy blocks are the real ones (46,056,067 / 46,056,369 / 46,056,581): 1,426 blocks, about
+     two minutes, before the gate opened to everybody else. */
+  const fold = { flows: new Map([
+    [D1, flow({ bought: 0n })],                                             // held the mint, never bought
+    [W1, flow({ bought: 1000n, buys: 1, firstBuy: 46056067 })],
+    [W2, flow({ bought: 1000n, buys: 1, firstBuy: 46056369 })],
+    [W3, flow({ bought: 1000n, buys: 1, firstBuy: 46056581 })],
+    [A(7), flow({ bought: 1000n, buys: 1, firstBuy: 46060000 })],           // an ordinary buyer, after the gate
+  ]), routers: new Set(), fees: new Set() };
+  const g = DP.gateCheck({ gateBlock: a.gateBlock, exempt: a.exempt, firstBuy: DP.buyBlocks(fold, []) });
+  check('$SEND: exactly the three whitelisted wallets bought before the gate', g.early.length === 3 && g.exemptedEarly === 3 && g.early.map((e) => e.addr).join() === [W1, W2, W3].join(), JSON.stringify(g.early.map((e) => e.addr)));
+  check('$SEND: each is shown with the block it was exempted at, long before it bought', g.early.every((e) => e.exempted && e.exemptedAtBlock < e.firstBuyBlock && e.firstBuyBlock < g.gateBlock));
+  check('$SEND: the deployer was exempted too, but never bought, so it is not accused of buying', !g.early.some((e) => e.addr === D1));
+
+  // --- $GWC, token 0x61339f11…: the fee pointed at a wallet, then locked there ---
+  const taxTo = (block, kind, addr, i = 0) => log(block, [DP.ADMIN.TAXADDR, W(kind)], W(addr), i);
+  const FIRST = '0x43d3e3be6ef6d6535a762cf156ddde1162c19277', CD1F = '0xcd1fbaa653178a567d9d9562f56ad37ea74ee03c';
+  const GWCDEP = '0xbbb4a20d7c3a841676ba57d8bcfe5af8dd513237';
+  const gwcLogs = [
+    taxTo(40712856, 1, FIRST, 1), ex(40712856, GWCDEP, 1, 2),
+    own(40712856, '0x896cb15542a50e084cb01138211daa110b1fe8f2', GWCDEP, 3),
+    log(40769594, [DP.ADMIN.GATE]),
+    taxTo(40985260, 1, CD1F),                                               // the fee is moved to one wallet...
+    own(40990430, GWCDEP, ZERO),                                           // ...and 5,170 blocks later nobody can move it again
+  ];
+  const b = DP.adminRead(gwcLogs);
+  const t = DP.taxOrder({ renouncedAtBlock: b.renouncedAtBlock, recipientSetAtBlock: b.recipientSetAtBlock, recipient: b.recipient });
+  check('$GWC: the fee address in force is the LAST one set, not the first', b.recipient === CD1F && b.recipientSetAtBlock === 40985260 && b.recipients.get('1').addr === CD1F);
+  check('$GWC: set before the renounce, so it is locked on for good', t.locked === true && t.recipient === CD1F, JSON.stringify(t));
+  check('$GWC: nobody bought before its gate, so it is not accused of that', DP.gateCheck({ gateBlock: b.gateBlock, exempt: b.exempt, firstBuy: new Map([[A(8), 40800000]]) }).exemptedEarly === 0);
+
+  // --- the shapes that must NOT trip either rule ---
+  check('logs that arrive out of order, or from several windows, give the same answer', (() => {
+    const shuffled = DP.adminRead([...sendLogs].reverse());
+    return shuffled.gateBlock === a.gateBlock && shuffled.renouncedAtBlock === a.renouncedAtBlock && shuffled.exempt.size === a.exempt.size;
+  })());
+  check('an exemption that was taken away again is not an exemption', (() => {
+    const r = DP.adminRead([ex(10, W1, 1), ex(20, W1, 0), log(30, [DP.ADMIN.GATE])]);
+    return r.exempt.size === 0;
+  })());
+  check('an exemption granted, withdrawn, then granted again keeps the block it came back at', DP.adminRead([ex(10, W1, 1), ex(20, W1, 0), ex(25, W1, 1)]).exempt.get(W1) === 25);
+  check('ownership handed to a live address is not a renounce', DP.adminRead([own(10, ZERO, D1)]).renouncedAtBlock === null);
+  check('ownership taken BACK after a renounce un-renounces it', DP.adminRead([own(10, D1, ZERO), own(20, ZERO, D1)]).renouncedAtBlock === null);
+  check('ownership renounced to 0x…dEaD counts as renounced', DP.adminRead([own(10, D1, '0x000000000000000000000000000000000000dead')]).renouncedAtBlock === 10);
+  check('a token that emits none of these events is accused of nothing', (() => {
+    const r = DP.adminRead([]);
+    return r.gateBlock === null && r.renouncedAtBlock === null && r.recipient === null && r.exempt.size === 0
+      && DP.gateCheck({ gateBlock: r.gateBlock, exempt: r.exempt, firstBuy: new Map([[A(1), 5]]) }) === null
+      && DP.taxOrder({ renouncedAtBlock: r.renouncedAtBlock, recipientSetAtBlock: r.recipientSetAtBlock }) === null;
+  })());
+  check('logs that are not these events, or have no block, are ignored rather than guessed at', DP.adminRead([{ topics: ['0x' + '1'.repeat(64)], data: '0x', blockNumber: '0x1' }, { topics: [DP.ADMIN.GATE], data: '0x' }]).gateBlock === null);
+  check('a re-opened gate keeps the FIRST opening, which is when trading really started', DP.adminRead([log(10, [DP.ADMIN.GATE]), log(99, [DP.ADMIN.GATE])]).gateBlock === 10);
+
+  // --- buyBlocks: whose first buy counts ---
+  const plumbing = { flows: new Map([
+    [A(1), flow({ bought: 500n, buys: 1, firstBuy: 10 })],
+    [A(2), flow({ bought: 0n })],                                           // only ever received tokens
+    [A(3), flow({ bought: 900n, buys: 9, firstBuy: 3 })],                   // a router: bought for everybody
+    [A(4), flow({ bought: 100n, buys: 1, firstBuy: 4 })],                   // a fee wallet
+    [A(5), flow({ bought: 100n, buys: 1, firstBuy: 5 })],                   // another pool of this token
+  ]), routers: new Set([A(3)]), fees: new Set([A(4)]) };
+  const bb = DP.buyBlocks(plumbing, [A(5)]);
+  check('a router is never the earliest buyer of a token it merely carried buys for', !bb.has(A(3)));
+  check('fee wallets and other pools are left out of the gate read too', !bb.has(A(4)) && !bb.has(A(5)));
+  check('a wallet that was only ever SENT tokens has no first buy', !bb.has(A(2)));
+  check('an ordinary buyer keeps the block it first bought in', bb.size === 1 && bb.get(A(1)) === 10);
 }
 
 let pass = 0;

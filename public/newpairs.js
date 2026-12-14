@@ -505,7 +505,12 @@
       : f ? 'The <b>freeze authority is still held</b> — holders’ accounts can be frozen.'
       : 'An authority is <b>still held</b> — someone can still mint more, or freeze accounts.';
   };
-  const renouncedSign = (p) => { const o = ownership(p); return o.renounced === true ? (o.kind === 'authorities' ? 'Authorities revoked' : 'Ownership renounced' + ownSrc(p)) : ''; };
+  /* Renouncing is listed as a GOOD sign — except on a token whose fee is paid to a wallet that was set before the
+     renounce, where the renounce is the very thing that made that wallet permanent (RISK.taxLocked). There it is left
+     out of the positives rather than qualified: a green tick reading "Ownership renounced" beside a red line reading
+     "the fee goes to a wallet, locked on for good" tells the reader two opposite things about one act. The Contract
+     card still states the renounce as the fact it is; only the reassurance is withdrawn. */
+  const renouncedSign = (p) => { const o = ownership(p); if (o.renounced !== true || (p.risk && p.risk.taxLocked)) return ''; return o.kind === 'authorities' ? 'Authorities revoked' : 'Ownership renounced' + ownSrc(p); };
   function goodSigns(p) {
     const g = [];
     if (p.token.isVerified === true) g.push('✓ Verified code' + perGP(p));
@@ -522,13 +527,13 @@
   // Every weight here must match the server's RISK table exactly, sniper flags included — this breakdown
   // claims to explain the same health score the server computed, and a flag missing from it is a chunk of
   // that score with no stated reason.
-  const WEIGHTS = { honeypotSuspect: 45, dumping: 32, serialDeployer: 26, lowLiquidity: 26, sniperDump: 28, concentrated: 20, unverified: 15, lowHolders: 15, sniperHeavy: 14, sweepCluster: 24, sellPressure: 12, deadVolume: 12 };
+  const WEIGHTS = { honeypotSuspect: 45, dumping: 32, earlyBuyers: 30, serialDeployer: 26, lowLiquidity: 26, sniperDump: 28, concentrated: 20, taxLocked: 20, unverified: 15, lowHolders: 15, sniperHeavy: 14, sweepCluster: 24, sellPressure: 12, deadVolume: 12 };
   const SECTIONS = [
     { key: 'liquidity', label: 'Liquidity & volume', ico: '💧', flags: ['lowLiquidity', 'deadVolume'] },
     { key: 'holders', label: 'Holders & spread', ico: '👥', flags: ['lowHolders', 'concentrated'] },
     { key: 'trading', label: 'Trading activity', ico: '🔁', flags: ['honeypotSuspect', 'dumping', 'sellPressure'] },
-    { key: 'launch', label: 'Launch fairness', ico: '🎯', flags: ['sniperDump', 'sniperHeavy', 'sweepCluster'] },
-    { key: 'contract', label: 'Contract & trust', ico: '📄', flags: ['unverified', 'serialDeployer'] },
+    { key: 'launch', label: 'Launch fairness', ico: '🎯', flags: ['sniperDump', 'sniperHeavy', 'sweepCluster', 'earlyBuyers'] },
+    { key: 'contract', label: 'Contract & trust', ico: '📄', flags: ['unverified', 'serialDeployer', 'taxLocked'] },
   ];
   const gradeOf = (s) => s >= 85 ? 'A' : s >= 70 ? 'B' : s >= 50 ? 'C' : s >= 30 ? 'D' : 'F';
   function sectionPositives(key, p) {
@@ -1559,6 +1564,36 @@
      as risk.bundles, and /api/token/bundlers sends the same shape), so the card says the same thing wherever a token's
      details open — and bundlers.js redraws it in place the moment a read that was still running comes back, so a token
      with none says "No bundlers" without anyone reloading. bundlers.js draws every bundler and wallet in the pop-down. */
+  /* The three dev-playbook findings, said in figures rather than left as a penalty with a label (lib/devpatterns.js).
+     Each is appended to whatever else the bundler card says, because a token can trip any of them with no bundler at
+     all: a sweep is spread over weeks, and the gate and the fee address are read from the contract's own events. */
+  function devPatternHTML(b) {
+    let h = '';
+    const t = b.sweepTop;
+    if (b.sweeps > 0 && t) {
+      h += '<p class="tkd-line tkd-warn">🧹 <b>' + npNum(b.sweepFeeders) + ' wallets were funnelled into one seller.</b> They made ' + npNum(t.buys) +
+        ' buy' + (t.buys === 1 ? '' : 's') + ', each passing on about ' + (t.medianForwardedPct == null ? 'all' : Math.round(t.medianForwardedPct) + '%') +
+        ' of what it bought to ' + shortAddr(t.collector) + ' and never selling for itself, and the group ' +
+        (t.netPctOfCost == null || Math.abs(t.netPctOfCost) < 0.5 ? 'came out level on what it spent'
+          : t.netPctOfCost < 0 ? 'finished ' + Math.abs(Math.round(t.netPctOfCost * 10) / 10) + '% down on what it spent'
+          : 'came out level on what it spent (' + (Math.round(t.netPctOfCost * 10) / 10) + '% up, after all that buying)') +
+        '. Trading seeks profit; buying the look of demand does not.</p>';
+    }
+    if (b.gateExempted > 0) {
+      h += '<p class="tkd-line tkd-warn">🔓 <b>' + npNum(b.gateExempted) + ' wallet' + (b.gateExempted === 1 ? ' was' : 's were') +
+        ' let through the trading gate before it opened.</b> The contract exempted ' + (b.gateExempted === 1 ? 'it' : 'them') +
+        (b.gateWallets && b.gateWallets.length ? ' (' + b.gateWallets.map(shortAddr).join(', ') + ')' : '') +
+        ', ' + (b.gateExempted === 1 ? 'it' : 'they') + ' bought' + (b.gateFirstEarlyBuy != null ? ' from block ' + npNum(b.gateFirstEarlyBuy) : '') +
+        ', and trading opened for everybody else at block ' + npNum(b.gateBlock) + '.</p>';
+    }
+    if (b.taxLocked === true) {
+      h += '<p class="tkd-line tkd-warn">💸 <b>The fee is paid to a wallet, and locked there.</b> It was pointed at ' + shortAddr(b.taxRecipient) +
+        (b.taxSetAt != null ? ' at block ' + npNum(b.taxSetAt) : '') + ', and ownership was renounced' +
+        (b.taxRenouncedAt != null ? ' at block ' + npNum(b.taxRenouncedAt) : '') +
+        ' — so nobody can ever change it again, the person who set it included. A renounce normally reads as reassurance; with a fee pointed at a wallet it is the opposite.</p>';
+    }
+    return h;
+  }
   function bundleSummaryHTML(b) {
     b = b || {};
     const sh = (n) => n == null ? UNREAD : (n === 0 ? '0%' : n < 0.1 ? 'under 0.1%' : pctPlain(n)) + ' of supply';   // a dust share is never rounded to zero
@@ -1570,20 +1605,20 @@
         : 'Reading every buy and transfer of this token for bundlers now';
       return '<p class="tkd-note">🌫️ ' + why + ' — whether anyone bought and moved tokens in the same block is still an open question, not a pass.</p>';
     }
-    if (b.bundlers === 0 && b.fromBlock === null) return '<dl class="tkd-mini"><div><dt>Bundlers</dt><dd>None found</dd></div></dl><p class="tkd-line">✔ <b>No bundlers.</b> This pool has never traded, so nobody has bought yet.</p>';
+    if (b.bundlers === 0 && b.fromBlock === null) return '<dl class="tkd-mini"><div><dt>Bundlers</dt><dd>None found</dd></div></dl><p class="tkd-line">✔ <b>No bundlers.</b> This pool has never traded, so nobody has bought yet.</p>' + devPatternHTML(b);
     if (b.bundlers === 0) {
       return '<dl class="tkd-mini">' +
         '<div><dt>Bundlers</dt><dd>None found</dd></div>' +
         // what the answer was read from, as one figure so the two sit side by side on a phone
         (b.buyTxs != null ? '<div><dt>Read</dt><dd>' + npNum(b.buyTxs) + ' buy' + (b.buyTxs === 1 ? '' : 's') + (b.transfers != null ? ' · ' + npNum(b.transfers) + ' transfer' + (b.transfers === 1 ? '' : 's') : '') + '</dd></div>' : '') +
-      '</dl><p class="tkd-line">✔ <b>No bundlers.</b> No wallet bought and moved tokens in the same block' + (b.capped ? ' in the part of its history that could be read' : ' since this pool first traded') + ' — which is not the same as safe.</p>';
+      '</dl><p class="tkd-line">✔ <b>No bundlers.</b> No wallet bought and moved tokens in the same block' + (b.capped ? ' in the part of its history that could be read' : ' since this pool first traded') + ' — which is not the same as safe.</p>' + devPatternHTML(b);
     }
     return '<dl class="tkd-mini">' +
       '<div><dt>Bundlers</dt><dd>' + npNum(b.bundlers) + ' (' + npNum(b.wallets) + ' wallet' + (b.wallets === 1 ? '' : 's') + ')</dd></div>' +
       '<div><dt>Took</dt><dd>' + sh(b.tookPct) + '</dd></div>' +
       '<div><dt>Still hold</dt><dd>' + sh(b.holdsPct) + '</dd></div>' +
       '<div><dt>Sold</dt><dd>' + sh(b.soldPct) + '</dd></div>' +
-    '</dl><p class="tkd-line tkd-warn">📦 ' + (b.bundlers === 1 ? 'A wallet' : 'Wallets') + ' here bought and moved tokens in the same block — the pop-down shows every one, with what each holds and has sold.</p>';
+    '</dl><p class="tkd-line tkd-warn">📦 ' + (b.bundlers === 1 ? 'A wallet' : 'Wallets') + ' here bought and moved tokens in the same block — the pop-down shows every one, with what each holds and has sold.</p>' + devPatternHTML(b);
   }
   // the card heading's answer at a glance: how many, "None", or not read yet
   function bundleAsideHTML(b) {

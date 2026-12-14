@@ -296,7 +296,7 @@ function fakeNode(fx, opts) {
       S.logQueries++;
       const q = p[0], from = parseInt(q.fromBlock, 16), to = parseInt(q.toBlock, 16);
       // the real node's two spans: 10,000,000 blocks with an address and one value per topic position, 100,000 otherwise
-      const cap = (q.topics || []).some((t) => Array.isArray(t)) ? 100000 : 10000000;
+      const cap = (q.topics || []).some((t) => Array.isArray(t) && t.length > 1) ? 100000 : 10000000;
       if (to - from + 1 > cap) { S.refusedSpans = (S.refusedSpans || 0) + 1; throw new Error('query spans ' + (to - from + 1) + ' blocks (' + from + ' to ' + to + '), but only ' + cap + ' are allowed for this request; narrow the block range, or send one value per position'); }
       const src = q.address === fx.token ? fx.tokenLogs : q.address === fx.pair ? fx.pairLogs : [];
       const pos = (i) => { const t = q.topics && q.topics[i]; return t == null ? null : Array.isArray(t) ? t : [t]; };
@@ -342,6 +342,7 @@ function liftScan(node) {
     grab(/async function bundleBatchRead\(B, calls\) \{[\s\S]*?\n\}\n/, 'bundleBatchRead'), grab(/async function scanBundles\(token, pair\) \{[\s\S]*?\n\}\n/, 'scanBundles'),
     grab(/function bundleLearn\(token, fold, known\) \{[\s\S]*?\n\}\n/, 'bundleLearn'),
     grab(/function bundleEntry\(g, id, holds, priceQ\) \{[\s\S]*?\n\}\n/, 'bundleEntry'), grab(/function bundleTotals\(bundlers\) \{[\s\S]*?\n\}\n/, 'bundleTotals'),
+    grab(/function sweepOut\(sw\) \{[\s\S]*?\n\}\n/, 'sweepOut'),   // every BigInt in the sweep becomes a string before the scan is stored
     grab(/function bundleSummary\(d\) \{[\s\S]*?\n\}\n/, 'bundleSummary'),
     'this.scan = scanBundles; this.summary = bundleSummary; this.BUND = BUND;',
   ].join(''), ctx);
@@ -390,8 +391,17 @@ try {
   const r0 = BigInt('0x' + fx.reserves.slice(2, 66)), r1 = BigInt('0x' + fx.reserves.slice(66, 130));
   const px = fx.token0 === fx.token ? Number(r1) / Number(r0) : Number(r0) / Number(r1);
   check('  ...P&L = got back + (its own tokens still held × the pool\'s price) − paid, with the price from the pool\'s reserves and the held part never more than it holds', BigInt(b.valued) <= BigInt(b.holds) && b.unrealised === BigInt(Math.round(Number(BigInt(b.valued)) * px)).toString() && b.pnl === (BigInt(b.proceeds) + BigInt(b.unrealised) - BigInt(b.cost)).toString(), JSON.stringify({ valued: b.valued, holds: b.holds, unrealised: b.unrealised, pnl: b.pnl }));
+  const sm0 = (x) => S.summary(x);
   check('  ...the quote is WETH from the pool itself, and the totals agree with the one bundler', d.quote.symbol === 'WETH' && d.totals.bundlers === 1 && d.totals.wallets === members.size && d.totals.took === b.took && d.totals.pnl === b.pnl && d.totals.sold === b.sold);
-  check('  ...it read from the pool\'s first event and stayed far inside its budget — one topic value per query, so the node allows its widest window', d.fromBlock > 0 && d.calls > 0 && d.calls < 60 && !d.capped && (node.S.refusedSpans || 0) <= 4, JSON.stringify({ from: d.fromBlock, calls: d.calls, refused: node.S.refusedSpans }));
+  check('  ...it read from the pool\'s first event and stayed far inside its budget — the transfers, the pool\'s events and four passes for the contract\'s own admin events, one topic value per query so the node allows its widest window', d.fromBlock > 0 && d.calls > 0 && d.calls < 120 && d.calls < S.BUND.CALL_BUDGET / 4 && !d.capped && (node.S.refusedSpans || 0) <= 4, JSON.stringify({ from: d.fromBlock, calls: d.calls, budget: S.BUND.CALL_BUDGET, refused: node.S.refusedSpans }));
+  /* Everything the scan returns must survive JSON.stringify: it is stored as the scan row that way, and a BigInt makes
+     stringify THROW — which the scanner records as "the chain could not be read", taking the whole token's panel down
+     with it, not just the one figure. lib/devpatterns.js and lib/bundles.js both count in BigInt, so the boundary
+     (sweepOut, bundleEntry) is the only thing standing between a working panel and every scan failing. */
+  check('  ...and everything it returns can be stored: no BigInt survives into the scan row', (() => { try { return JSON.parse(JSON.stringify(d)).token === fx.token && JSON.parse(JSON.stringify(S.summary(d))) != null; } catch (e) { return 'threw: ' + e.message; } })() === true);
+  /* The fixtures hold Transfer events only, so the contract's own admin events come back empty — and the right answer to
+     an empty read is to claim NOTHING. null, never false: false reads as "we checked, and it is clean". */
+  check('  ...a token whose admin events this read never saw makes no claim about its trading gate or its fee address', d.gate === null && d.tax === null && sm0(d).gateExempted === null && sm0(d).taxLocked === null, JSON.stringify({ gate: d.gate, tax: d.tax }));
   const sm = S.summary(d), pctOf = (v) => Number((Number(v) / Number(fx.supply) * 100).toPrecision(4));
   check('the summary every token row carries: 1 bundler, ' + members.size + ' wallets, and took / still hold / sold as the shares worked out here', sm.bundlers === 1 && sm.wallets === members.size && sm.tookPct === pctOf(took) && sm.holdsPct === pctOf(heldNow) && sm.soldPct === pctOf(xSold) && sm.pnl === b.pnl && sm.buyTxs === d.buyTxs && sm.transfers === d.transfers && sm.quote === 'WETH', JSON.stringify(sm));
   // one wallet's balance unreadable: no "still holds" and no P&L for that bundle — never a zero
@@ -725,7 +735,7 @@ try {
   const lift = (re, what) => { const m = NPJS.match(re); if (!m) throw new Error('could not lift ' + what); return m[0]; };
   const cctx = vm.createContext({ Number, Math, String, Object });
   vm.runInContext(lift(/  const npNum = [^\n]+\n/, 'npNum') + lift(/  function pctPlain\(n\) \{[^\n]+\n/, 'pctPlain') + lift(/  const UNREAD = [^\n]+\n/, 'UNREAD') +
-    lift(/  function bundleSummaryHTML\(b\) \{[\s\S]*?\n  \}\n/, 'bundleSummaryHTML') + lift(/  function bundleAsideHTML\(b\) \{[\s\S]*?\n  \}\n/, 'bundleAsideHTML') +
+    lift(/  function shortAddr\(a\) \{[^\n]+\n/, 'shortAddr') + lift(/  function devPatternHTML\(b\) \{[\s\S]*?\n  \}\n/, 'devPatternHTML') + lift(/  function bundleSummaryHTML\(b\) \{[\s\S]*?\n  \}\n/, 'bundleSummaryHTML') + lift(/  function bundleAsideHTML\(b\) \{[\s\S]*?\n  \}\n/, 'bundleAsideHTML') +
     'this.sum = bundleSummaryHTML; this.aside = bundleAsideHTML;', cctx);
   const zero = cctx.sum({ status: 'done', bundlers: 0, wallets: 0, buyTxs: 1957, transfers: 10386 });
   check('the card with no bundlers: "None found", what it was read from (buys · transfers), and "✔ No bundlers" in words', /<dt>Bundlers<\/dt><dd>None found<\/dd>/.test(zero) && /<dt>Read<\/dt><dd>1,957 buys · 10,386 transfers<\/dd>/.test(zero) && /✔ <b>No bundlers\.<\/b>/.test(zero) && /not the same as safe/.test(zero), zero);
@@ -763,7 +773,7 @@ try {
   const NPJS = PUB('newpairs.js');
   const lift = (re) => NPJS.match(re)[0];
   const cctx = vm.createContext({ Number, Math, String, Object });
-  vm.runInContext(lift(/  const npNum = [^\n]+\n/) + lift(/  function pctPlain\(n\) \{[^\n]+\n/) + lift(/  const UNREAD = [^\n]+\n/) + lift(/  function bundleSummaryHTML\(b\) \{[\s\S]*?\n  \}\n/) + lift(/  function bundleAsideHTML\(b\) \{[\s\S]*?\n  \}\n/) + 'this.sum = bundleSummaryHTML; this.aside = bundleAsideHTML;', cctx);
+  vm.runInContext(lift(/  const npNum = [^\n]+\n/) + lift(/  function pctPlain\(n\) \{[^\n]+\n/) + lift(/  const UNREAD = [^\n]+\n/) + lift(/  function shortAddr\(a\) \{[^\n]+\n/) + lift(/  function devPatternHTML\(b\) \{[\s\S]*?\n  \}\n/) + lift(/  function bundleSummaryHTML\(b\) \{[\s\S]*?\n  \}\n/) + lift(/  function bundleAsideHTML\(b\) \{[\s\S]*?\n  \}\n/) + 'this.sum = bundleSummaryHTML; this.aside = bundleAsideHTML;', cctx);
   let clock = 1e12;
   class FakeDate extends Date { static now() { return clock; } }
   const timers = [];
@@ -836,7 +846,7 @@ try {
   const NPJS = PUB('newpairs.js');
   const lift = (re) => NPJS.match(re)[0];
   const cctx = vm.createContext({ Number, Math, String, Object });
-  vm.runInContext(lift(/  const npNum = [^\n]+\n/) + lift(/  function pctPlain\(n\) \{[^\n]+\n/) + lift(/  const UNREAD = [^\n]+\n/) + lift(/  function bundleSummaryHTML\(b\) \{[\s\S]*?\n  \}\n/) + 'this.sum = bundleSummaryHTML;', cctx);
+  vm.runInContext(lift(/  const npNum = [^\n]+\n/) + lift(/  function pctPlain\(n\) \{[^\n]+\n/) + lift(/  const UNREAD = [^\n]+\n/) + lift(/  function shortAddr\(a\) \{[^\n]+\n/) + lift(/  function devPatternHTML\(b\) \{[\s\S]*?\n  \}\n/) + lift(/  function bundleSummaryHTML\(b\) \{[\s\S]*?\n  \}\n/) + 'this.sum = bundleSummaryHTML;', cctx);
   if (launchX && launchX.summary) {
     const sm = launchX.summary, one = cctx.sum({ status: 'done', ...sm });
     const p1 = (n) => (Math.round(n * 10) / 10) + '%';
