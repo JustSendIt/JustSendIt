@@ -29,15 +29,15 @@
     },
     'send call': {
       keywords: ['send call', 'call', 'how to call', 'make a call'],
-      answer: 'A Send Call is a public, permanent scorecard on a token you picked. Scan a token on Send Dex (/dex), then tap "Send Call to the Wall". If you are in a Send Squad you can make the call private to the squad instead. Calls stay on record even if the account is deleted.'
+      answer: 'A Send Call is a public, permanent scorecard on a token you picked. Scan a token on the Scanner (/newpairs), then tap "Send Call to the Wall". If you are in a Send Squad you can make the call private to the squad instead. Calls stay on record even if the account is deleted.'
     },
     'scanner': {
       keywords: ['scanner', 'scan', 'token address', 'on-chain', 'new pairs', 'radar'],
-      answer: 'The Scanner, at the top of Send Dex (/dex), reads any token or pool address on Robinhood Chain, Ethereum or Solana: holders, market, price history, the contract. Paste the address and tap Scan. It is a reading of public chain data, not an audit — nothing on it is a promise.'
+      answer: 'The Scanner (/newpairs) reads any token or pool address on Robinhood Chain, Ethereum or Solana: holders, market, price history, the contract. Paste the address and tap Scan. It is a reading of public chain data, not an audit — nothing on it is a promise.'
     },
     'send dex': {
       keywords: ['send dex', 'dex', 'trending', 'charts', 'dexscreener', 'dextools', 'trade', 'trading', 'swap in my wallet'],
-      answer: 'Send Dex (/dex) is the Scanner and Market Data in one page, Robinhood Chain first. The search at the top reads any token or pool on Robinhood Chain, Ethereum or Solana, or a token name; under it are Trending, Chains, New Pairs, RWAs, the Map, your Watchlist and Calls. Every token on Robinhood Chain, Ethereum or Solana has a 🚀 Swap beside it (in the lists and on its own view) that builds the trade for your own wallet to check and sign — not your keys, not your crypto. Nothing on it tells you to buy.'
+      answer: 'Send Dex is hidden for now: its two halves are the Scanner (/newpairs), which reads any token or pool on Robinhood Chain, Ethereum or Solana, and Market Data (/market), with Top tokens, Chains, RWAs, the Map, your Watchlist and Calls. The 🔎 search in the menu finds a token on any of those three chains, a coin from Market Data or an RWA. Every token on Robinhood Chain, Ethereum or Solana has a 🚀 Swap that builds the trade for your own wallet to check and sign — not your keys, not your crypto. Nothing here tells you to buy.'
     },
     'wallet': {
       keywords: ['wallet', 'link wallet', 'track', 'holdings', 'pnl', 'tracker', 'cost basis'],
@@ -65,7 +65,7 @@
     },
     'safety': {
       keywords: ['safe', 'security', 'risk', 'dyor', 'research', 'rug', 'scam', 'should i buy', 'should i sell', 'go up', 'moon', 'price prediction'],
-      answer: 'Nothing here will ever tell you to buy — that is not what the site does. Read the token on Send Dex (/dex), look at the liquidity, the holders and the contract, and decide for yourself. Everything on this site is entertainment, not financial advice, and it is not affiliated with Robinhood.'
+      answer: 'Nothing here will ever tell you to buy — that is not what the site does. Read the token on the Scanner (/newpairs), look at the liquidity, the holders and the contract, and decide for yourself. Everything on this site is entertainment, not financial advice, and it is not affiliated with Robinhood.'
     },
     'how to buy': {
       keywords: ['how to buy', 'how do i buy', 'where to buy', 'where can i buy', 'get send', 'swap', 'bridge', 'robinhood wallet'],
@@ -73,7 +73,7 @@
     },
     'market data': {
       keywords: ['market data', 'tvl', 'market cap', 'top tokens', 'top chains', 'chain stats', 'liquidity', 'volume', 'fees'],
-      answer: 'Send Dex (/dex) has the market figures for Robinhood Chain and the other chains — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps (a chain\'s is CoinGecko\'s when it has one, cross-checked against CoinLore\'s) — the 🫧 bubble map of the whole crypto market, the top tokens of a chain or of every chain, sortable over a time frame, and the 🏛️ RWAs tab for Robinhood Chain\'s real-world-asset tokens. Every figure names its source (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood\'s Stock Token API, Chainlink\'s feed directory, the chain itself) and when it was read; one nobody could read says why instead of showing a zero.'
+      answer: 'Market Data (/market) has the market figures for Robinhood Chain and the other chains — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps (a chain\'s is CoinGecko\'s when it has one, cross-checked against CoinLore\'s) — the 🫧 bubble map of the whole crypto market, the top tokens of a chain or of every chain, sortable over a time frame, and the 🏛️ RWAs tab for Robinhood Chain\'s real-world-asset tokens. Every figure names its source (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood\'s Stock Token API, Chainlink\'s feed directory, the chain itself) and when it was read; one nobody could read says why instead of showing a zero.'
     },
     'arcade': {
       keywords: ['arcade', 'games', 'game', 'gamble', 'blackjack', 'dice', 'mines', 'plinko', 'roulette', 'keno', 'coinflip', 'poker', 'send poker', 'holdem', 'chess', 'send chess', 'checkmate', 'slots', 'rocket ride', 'just spin it'],
@@ -180,8 +180,8 @@
     '/': { tips: ['New here? The How to Buy guide is on this page, under the hero.', 'Drag me anywhere on a desktop — I stay where you put me.', 'Anything you cannot find: ask me, or the Support board.'] },
     '/messages': { tips: ['Only you and the person you write to can read your messages: they are locked in your browser.', 'A 🚀 Rocket can carry ETH or $SEND; your own wallet shows the transfer to confirm.', 'Messages are on by default; a passcode in Settings is only for reading earlier messages on a new browser.'] },
     '/about': { tips: ['Everything about Send Power and the leaderboard is on this page.', 'Send Calls are permanent — they outlive the account that made them.', 'Strikes never expire on their own, but an appeal by email is free.'] },
-    '/market': { tips: ['Pick a chain or a token on the side: it opens in full in the main view.', 'Every figure names its source and how recent it is.', 'Send Dex (/dex) has these lists and the Scanner on one page.'] },
-    '/newpairs': { tips: ['Paste any token or pool address to read its market, holders, contract and first buyers.', 'The New Pairs radar is this page’s second tab.', 'Send Dex (/dex) has the Scanner and the market on one page.'] },
+    '/market': { tips: ['Pick a chain or a token on the side: it opens in full in the main view.', 'Every figure names its source and how recent it is.', 'The 🔎 search in the menu finds any token or coin and opens it here.'] },
+    '/newpairs': { tips: ['Paste any token or pool address to read its market, holders, contract and first buyers.', 'The New Pairs radar is this page’s second tab.', 'The 🔎 search in the menu finds tokens on Robinhood Chain, Ethereum and Solana.'] },
     '/dex': { tips: ['Paste any token or pool address to read its market, holders, contract and first buyers.', 'The row of views under the glance — Trending, Chains, New Pairs, RWAs, the Market Map — each opens right here; a token from any list opens in full beside it.', 'Swaps are built for your own wallet to check and sign. Not your keys, not your crypto.', 'Tap the ☆ on a scan to save the token to your Watchlist.', 'The buttons under a scan open a Send Call — to the Wall, or to your Squad.', 'A scan is public chain data, not an audit. Nothing here is a promise.', 'Every figure names its source and when it was read. A figure nobody could read says why — it is never shown as zero.'] },
     '/wall': { tips: ['The Send Wall is every Send Call, live, as a permanent scorecard.', 'Tap a name to open that person\'s own Send Wall.', 'Deep liquidity and steady price make a call easier to read — never a guarantee.'] },
     '/support': { tips: ['Ask in public here; answers that solve it get voted up.', 'No account? Ask one question an hour as a guest.', 'Send feedback at the top: bugs, ideas, anything.', 'Prefer private? Email ' + EMAIL + ' — a person reads it.', 'Answering someone else\'s question counts too.'] },

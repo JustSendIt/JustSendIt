@@ -61,6 +61,8 @@ for (const f of htmlFiles) {
     // games page /arcade/play (public/arcade/play.html, the frame of /arcade)
     if (rel.startsWith('/') && !path.extname(rel)) {
       const r = ROUTES.resolve(PAGES, rel);
+      if (r && r.hidden && ROUTES.HIDDEN.has(f.replace(/\.html$/, ''))) continue;   // a page hidden for now may still link to itself (it is not served)
+      if (r && r.hidden) { note('public/' + f, 'links to a page hidden for now: ' + ref + ' (link ' + ROUTES.hiddenTarget(r.hidden, ref.split('?')[1] || '').split('?')[0] + ' instead)'); continue; }
       if ((r && (r.page || r.section)) || /^\/(u|p|t)\/[^/]+$/.test(rel) || rel === '/admin' || (rel === '/arcade/play' && existsSync(path.join(PUBLIC, 'arcade', 'play.html')))) continue;
       note('public/' + f, 'links to a page the server does not answer: ' + ref + (r && r.redirect ? ' (it redirects to ' + r.redirect + ' — link that)' : ''));
       continue;

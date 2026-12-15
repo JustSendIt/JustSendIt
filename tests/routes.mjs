@@ -27,7 +27,7 @@ const PAGES = ROUTES.pageNames(path.join(ROOT, 'public'));
 
 try {
   /* ═══ 1. every page at its name ═══ */
-  const names = [...PAGES].filter((n) => n !== 'index' && n !== 'community').sort();
+  const names = [...PAGES].filter((n) => n !== 'index' && n !== 'community' && !ROUTES.HIDDEN.has(n)).sort();   // a page hidden for now is a 302 (below)
   const wrong = [];
   for (const n of names) { const r = await raw('GET', '/' + n); if (r.status !== 200 || !/text\/html/.test(r.type) || !/<title>/.test(r.text)) wrong.push('/' + n + ' → ' + r.status); }
   check('every page is served at its name: ' + names.map((n) => '/' + n).join(' '), names.length >= 15 && !wrong.length, wrong.join(' | '));
@@ -51,6 +51,14 @@ try {
   check('  ...and so is every other spelling: capitals, a trailing slash, /index', !bad.length, bad.join(' | '));
   const cNoId = await raw('GET', '/community.html'), cNoId2 = await raw('GET', '/community');
   check('  ...an old community link with no id goes straight to the list of communities, in one hop', cNoId.status === 301 && cNoId.location === '/communities' && cNoId2.status === 301 && cNoId2.location === '/communities', cNoId.location + ' ' + cNoId2.location);
+  /* a page hidden for now (Send Dex, owner 2026-12-14): every spelling of it is a temporary 302, kept out of caches, to the page that
+     holds what the link asked for, the parts of the query that page reads kept */
+  const hid = [['/dex', '/newpairs'], ['/dex.html?scan=0xabc&chain=solana', '/newpairs?scan=0xabc&chain=solana'], ['/Dex?view=new', '/newpairs?tab=new'],
+    ['/dex?view=rwa&rsort=tvl', '/market?tab=rwa&rsort=tvl'], ['/dex?coin=bitcoin', '/market?coin=bitcoin'], ['/dex?chain=base&token=0x1', '/market?chain=base&token=0x1'], ['/dex?view=chains', '/market']];
+  const hbad = [];
+  for (const [from, to] of hid) { const r = await raw('GET', from); if (r.status !== 302 || r.location !== to) hbad.push(from + ' → ' + r.status + ' ' + r.location); }
+  const hcc = await raw('GET', '/dex');
+  check('a page hidden for now (Send Dex) is a 302 to the Scanner or Market Data, whichever holds what the link asked for, never cached', !hbad.length && /no-store/.test(hcc.cc), hbad.join(' | ') + ' ' + hcc.cc);
   const dots = await raw('GET', '/x/../about'), dot2 = await raw('GET', '/./wall');
   check('  ...dot segments are resolved before routing (/x/../about is /about)', dots.status === 200 && dot2.status === 200, dots.status + ' ' + dot2.status);
   const loc = [];

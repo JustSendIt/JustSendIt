@@ -75,11 +75,17 @@ try {
   const route = (SRC.match(/if \(p === '\/api\/search' && req\.method === 'GET'\) \{[\s\S]*?\n      \}\n/) || [''])[0];
   const banned = ['rpc(', 'ethCall', 'lookupTokenPair', 'fetchAndStore', 'addrHasCode', 'identities', 'tracked_wallets', 'wallet_hist', 'gate_wallets', 'holder_balances', 'FROM calls', '_tokenNameCache', 'dh_follow', 'dh_moves'];
   check('the address search reads no chain and no wallet table (communities, scans, token_cache only)', fn && route && banned.every((b) => !fn.includes(b) && !route.includes(b)) && /FROM communities/.test(fn) && /FROM scans/.test(fn) && /FROM token_cache WHERE found = 1/.test(fn), banned.filter((b) => fn.includes(b) || route.includes(b)).join(','));
+  // a Solana address (2026-12-14: the menu searches the three chains): scanned on Solana, plus what Market Data holds at it; a whole
+  // 0x address also carries Market Data's other chains and the RWAs (empty here, never missing)
+  const solA = 'ZqSoL' + '9'.repeat(35), sa = await get(solA), wa = await get('0x' + 'f'.repeat(40));
+  check('a Solana address is answered as one to scan on Solana (no member search on it), with Market Data\'s side beside it; a whole 0x address carries that side too',
+    sa.status === 200 && sa.j && sa.j.users.length === 0 && sa.j.addr && sa.j.addr.chain === 'solana' && sa.j.addr.full === true && Array.isArray(sa.j.addr.market) && Array.isArray(sa.j.addr.rwas)
+    && wa.j && wa.j.addr && Array.isArray(wa.j.addr.market) && Array.isArray(wa.j.addr.rwas), sa.text.slice(0, 200) + ' | ' + wa.text.slice(0, 200));
   // the menu: placeholder, label, one-line address, the two "nothing on record" rows, the tracker hash
   const SJ = readFileSync(path.join(ROOT, 'public', 'search.js'), 'utf8'), TP = readFileSync(path.join(ROOT, 'public', 'trackerpage.js'), 'utf8');
-  check('the menu box says it takes addresses, and draws an address on one line (head …, last 4)', /placeholder="find Senders or Scan Tokens"/.test(SJ) && /aria-label="Search senders, or tokens by name, symbol or address"/.test(SJ) && /const addrFit = \(a\) => '<code class="addr-fit"/.test(SJ));
-  check('  ...a token row opens its dashboard (a pool row the pool\'s), a community row its page; an address with no record offers a scan and the Wallet Tracker', /'\/dex\?scan=' \+ encodeURIComponent\(pool \? a : t\.token\)/.test(SJ) && /'\/community\?id=' \+ encodeURIComponent\(t\.community\.id\)/.test(SJ)
-    && /name: 'Scan this address'/.test(SJ) && /'\/tracker#track=' \+ encodeURIComponent\(a\)/.test(SJ));
+  check('the menu box says it takes addresses, and draws an address on one line (head …, last 4)', /placeholder="Search Senders, tokens, coins"/.test(SJ) && /aria-label="Search senders, or tokens on Robinhood Chain, Ethereum or Solana, Market Data coins and RWAs, by name, symbol or address"/.test(SJ) && /const addrFit = \(a\) => '<code class="addr-fit"/.test(SJ));
+  check('  ...a token row opens its dashboard (a pool row the pool\'s), a community row its page; an address with no record offers a scan and the Wallet Tracker', /'\/newpairs\?scan=' \+ encodeURIComponent\(pool \? a : t\.token\)/.test(SJ) && /'\/community\?id=' \+ encodeURIComponent\(t\.community\.id\)/.test(SJ)
+    && /name: 'Scan this address'/.test(SJ) && /'\/tracker#track=' \+ encodeURIComponent\(a\)/.test(SJ) && /name: 'Scan it on Solana'/.test(SJ) && /'&chain=solana'/.test(SJ));
   check('  ...and the Wallet Tracker only fills a #track= address in (never tracks it without a tap), keeping it out of server logs', /function trackFromHash\(h\) \{ const m = \/\^#track=\(0x\[0-9a-fA-F\]\{40\}\)\$\/\.exec/.test(TP) && /history\.replaceState\(null, '', location\.pathname \+ location\.search\)/.test(TP) && /function fillTrack\(h\) \{\n    addrIn\.value = h;/.test(TP) && /window\.addEventListener\('hashchange'/.test(TP) && !/addWallet\(h/.test(TP));
 } catch (e) {
   console.error('ERROR', e && e.stack);

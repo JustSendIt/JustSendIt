@@ -588,7 +588,7 @@ try {
   hits['gt-ohlcv'] = 0;
   const td = (await md.token({ chain: 'robinhood', address: USDG })).body;
   check('a token in full: its pools (deepest first), price, FDV, liquidity across them, every window, its links, and the Scanner\'s address for it', td.symbol === 'USDG' && td.pools.length === groupBy.get(USDG).length && td.pools.every((p, i, a) => i === 0 || a[i - 1].reserveUsd >= p.reserveUsd) && near(td.liquidity.v, tokLiq(USDG))
-    && near(td.windows['24h'].volume.v, tokVol(USDG)) && near(td.windows['5m'].volume.v, tokVol(USDG, 'm5')) && td.windows['1h'].txns.v === null && td.scanner.supported === true && td.scanner.href === '/dex?scan=' + USDG + '&chain=robinhood' && /burned tokens/.test(td.supplyBasis), brief(td).slice(0, 300));
+    && near(td.windows['24h'].volume.v, tokVol(USDG)) && near(td.windows['5m'].volume.v, tokVol(USDG, 'm5')) && td.windows['1h'].txns.v === null && td.scanner.supported === true && td.scanner.href === '/newpairs?scan=' + USDG + '&chain=robinhood' && /burned tokens/.test(td.supplyBasis), brief(td).slice(0, 300));
   check('  ...hourly candles of its deepest pool, oldest first, the hour in progress labelled as such', td.candles.rows && td.candles.rows.length === F.ohlcvH.data.attributes.ohlcv_list.length && td.candles.rows.every((c, i, a) => i === 0 || a[i - 1][0] < c[0]) && td.candles.partialLast === true && td.candles.src === 'geckoterminal' && td.candles.pool === td.pools[0].pool && hits['gt-ohlcv'] === 1, brief(td.candles).slice(0, 200));
   await md.token({ chain: 'robinhood', address: USDG });
   check('  ...and the candles are kept ten minutes (a second read asks GeckoTerminal nothing)', hits['gt-ohlcv'] === 1);
@@ -611,6 +611,11 @@ try {
   check('  ...and a search is kept five minutes (Dexscreener is not asked again)', hits['ds-search'] === dsBefore);
   const sr = (await md.search({ q: 'Radar' })).body;
   check('  ...the radar\'s and the Scanner\'s tokens are found by name too', sr.tokens.some((t) => t.symbol === 'RADAR' && t.src === 'site'));
+  // the menu search's Market Data half (2026-12-14): its own tables only, never a vendor
+  const dsMenu = hits['ds-search'], ms = await md.menuSearch('$usdg'), ms0 = await md.menuSearch('u');
+  check('the menu search\'s Market Data half reads its own tables only (Dexscreener is not asked), each token naming its chain; coins and RWAs are lists, empty or not; one letter is nothing',
+    hits['ds-search'] === dsMenu && ms.tokens.some((t) => t.address === USDG && t.chain === 'robinhood') && ms.tokens.every((t) => t.src !== 'dexscreener') && Array.isArray(ms.coins) && Array.isArray(ms.rwas)
+    && ms0.tokens.length === 0 && ms0.coins.length === 0, brief(ms));
 
   // new pools, status
   const np = md.newPools({ chain: 'robinhood', limit: 5 }).body, np2 = md.newPools({ chain: 'robinhood', limit: 5, before: np.next }).body, npAll = md.newPools({ chain: 'robinhood', limit: 200 }).body;
@@ -1936,6 +1941,9 @@ try {
   const w0 = log.length, t0 = hmTake.length, rH1 = await mdH.runJob('heatmap');
   const asked1 = hmAsk(w0), at1 = hmTake.slice(t0).filter(([k]) => k === vh).map(([, t]) => t);
   const A1 = mdH.heatmap({}).body, st1 = mdH._test.stGet('heatmap').v;
+  const mcb = await mdH.menuSearch('Bitcoin');
+  check('the menu search finds a coin among CoinGecko\'s 100 largest by name, with its rank, price and 24 h change as numbers (unknown is null)',
+    mcb.coins.length >= 1 && mcb.coins[0].id === 'bitcoin' && mcb.coins[0].rank === 1 && typeof mcb.coins[0].price === 'number' && (mcb.coins[0].change24h === null || typeof mcb.coins[0].change24h === 'number'), JSON.stringify(mcb.coins.slice(0, 2)));
   const cgAt1 = asked1.map((l, i) => [l, at1[i]]).filter(([l]) => /\/hcg\//.test(l)).map(([, t]) => t);
   check('market map: its first run reads CoinGecko\'s top 100, its total and its stablecoins — each in its own two-minute slot (the first after the chains run\'s, 90 s later), never two within two minutes — then CoinLore\'s first 100; every part stored with its read time, the run ok and its note in counts',
     rH1.ok && asked1.length === 4 && /^GET \/hcg\/coins\/markets\?vs_currency=usd&order=market_cap_desc&per_page=100&page=1&price_change_percentage=24h$/.test(asked1[0]) && asked1[1] === 'GET /hcg/global'

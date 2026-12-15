@@ -20,7 +20,7 @@ const PAGES = {
   'about.html':       ['What Is $SEND? The SEND IT Community Guide — Just Send It', 'index'],
   'whitepaper.html':  ['$SEND White Paper — How Just Send It Works', 'index'],
   'wall.html':        ['The Send Wall: $SEND Meme Community Feed — Just Send It', 'index'],
-  'dex.html':      ['Send Dex — Robinhood Chain Charts & Swaps — Just Send It', 'index'],   // the Scanner and Market Data, one page (2026-11-29)
+  'dex.html':      ['Send Dex — Robinhood Chain Charts & Swaps — Just Send It', 'index'],   // the Scanner and Market Data, one page (2026-11-29); hidden for now (2026-12-14)
   'newpairs.html':    ['Robinhood Chain Token Scanner & New Pairs — Just Send It', 'index'],   // back as its own page beside Send Dex (2026-11-30)
   'market.html':      ['Market Data — Just Send It', 'index'],
   'tracker.html':     ['Robinhood Chain Wallet Tracker: Holdings, PNL — Just Send It', 'index'],
@@ -219,7 +219,7 @@ try {
   /* ═══ the static sitemap and robots.txt ═══ */
   const SM = read('sitemap-pages.xml');
   const locs = [...SM.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
-  const want = files.filter(isIndexable).map(urlOf);
+  const want = files.filter(isIndexable).filter((f) => f !== 'dex.html').map(urlOf);   // Send Dex is hidden for now (2026-12-14): a 302, not in the sitemap
   check('sitemap-pages.xml lists exactly the indexable static pages, once each', locs.length === want.length && new Set(locs).size === locs.length && want.every((u) => locs.includes(u)),
     'extra: ' + locs.filter((u) => !want.includes(u)).join(',') + ' missing: ' + want.filter((u) => !locs.includes(u)).join(','));
   check('  ...and it is a sitemaps.org urlset', /^<\?xml version="1\.0" encoding="UTF-8"\?>\s*<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/.test(SM) && /<\/urlset>\s*$/.test(SM));

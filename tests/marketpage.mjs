@@ -1862,7 +1862,7 @@ async function browserWalk() {
         + ' pos: cs.position, top: Math.round(parseFloat(cs.top)), navH: Math.round(nav.getBoundingClientRect().height), stripH: Math.round(s.getBoundingClientRect().height), varH: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-h")), varBar: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-bar-h")), tips: first.every((x) => (x.dataset.tip || "").length >= 8), banner: !!document.getElementById("mkt-movers") }; })()');
       const want = MVF.rows.map((r) => r.id), t0 = b.texts[0] || '';
       check('the strip runs the coins of /api/market/movers in its order — only rises, the biggest first (owner: "only show positive percentage gains") — each with its ticker, price and rise, a link to its on-chain data on Market Data; the loop\'s copy is hidden from readers and out of the tab order (but can be pressed); the page\'s old banner is gone',
-        JSON.stringify(b.ids) === JSON.stringify(want) && MVF.rows.length > 0 && b.texts.every((t) => /▲ \+/.test(t) && !/▼/.test(t)) && /^HYPE\$89\.09▲ \+10\.4%$/.test(t0) && b.hrefs[0] === '/dex?coin=hyperliquid' && b.dup && b.tips && !b.banner, JSON.stringify(b).slice(0, 700));
+        JSON.stringify(b.ids) === JSON.stringify(want) && MVF.rows.length > 0 && b.texts.every((t) => /▲ \+/.test(t) && !/▼/.test(t)) && /^HYPE\$89\.09▲ \+10\.4%$/.test(t0) && b.hrefs[0] === '/market?coin=hyperliquid' && b.dup && b.tips && !b.banner, JSON.stringify(b).slice(0, 700));
       check('  ...it sits right under the nav and sticks with it (sticky at the nav\'s own height); --nav-h counts the nav and the strip, so a page\'s own sticky bars clear both; its label opens Market Data and says what it ranks, when it was read, and that it is not advice',
         b.after && b.pos === 'sticky' && b.stripH <= 64 && Math.abs(b.top - b.navH) <= 1 && Math.abs(b.varBar - b.navH) <= 1 && Math.abs(b.varH - (b.navH + b.stripH)) <= 1 && /📈 Top gainers/.test(b.label)
         && /only coins that went up/.test(b.tip) && /read \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(b.tip) && /Not advice, never a tip to buy/.test(b.tip) && b.anim === 'mv-strip-run' && b.state === 'running' && /^\d+s$/.test(b.dur), JSON.stringify(b).slice(0, 700));
@@ -1936,7 +1936,7 @@ async function browserWalk() {
       await ev('(() => { const b = document.querySelector("#mkt-glance-grid [data-glance=coin][data-arg=ethena]"); b.focus({ preventScroll: true }); b.click(); })(), true'); await modalReady();
       const ena = await modal();
       check('a coin with a token contract on a chain the Scanner reads (Ethena on Ethereum, from its glance tile) opens the site\'s token popup: the Scanner\'s dashboard from a quiet /api/market/scan read on that chain (never the Robinhood Chain lookup), a line saying where the figures come from, and a full page that names the chain',
-        ena.open && /Ethena \$ENA/.test(ena.title) && ena.dash && /^CoinGecko #46 · \$0\.1665/.test(ena.lead) && /token contract on Ethereum, read from the chain/.test(ena.lead) && ena.full === '/dex?scan=' + ENA + '&chain=ethereum'
+        ena.open && /Ethena \$ENA/.test(ena.title) && ena.dash && /^CoinGecko #46 · \$0\.1665/.test(ena.lead) && /token contract on Ethereum, read from the chain/.test(ena.lead) && ena.full === '/newpairs?scan=' + ENA + '&chain=ethereum'
         && FAKE.log.slice(m0).includes('/api/market/scan?chain=ethereum&address=' + ENA) && !FAKE.other.slice(o0).some((x) => x.startsWith('/api/pairs/lookup')), JSON.stringify(ena));
       await key('Escape', 'Escape', 27); await until('document.getElementById("token-modal").hasAttribute("hidden")');
       const ret = await ev('document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.arg || document.activeElement.id : ""');
@@ -1986,7 +1986,7 @@ async function browserWalk() {
       await until('[...document.querySelectorAll(".toast")].some((t) => /not among the 100 largest/.test(t.textContent))', 4000);
       const unknown = await ev('({ toast: [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "), card: document.getElementById("mkt-map-card").hidden, modal: !!(document.getElementById("token-modal") && !document.getElementById("token-modal").hidden), url: location.pathname + __q(), y: Math.round(scrollY) })');
       check('  ...when the movers could not be read the coin asked for still opens (from the map\'s read); a coin that is not among the 100 says so in one line — no card, no popup, the page not scrolled to the map',
-        noMovers.m.open && /Ethena \$ENA/.test(noMovers.m.title) && noMovers.url === '/dex' && /^That coin is not among the 100 largest coins just now, so Send Dex has no reading of it\.$/.test(unknown.toast) && unknown.card && !unknown.modal && unknown.url === '/dex' && unknown.y === 0,
+        noMovers.m.open && /Ethena \$ENA/.test(noMovers.m.title) && noMovers.url === '/dex' && /^That coin is not among the 100 largest coins just now, so Market Data has no reading of it\.$/.test(unknown.toast) && unknown.card && !unknown.modal && unknown.url === '/dex' && unknown.y === 0,
         JSON.stringify({ noMovers: { open: noMovers.m.open, title: noMovers.m.title, url: noMovers.url }, unknown }));
       // Send Dex: the Map view not open (and so the map not read) — a coin's card from a tile opens the Map view, reads the map, and opens
       // the card from the map's own row (Market Data unfolded its map here instead, without remembering it)
@@ -2016,7 +2016,7 @@ async function browserWalk() {
       await ev('document.querySelector("#mkt-list .mkt-row[data-tm-token=\\"' + SEND + '\\"]").click(), true'); await modalReady();
       const sm = await modal(); await closeModal();
       check('  ...7 days is a chip that puts cwin=7d in the address and asks for that window; a row opens $SEND\'s dashboard from the Robinhood Chain lookup, its full page with no chain named',
-        /last 7 days/.test(c7.cap) && /5 members called it/.test(c7.first) && c7.asked === '/api/calls/top-tokens?window=7d' && sm.dash && /SEND/.test(sm.title) && sm.full === '/dex?scan=' + SEND
+        /last 7 days/.test(c7.cap) && /5 members called it/.test(c7.first) && c7.asked === '/api/calls/top-tokens?window=7d' && sm.dash && /SEND/.test(sm.title) && sm.full === '/newpairs?scan=' + SEND
         && FAKE.other.slice(o1).includes('/api/pairs/lookup?token=' + SEND), JSON.stringify({ c7, sm }));
       FAKE.me = { username: 'mdwalk', displayName: 'MD Walk' };
       await go('/dex?chain=robinhood&tab=watch', 1280); await until('/1 token/.test(document.getElementById("mkt-cap").textContent)');
@@ -2088,12 +2088,13 @@ async function runSuite() {
     check('  ...it marks itself current in the nav and in the footer, where Send Dex falls in the alphabet (before Send Wall), with Market Data and the Scanner, back as pages of their own (2026-11-30), before it in the nav',
       /<a href="\/market">Market&nbsp;Data<\/a>\n    <a href="\/newpairs">Scanner<\/a>\n    <a class="active" href="\/dex" aria-current="page">Send&nbsp;Dex<\/a>\n    <a href="\/wall">Send&nbsp;Wall<\/a>/.test(H) && /<a href="\/dex" aria-current="page">Send Dex<\/a>\n\s*<a href="\/wall">Send Wall<\/a>/.test(H));
     const NAV_PAGES = ['about', 'arcade', 'communities', 'community', 'data', 'index', 'market', 'newpairs', 'profile', 'sendygg', 'squad', 'support', 'tracker', 'u', 'wall', 'watchlist', 'whitepaper'];
-    const noNav = NAV_PAGES.filter((p) => !/<a href="\/dex">Send&nbsp;Dex<\/a>\n\s*<a [^>]*href="\/wall"/.test(read(p + '.html')));
-    const noFoot = NAV_PAGES.filter((p) => !/<a href="\/dex">Send Dex<\/a>\n\s*<a [^>]*href="\/wall"/.test(read(p + '.html')));
-    const noPages = NAV_PAGES.filter((p) => !/>Market&nbsp;Data<\/a>\n\s*<a [^>]*href="\/newpairs"[^>]*>Scanner<\/a>\n\s*<a [^>]*href="\/dex"/.test(read(p + '.html')) || !/<a href="\/market"(?: aria-current="page")?>Market Data<\/a>/.test(read(p + '.html')) || !/<a href="\/newpairs"(?: aria-current="page")?>Scanner<\/a>/.test(read(p + '.html')));
-    check('every one of the 18 pages links Send Dex right before the Send Wall, in its nav and in its footer, and Market Data and the Scanner too (their own pages again, 2026-11-30)', !noNav.length && !noFoot.length && !noPages.length, 'nav: ' + noNav.join(',') + ' footer: ' + noFoot.join(',') + ' pages: ' + noPages.join(','));
-    const linked = readdirSync(PUB).filter((f) => f.endsWith('.html') && /href="\/dex"/.test(read(f)));
-    check('  ...and no page links it by its file name', !readdirSync(PUB).filter((f) => f.endsWith('.html')).some((f) => /href="\/?(?:market|newpairs|dex)\.html"/.test(read(f))) && linked.length >= 16, linked.length + ' pages');
+    /* Send Dex is hidden for now (owner, 2026-12-14): no page but its own links /dex; every page links Market Data and the Scanner,
+       side by side, in its nav and in its footer */
+    const hasDex = NAV_PAGES.filter((p) => /href="\/dex[?"]/.test(read(p + '.html')));
+    const noPages = NAV_PAGES.filter((p) => !/>Market&nbsp;Data<\/a>\n\s*<a [^>]*href="\/newpairs"[^>]*>Scanner<\/a>/.test(read(p + '.html')) || !/<a href="\/market"(?: aria-current="page")?>Market Data<\/a>/.test(read(p + '.html')) || !/<a href="\/newpairs"(?: aria-current="page")?>Scanner<\/a>/.test(read(p + '.html')));
+    check('Send Dex is hidden for now: none of the 17 other pages links it, and every one links Market Data and the Scanner, in its nav and in its footer', !hasDex.length && !noPages.length, 'dex: ' + hasDex.join(',') + ' pages: ' + noPages.join(','));
+    const linked = readdirSync(PUB).filter((f) => f.endsWith('.html') && f !== 'dex.html' && /href="\/dex[?"]/.test(read(f)));
+    check('  ...and no page links it by its file name, nor by its name', !readdirSync(PUB).filter((f) => f.endsWith('.html')).some((f) => /href="\/?(?:market|newpairs|dex)\.html"/.test(read(f))) && !linked.length, linked.join(','));
     check('the scripts the Scanner\'s dashboard needs, as watchlist.html loads them: chart.js, newpairs.js, tokenmodal.js, swapkit.js after wallet.js; market.js before block0.js; block0.js then bundlers.js; sendy.js then onboard.js',
       order(H, 'src="app.js"></script>\n<script src="sfx.js"', 'src="tips.js"', 'src="wallet.js"', 'src="watch.js"', 'src="chart.js"', 'src="newpairs.js"', 'src="tokenmodal.js"', 'src="swapkit.js"', 'src="market.js"', 'src="block0.js"></script>\n<script src="bundlers.js"', 'src="sendy.js"></script>\n<script src="onboard.js"')
       && !/<script(?![^>]*\bsrc=)(?![^>]*application\/ld\+json)[^>]*>/.test(H));
@@ -2205,7 +2206,7 @@ async function runSuite() {
       && /NPCard\.dashboardHTML\(p, \{ kicker: '🛡️ Scanner', meta, level: 3, hideRwa: !!\$\('mkt-rwa-host'\), chartAt: \$\(PC_BODY\) \? PC_BODY : null \}\)/.test(code) && /NPCard\.mountDashboard\(host\)/.test(code) && /new IntersectionObserver\(/.test(code));
     check('  ...a logo is drawn only from this site (the server\'s proxy); anything else, or a logo that fails, is the monogram',
       /\/\^\\\/api\\\/\[\\w\/\.-\]\+\(\\\?\[\^"'<>\\s\]\*\)\?\$\/\.test\(logo\)/.test(code) && /img\.addEventListener\('error', \(\) => img\.remove\(\)\)/.test(code) && /class="mkt-mono"/.test(code));
-    check('  ...page links in it are absolute (/dex?scan=…, /dex?… — /market?… where it still runs as Market Data)', !/href="(?!['/#]|https:)/.test(code) && /'\/dex\?scan=' \+/.test(code) && /return \(DEX \? location\.pathname : '\/market'\) \+ '\?' \+ p\.toString\(\);/.test(code));
+    check('  ...page links in it are absolute (/newpairs?scan=…, /market?… — /dex?… only where it runs inside Send Dex, hidden for now)', !/href="(?!['/#]|https:)/.test(code) && /'\/newpairs\?scan=' \+/.test(code) && /return \(DEX \? location\.pathname : '\/market'\) \+ '\?' \+ p\.toString\(\);/.test(code));
     // the honesty rules
     check('a figure the server could not read is drawn as "Not available" with its reason — never as 0 — and a missing figure sorts last both ways',
       /const NA = '<span class="mkt-na">Not available<\/span>';/.test(code) && /const whyOf = \(f\) => \(f && f\.why \? esc\(f\.why\) : 'The source gave no figure for this'\);/.test(code)
@@ -2311,8 +2312,8 @@ async function runSuite() {
     /* the words about the sizes, everywhere they are said (a review of 2026-10-30: they said only "the smallest" do not compare by size,
        while on a phone coins ranked #9, #50 and #63 were drawn bigger than ETH and USDT; and llms.txt still said "size: market cap") */
     const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8'), DATAH = read('data.html'), LLMS = read('llms.txt'), LEDE = (MAPH.match(/<p class="mkt-map-lede">([\s\S]*?)<\/p>/) || [])[1] || '';
-    const LLMAP = (LLMS.split('\n').find((l) => /^- Send Dex's market views/.test(l)) || '').replace(/^.*bubble map/, 'bubble map').split('), each chain')[0];
-    const MAPREAD = README.split('\n').find((l) => /The whole crypto market on Send Dex/.test(l)) || '', DATAMAP = DATAH.slice(DATAH.indexOf('/api/data/v1/heatmap')).split('</details>')[0];
+    const LLMAP = (LLMS.split('\n').find((l) => /^- \[Market Data\]\(https:\/\/sendrh\.com\/market\): Top tokens/.test(l)) || '').replace(/^.*bubble map/, 'bubble map').split('), each chain')[0];
+    const MAPREAD = README.split('\n').find((l) => /The whole crypto market on Market Data/.test(l)) || '', DATAMAP = DATAH.slice(DATAH.indexOf('/api/data/v1/heatmap')).split('</details>')[0];
     const HELDW = (code.match(/const heldWords = \(L\) => [^\n]+/) || [''])[0];   // the count the caption's span and the summary carry
     const sizeWords = { lede: LEDE, caption: (code.match(/' · Bubble size: [^\n]+/) || [''])[0] + ' ' + HELDW, summary: (code.match(/The bubbles’ sizes are on a compressed scale[^\n]+/) || [''])[0] + ' ' + HELDW, definitions: MM.DEFINITIONS.bubble, fixture: FIX('heatmap.json').definitions.bubble, readme: MAPREAD, data: DATAMAP, llms: LLMAP };
     const wordBad = Object.entries(sizeWords).filter(([, t]) => !t || !/never smaller than (its|a) ticker needs|no bubble is smaller than its ticker needs/.test(t) || !/(a coin with a long ticker can be drawn bigger than (larger coins|coins with larger market caps))|sized by their ticker/.test(t) || !/three largest/.test(t)
@@ -2322,10 +2323,10 @@ async function runSuite() {
 
     /* ═══ the site's lists that name pages ═══ */
     const SM = read('sitemap-pages.xml'), LL = read('llms.txt'), RB = read('robots.txt');
-    check('/dex is in the static sitemap (and /market and /newpairs, pages of their own again since 2026-11-30), in llms.txt\'s pages, and Sendy knows it (its tips, and its links in an answer, the old names too)',
-      SM.includes('<url><loc>https://sendrh.com/dex</loc></url>') && SM.includes('<url><loc>https://sendrh.com/market</loc></url>') && SM.includes('<url><loc>https://sendrh.com/newpairs</loc></url>') && /\n- \[Send Dex\]\(https:\/\/sendrh\.com\/dex\): /.test(LL)
-      && /\n- \[Market Data\]\(https:\/\/sendrh\.com\/market\): /.test(LL) && /\n- \[Scanner\]\(https:\/\/sendrh\.com\/newpairs\): /.test(LL) && /'\/market': \{ tips: \[/.test(SENDY) && /'\/newpairs': \{ tips: \[/.test(SENDY) && /\n- Send Dex's market views \(Trending, Chains, New Pairs for members, RWAs, Market Map, Watchlist, Calls\), formerly Market Data: /.test(LL)
-      && /'\/dex': \{ tips: \[/.test(SENDY) && /\|data\|dex\|market\|newpairs\|/.test(SENDY));
+    check('/market and /newpairs are in the static sitemap and llms.txt\'s pages, and Send Dex (hidden for now, 2026-12-14) in neither; Sendy knows them (its tips, and its links in an answer, the old names too)',
+      !SM.includes('https://sendrh.com/dex<') && SM.includes('<url><loc>https://sendrh.com/market</loc></url>') && SM.includes('<url><loc>https://sendrh.com/newpairs</loc></url>') && !/\(https:\/\/sendrh\.com\/dex\)/.test(LL)
+      && /\n- \[Market Data\]\(https:\/\/sendrh\.com\/market\): /.test(LL) && /\n- \[Scanner\]\(https:\/\/sendrh\.com\/newpairs\): /.test(LL) && /'\/market': \{ tips: \[/.test(SENDY) && /'\/newpairs': \{ tips: \[/.test(SENDY)
+      && /\|data\|dex\|market\|newpairs\|/.test(SENDY));
     check('  ...robots.txt opens exactly the fixed first-view reads (the bubble map\'s among them, at its default address) and keeps every caller-chosen market read (search, a token, a scan, the logo proxy, another chain, the map cut another way) shut',
       /^Allow: \/api\/market\/heatmap\$$/m.test(RB) && /^Allow: \/api\/market\/chains\$$/m.test(RB) && /^Allow: \/api\/market\/chain\?key=robinhood\$$/m.test(RB) && /^Allow: \/api\/market\/tokens\?chain=robinhood\$$/m.test(RB) && /^Disallow: \/api\/$/m.test(RB) && !/^Allow: \/api\/market\/?$/m.test(RB));
 

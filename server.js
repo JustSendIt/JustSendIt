@@ -5499,8 +5499,8 @@ const NOTIF_KEEP_SYSTEM = 200; // level-ups / OG / calls / wallet events are bou
    public/notifications.js renders rows with innerHTML, so a value carrying a scheme, a protocol-relative
    '//evil.example', a quote or an angle bracket would be an open redirect and an injection in one row.
    A site-relative path with a conservative character set is the whole of what a notification may link to. */
-// a token's dashboard (Send Dex, /dex?scan=… — the Scanner's search lives there since 2026-11-29) — the link a notification about a token carries
-const tokenDashLink = (addr) => /^0x[0-9a-fA-F]{40}$/.test(String(addr || '')) ? '/dex?scan=' + String(addr).toLowerCase() : null;
+// a token's dashboard (the Scanner, /newpairs?scan=…; Send Dex is hidden for now) — the link a notification about a token carries
+const tokenDashLink = (addr) => /^0x[0-9a-fA-F]{40}$/.test(String(addr || '')) ? '/newpairs?scan=' + String(addr).toLowerCase() : null;
 function notifyLink(href) {
   const h = String(href == null ? '' : href);
   if (!h) return null;
@@ -12973,6 +12973,19 @@ function searchAddr(a, full) {
     return { ...t, community: c ? { id: c.id, status: c.status, official: c.official } : null };
   }) };
 }
+/* A whole address in the menu search, on Market Data's side: the tokens its tables hold at it on chains other than Robinhood Chain
+   (Robinhood Chain's are searchAddr's) and an RWA it lists there. Its own tables only, no vendor asked (MKT.menuSearch). */
+async function searchAddrMarket(a) {
+  let md = { tokens: [], rwas: [] };
+  try { md = await MKT.menuSearch(a); } catch {}
+  const market = [], seen = new Set();
+  for (const t of md.tokens || []) {
+    if (!t || !t.address || t.chain === 'robinhood') continue;
+    const k = t.chain + '|' + t.address; if (seen.has(k) || market.length >= 6) continue; seen.add(k);
+    market.push({ chain: t.chain, chainName: mdChainName(t.chain), token: t.address, symbol: t.symbol || null, name: t.name || null });
+  }
+  return { market, rwas: (md.rwas || []).slice(0, 2) };
+}
 /* ===== Tokens by name, for the menu search (owner, 2026-10-14: "Allow users to search a token by it's name also and pull up
    all tokens with that name even if there is no volume, show the market cap, the volume, and the holder count. in the preview")
    A name or symbol of 2–40 characters is matched in three places, all at once:
@@ -12989,6 +13002,7 @@ function searchAddr(a, full) {
 // the two searches asked; the test runner points both at a dead address unless CHAIN_LIVE=1, like the RPC (tests/run.mjs)
 const TOKSEARCH_GT_URL = process.env.TOKSEARCH_GT_URL || 'https://api.geckoterminal.com/api/v2/search/pools';
 const TOKSEARCH_DS_URL = process.env.TOKSEARCH_DS_URL || 'https://api.dexscreener.com/latest/dex/search';
+const TOKSEARCH_OTHER = ['ethereum', 'solana'];   // the Scanner's other two chains (lib/multichain.js), listed apart under Robinhood Chain's
 const TOKSEARCH_MAX = 25, TOKSEARCH_TTL = 180e3, TOKSEARCH_HOLDER_BUDGET_MS = 2500, TOKSEARCH_HOLDER_FETCH = 4;
 const TOKSEARCH_SITE_FRESH_MS = 3600e3;   // a figure from the site's own records counts as current for an hour; older, it is left out
 const tokSearchCache = new Map(), tokSearchInflight = new Map();
@@ -13037,11 +13051,32 @@ async function tokSearchSources(q) {
     if (old.mcap == null || (old.mcapKind === 'fdv' && rec.mcapKind === 'mcap')) { if (rec.mcap != null) { old.mcap = rec.mcap; old.mcapKind = rec.mcapKind; } }
   };
   const capOf = (mc, fdv) => (posNum(mc) != null ? { mcap: posNum(mc), mcapKind: 'mcap' } : posNum(fdv) != null ? { mcap: posNum(fdv), mcapKind: 'fdv' } : { mcap: null, mcapKind: null });
+  /* the other two chains the Scanner reads (owner, 2026-12-14: "search any token on the three chains we offer"): one row per token,
+     volume and liquidity summed over its pools, a true market cap beating an FDV — from Dexscreener's answer already in hand */
+  const others = new Map();
+  const addOther = (p) => {
+    const chain = p.chainId, raw = String(p.baseToken.address || '');
+    const token = chain === 'solana' ? raw : raw.toLowerCase();
+    if (!(chain === 'solana' ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(token) : ADDR.test(token)) || NATIVE.has(token)) return;
+    const name = String(p.baseToken.name || ''), symbol = String(p.baseToken.symbol || '');
+    if (!(name.normalize('NFC').toLowerCase().includes(ql) || symbol.normalize('NFC').toLowerCase().includes(ql))) return;
+    const k = chain + '|' + token, vol = anyNum(p.volume && p.volume.h24), liq = posNum(p.liquidity && p.liquidity.usd), cap = capOf(p.marketCap, p.fdv);
+    let t = others.get(k);
+    if (!t) { t = { chain, token, name, symbol, pools: 0, vol: null, liq: null, mcap: null, mcapKind: null, best: -1, logo: null }; others.set(k, t); }
+    t.pools++;
+    if (vol != null) t.vol = (t.vol || 0) + vol;
+    if (liq != null) t.liq = (t.liq || 0) + liq;
+    const depth = liq == null ? 0 : liq;
+    if (depth > t.best) { t.best = depth; if (name) t.name = name; if (symbol) t.symbol = symbol; }
+    if (cap.mcap != null && (t.mcap == null || (t.mcapKind === 'fdv' && cap.mcapKind === 'mcap') || (t.mcapKind === cap.mcapKind && depth >= t.best))) { t.mcap = cap.mcap; t.mcapKind = cap.mcapKind; }
+    if (!t.logo && p.info && p.info.imageUrl) t.logo = dexCdnImg(p.info.imageUrl);
+  };
   let dsN = 0, gtN = 0;
   if (ds.ok && ds.data && 'pairs' in ds.data) {   // { pairs: null } is an answer: none
     const list = Array.isArray(ds.data.pairs) ? ds.data.pairs : [];
     dsN = list.length;
     for (const p of list) {
+      if (p && p.baseToken && TOKSEARCH_OTHER.includes(p.chainId)) { addOther(p); continue; }   // Ethereum and Solana: their own list, from the same answer
       if (!p || p.chainId !== 'robinhood' || !p.baseToken) continue;
       add(String(p.pairAddress || '').toLowerCase(), Object.assign({ token: String(p.baseToken.address || '').toLowerCase(), name: String(p.baseToken.name || ''), symbol: String(p.baseToken.symbol || ''),
         vol: anyNum(p.volume && p.volume.h24), liq: posNum(p.liquidity && p.liquidity.usd), src: 'dexscreener', logo: p.info && p.info.imageUrl ? dexCdnImg(p.info.imageUrl) : null }, capOf(p.marketCap, p.fdv)));
@@ -13114,7 +13149,8 @@ async function tokSearchSources(q) {
   const failed = [gt.ok ? null : 'GeckoTerminal', ds.ok ? null : 'Dexscreener'].filter(Boolean);
   // a full first page from either index means there may be more than it showed: the page says "first matches", not "all"
   const more = gtN >= 20 || dsN >= 30 || list.length > TOKSEARCH_MAX;
-  return { list, failed, more };
+  const otherList = [...others.values()].sort((a, b) => (exactOf(b, q) - exactOf(a, q)) || (((b.vol || 0) >= 1) - ((a.vol || 0) >= 1)) || ((b.vol || 0) - (a.vol || 0)) || ((b.liq || 0) - (a.liq || 0)));
+  return { list, failed, more, others: otherList };
 }
 async function searchTokensByName(q) {
   const key = q.toLowerCase();
@@ -13153,8 +13189,31 @@ async function searchTokensByName(q) {
       holders: h ? h.n : null, holdersKnown: !!h, holdersSource: h ? h.src : null, logo: t.logo || null, sources: [...t.sources] };   // send() turns a Dexscreener CDN logo into our image proxy
   });
   const both = base.failed.length === 2;
+  const extra = await tokSearchExtra(q, base);
   return { q, total: base.list.length, items: out, pending, more: base.more, partial: base.failed, sources: { geckoterminal: !base.failed.includes('GeckoTerminal'), dexscreener: !base.failed.includes('Dexscreener') },
-    error: both && !out.length ? 'Could not ask GeckoTerminal or Dexscreener just now — try again in a moment' : null };
+    error: both && !out.length ? 'Could not ask GeckoTerminal or Dexscreener just now — try again in a moment' : null, ...extra };
+}
+/* The menu search past Robinhood Chain (owner, 2026-12-14): Ethereum and Solana tokens (Dexscreener's answer above, then Market Data's
+   own tables), tokens Market Data lists on its other chains, CoinGecko's 100 largest coins, and the RWAs Market Data lists. Nothing
+   here asks a vendor: it is what the search already holds and what Market Data already read (MKT.menuSearch). Holders are read on
+   Robinhood Chain only, so these rows carry none. */
+const TOKSEARCH_EXTRA_MAX = 10;
+const mdChainName = (k) => { const c = MD.CHAIN_BY_KEY.get(k); return (c && (c.name || c.llama)) || k; };   // DefiLlama's name for it: Ethereum, Base, BSC…
+async function tokSearchExtra(q, base) {
+  let md = { tokens: [], coins: [], rwas: [] };
+  try { md = await MKT.menuSearch(q); } catch {}
+  const seen = new Set(), chains = [], market = [];
+  const row = (t) => ({ chain: t.chain, chainName: mdChainName(t.chain), token: t.token, name: t.name || null, symbol: t.symbol || null,
+    marketCap: t.mcap != null ? Math.round(t.mcap) : null, marketCapKind: t.mcapKind || null, volume24h: t.vol != null ? t.vol : null, liquidityUsd: t.liq != null ? Math.round(t.liq) : null, logo: t.logo || null });
+  for (const t of (base.others || [])) { const k = t.chain + '|' + t.token; if (seen.has(k)) continue; seen.add(k); chains.push(row(t)); }
+  for (const t of md.tokens || []) {
+    if (!t || !t.address || t.chain === 'robinhood') continue;
+    const token = t.chain === 'solana' ? String(t.address) : String(t.address).toLowerCase(), k = t.chain + '|' + token;
+    if (seen.has(k)) continue; seen.add(k);
+    const r = row({ chain: t.chain, token, name: t.name, symbol: t.symbol, mcap: null, mcapKind: null, vol: t.volume24h != null ? t.volume24h : null, liq: t.liquidity != null ? t.liquidity : null });
+    (TOKSEARCH_OTHER.includes(t.chain) ? chains : market).push(r);
+  }
+  return { chains: chains.slice(0, TOKSEARCH_EXTRA_MAX), chainsMore: chains.length > TOKSEARCH_EXTRA_MAX, market: market.slice(0, 8), coins: md.coins || [], rwas: md.rwas || [] };
 }
 /* An address that answers token0()/token1() is CLAIMING to be a pool of those tokens; any contract can claim that.
    It is a pool of the token when it is the profile's own pool (the price feed's most-liquid one) or when the
@@ -13573,9 +13632,8 @@ const sendyHtmlToText = (h) => h.replace(/<script[\s\S]*?<\/script>/gi, '').repl
 const SENDY_SITE_MAP = `PAGES — point people to these by path:
 / — home, about $SEND: an OG banner over the top while the open OG window needs only $SEND (its name, what it pays, its countdown, a link to the OG rules), then Mission Control (a dashboard: the live $SEND market cap across the top, then one tile per section or page with a one-line glance or a live reading and a button in), what $Send is, the How to Buy guide (/guide), the swap (/swap: ETH to $SEND), the $SEND card and its live chart (/tokens), the beta board (/beta), Rocketize your pic (/rocketize: add rockets to a picture, in the browser, and make it your profile pic), the feature video, and the Send Wall, JustSendItCoin.com and X links
 /about — how everything works: Send Power, Send Calls, the holder boost, the rules
-/dex — Send Dex: the Scanner and Market Data as one page (owner, 2026-11-29; /newpairs and /market redirect here). At the top, the Scanner: paste any token or pool address on Robinhood Chain, Ethereum or Solana for its on-chain profile (the pools Dexscreener lists for it, up to 30; Ethereum tokens are framed blue, Solana purple); every token's detail has a 🚀 Swap in my wallet button, and every token in the lists below a 🚀 Swap beside it (Robinhood Chain, Ethereum, Solana), that quotes a buy with ETH or SOL and builds it for the person's own wallet to review and sign (the site never holds funds; it is a tool, not a tip); under it the market at a glance, then one row of views: 🔥 Trending (the most-traded tokens, Robinhood Chain first), 🔗 Chains, 🆕 New Pairs (the members' radar), 🏛️ RWAs, 🫧 Market Map, ⭐ Watchlist and 📣 Calls — Market Data's lists, each opening a chain or a token in full beside the list. Not your keys, not your crypto: every swap is signed in the person's own wallet
-/newpairs — the Scanner on a page of its own: the same scan as the top of Send Dex (any token or pool on Robinhood Chain, Ethereum or Solana) and the New Pairs radar as a tab of it
-/market — Market Data on a page of its own: Send Dex's market views (every chain's and token's figures with their sources, RWAs, the bubble map, the watchlist and the most-called tokens)
+/newpairs — the Scanner: paste any token or pool address on Robinhood Chain, Ethereum or Solana for its on-chain profile (the pools Dexscreener lists for it, up to 30; Ethereum tokens are framed blue, Solana purple); every token's detail has a 🚀 Swap in my wallet button that quotes a buy with ETH or SOL and builds it for the person's own wallet to review and sign (the site never holds funds; it is a tool, not a tip). Its second tab is the New Pairs radar, for members. (Send Dex, /dex, is hidden for now: its links open here or on /market.)
+/market — Market Data: every chain's and token's figures with their sources, Top tokens with a 🚀 Swap beside each (Robinhood Chain, Ethereum, Solana), RWAs, the bubble map, the watchlist and the most-called tokens
 /wall — the Send Wall: every Send Call, live
 /watchlist — the tokens you saved with the ☆
 /tracker — the wallet tracker: holdings, trades, cost basis and PNL read from the chain
@@ -13584,7 +13642,7 @@ const SENDY_SITE_MAP = `PAGES — point people to these by path:
 /sendygg — Sendy.GG: Sendy Universe, Sendy’s free 3D game, previewed here and played on its own site, sendy.gg, with play money (a separate site this site's operator runs too)
 /data — the Data API
 /developers — Sign in with Send, for people building apps and games around Send: their members sign in with their Send account and bring their handle, Send ID, Send Power and Send Boost, sharing only what each member ticks; register an app there
-/dex (its market views, formerly /market) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
+/market (more) — Market Data: chain and token figures with Robinhood Chain as the default view — DeFi TVL, DEX volume, liquidity, fees, stablecoins, market caps where a chain or token has one, the chain's own pulse (blocks, gas, pools created) — each figure with its source and when it was read (DefiLlama, L2BEAT, growthepie, CoinGecko, CoinLore, GeckoTerminal, Dexscreener, Robinhood's Stock Token API, Chainlink's feed directory, the chain itself); a chain's market cap is CoinGecko's figure when it has one, cross-checked against CoinLore's, with a chip saying whether the two agree within 10%; above the lists, the 🫧 bubble map of the whole crypto market (CoinGecko's 100 largest coins over the last 24 h, a bubble each, sized by market cap and coloured by the 24 h change); a search bar; top chains and top tokens sortable by market cap, liquidity, TVL, volume and fees over a chosen time frame; the 🏛️ RWAs tab: Robinhood Chain's real-world-asset tokens (tokenised shares, ETFs, bond and commodity funds), each counted only on evidence (Robinhood's registry, the token's code on the chain, or an issuer on the site's own list checked on the chain — never a name), with the tokens paired with them
 /profile — the account: link wallets, username, two-factor, the apps you signed in to with Send (and Revoke), delete the account
 /messages — Messages: private chats, on by default (locked in each member's browser; the site stores only scrambled text it has no key to; each browser reads what arrives after it joins, and an optional message passcode in Settings brings earlier messages to a new browser), the Requests box (people who aren't your Frens, 3 messages until accepted), Frens (requests, your Frens, sent requests), and Rockets (a private message that can carry ETH or $SEND on Robinhood Chain from your own wallet to theirs: you confirm the transfer in your wallet, the site never holds it, and the amount shown is read from the chain); Settings picks the wallet you receive crypto Rockets at (off until you pick one)
 /support — the Support board: ask in public, answer others, vote answers up; a "Send feedback" link at the top; no account? ask one question an hour as a guest (the same question again and again puts the browser on read-only for 7 days)
@@ -13594,7 +13652,7 @@ Private help from a person: ${'SendRH@Atomicmail.io'}. The site is not affiliate
 const SENDY_SYSTEM = `You are Sendy, the rocket mascot and helper of $Send (sendrh.com), a fan-built community site about the $SEND memecoin on Robinhood Chain. The site is sunsetting a second coin, $GWC, to focus on $SEND: since 13 December 2026 it is view only here (price, chart and safety facts, no swap button and no buy link), nothing bought since counts for anything, and what it had given members is locked into their accounts. Say so plainly when someone asks about $GWC, and never tell anyone where to buy it. You float in the corner of every page and answer questions in chat.
 
 How to answer:
-- Answer from the site text below. Be specific: name the page (by its path, like /dex) or the control the person needs. Keep it short: two to five sentences of plain text. No markdown, no headings, no bold; number the steps only when there are steps.
+- Answer from the site text below. Be specific: name the page (by its path, like /newpairs) or the control the person needs. Keep it short: two to five sentences of plain text. No markdown, no headings, no bold; number the steps only when there are steps.
 - If the answer is not in the site text, say so plainly and point to the Support board (/support) for a public question or ${'SendRH@Atomicmail.io'} for a private one. Never guess at how the site works and never invent a number, a rule, a date, a price or a feature.
 - General crypto questions (what a liquidity pool is, what slippage means, what a rug pull looks like) are fine to explain in plain words, as education.
 
@@ -13619,7 +13677,7 @@ function sendyKnowledge() {
   if (sendyKnowledgeCache) return sendyKnowledgeCache;
   const parts = [SENDY_SITE_MAP];
   try { const r = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8'); const i = r.indexOf('\n## 5.'); parts.push('=== README — how the site works ===\n' + (i > 0 ? r.slice(0, i) : r)); } catch {}
-  for (const f of ['index', 'support', 'communities', 'dex', 'wall', 'watchlist', 'tracker', 'arcade', 'data', 'developers', 'privacy', 'whitepaper']) {
+  for (const f of ['index', 'support', 'communities', 'newpairs', 'market', 'wall', 'watchlist', 'tracker', 'arcade', 'data', 'developers', 'privacy', 'whitepaper']) {
     try { parts.push('=== the page ' + ROUTES.cleanPath(f + '.html') + (f === 'whitepaper' ? ' — the white paper, in full' : '') + ' ===\n' + sendyHtmlToText(fs.readFileSync(path.join(__dirname, 'public', f + '.html'), 'utf8'))); } catch {}
   }
   // the Terms are long and legal: Sendy gets the section index and points people to the section, never paraphrasing what it cannot see
@@ -20915,8 +20973,12 @@ const server = http.createServer(async (req, res) => {
         const am = /^(?:0x)?([0-9a-f]{40})$/i.exec(raw) || /^0x([0-9a-f]{4,39})$/i.exec(raw);
         if (am) {
           const full = am[1].length === 40;
-          return send(res, 200, { users: full ? [] : people('u.username LIKE ?', [raw.replace(/[%_]/g, '') + '%'], '', [], 6), addr: searchAddr('0x' + am[1].toLowerCase(), full) });
+          const addr = searchAddr('0x' + am[1].toLowerCase(), full);
+          if (full) Object.assign(addr, await searchAddrMarket('0x' + am[1].toLowerCase()));   // Market Data's other chains and the RWAs, from its own tables
+          return send(res, 200, { users: full ? [] : people('u.username LIKE ?', [raw.replace(/[%_]/g, '') + '%'], '', [], 6), addr });
         }
+        // a Solana address (base58, 32–44 characters): scanned on Solana, plus what Market Data holds at it
+        if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw) && /[1-9]/.test(raw)) return send(res, 200, { users: [], addr: Object.assign({ full: true, chain: 'solana', tokens: [] }, await searchAddrMarket(raw)) });
         const q = raw.slice(0, 40);
         const like = '%' + q.replace(/[%_]/g, '') + '%';
         return send(res, 200, { users: people('u.username LIKE ? OR u.bio LIKE ?', [like, like], '(u.username LIKE ?) DESC, ', [q.replace(/[%_]/g, '') + '%'], 12) });
@@ -23554,6 +23616,9 @@ const server = http.createServer(async (req, res) => {
          protocol-relative //host/… redirect off the site. An hour, not a day, in caches: a redirect is easy to change. */
       if (p === '/arcade/play') return serveFile(req, res, path.join(PUBLIC_DIR, 'arcade', 'play.html'), { 'Content-Security-Policy': CSP_ARCADE_FRAME, 'X-Frame-Options': 'SAMEORIGIN', 'X-Robots-Tag': 'noindex' });
       const route = ROUTES.resolve(PAGE_NAMES, p);
+      if (route && route.hidden) {   // hidden for now (Send Dex, owner 2026-12-14): a temporary hop to the page holding what the link asked for
+        res.writeHead(302, { Location: ROUTES.hiddenTarget(route.hidden, url.search), 'Cache-Control': 'no-store', ...SEC_HEADERS }); return res.end();
+      }
       if (route && route.redirect) {
         // the community page with no id is the list: straight there, not via /community (one hop, as promised above)
         const to = route.redirect === '/community' && !url.searchParams.get('id') ? '/communities' : route.redirect + url.search;
@@ -24394,8 +24459,8 @@ function tgScanMessage(p) {
   const site = BASE_URL.replace(/\/+$/, '');
   /* the token's own scan page (Robinhood Chain pinned: the bot reads that chain only), not the radar list — the page with its full
      scan, and for a real-world asset the RWA card its note points to */
-  const scanHref = site + '/dex?scan=' + String(p.token.address).toLowerCase() + '&chain=robinhood';
-  L.push('🔎 <a href="' + tgEsc(scanHref) + '">' + (v.noScore ? 'Its real-world-asset card' : 'Full scan on Send Dex') + '</a> · <a href="' + tgEsc(BLOCKSCOUT + '/token/' + p.token.address) + '">Explorer</a>');
+  const scanHref = site + '/newpairs?scan=' + String(p.token.address).toLowerCase() + '&chain=robinhood';
+  L.push('🔎 <a href="' + tgEsc(scanHref) + '">' + (v.noScore ? 'Its real-world-asset card' : 'Full scan on the Scanner') + '</a> · <a href="' + tgEsc(BLOCKSCOUT + '/token/' + p.token.address) + '">Explorer</a>');
   L.push('');
   L.push('<i>🎉 Entertainment only — not financial advice, and never a signal to buy. Most new tokens go to zero. Do your own research.</i>');
   return L.join('\n');

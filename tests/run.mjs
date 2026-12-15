@@ -88,7 +88,15 @@ const fixture = http.createServer((req, res) => {
       { id: 'robinhood_usdg', attributes: { address: '0x5fc5360d0400a0fd4f2af552add042d716f1d168', name: 'Zqfixture USDG', symbol: 'USDG' } },
       { id: 'robinhood_' + T(3), attributes: { address: T(3), name: 'Zqfixture ' + 'Long'.repeat(75), symbol: 'ZQLONG' } },
     ] });
-  if (q === 'zqfixture') return send(200, { pairs: [{ chainId: 'robinhood', pairAddress: '0x' + 'b'.repeat(40), baseToken: { address: T(2), name: 'S&P Zqfixture', symbol: 'ZQSP' }, marketCap: 8000, fdv: 9000, volume: { h24: 650 }, liquidity: { usd: 4100 } }] });
+  if (q === 'zqfixture') return send(200, { pairs: [{ chainId: 'robinhood', pairAddress: '0x' + 'b'.repeat(40), baseToken: { address: T(2), name: 'S&P Zqfixture', symbol: 'ZQSP' }, marketCap: 8000, fdv: 9000, volume: { h24: 650 }, liquidity: { usd: 4100 } },
+    // the menu search's other two chains (2026-12-14): an Ethereum token in two pools (summed, its address lower-cased), a Solana
+    // token (its address kept as it is), a Base pair (not one of the three: left to Market Data) and an Ethereum pair whose name
+    // does not hold the word (dropped)
+    { chainId: 'ethereum', pairAddress: '0x' + 'e1'.repeat(20), baseToken: { address: '0x' + 'AB'.repeat(20), name: 'Zqfixture Eth', symbol: 'ZQETH' }, marketCap: 50000, fdv: 60000, volume: { h24: 300 }, liquidity: { usd: 7000 } },
+    { chainId: 'ethereum', pairAddress: '0x' + 'e2'.repeat(20), baseToken: { address: '0x' + 'AB'.repeat(20), name: 'Zqfixture Eth', symbol: 'ZQETH' }, fdv: 61000, volume: { h24: 200 }, liquidity: { usd: 1000 } },
+    { chainId: 'solana', pairAddress: 'So1Pool' + 'x'.repeat(30), baseToken: { address: 'ZqSoL' + '9'.repeat(35), name: 'Zqfixture Sol', symbol: 'ZQSOL' }, fdv: 4400, volume: { h24: 0 }, liquidity: { usd: 900 } },
+    { chainId: 'base', pairAddress: '0x' + 'ba'.repeat(20), baseToken: { address: '0x' + 'bb'.repeat(20), name: 'Zqfixture Base', symbol: 'ZQBASE' }, volume: { h24: 10 }, liquidity: { usd: 10 } },
+    { chainId: 'ethereum', pairAddress: '0x' + 'e3'.repeat(20), baseToken: { address: '0x' + 'cd'.repeat(20), name: 'Unrelated', symbol: 'NOPE' }, volume: { h24: 10 }, liquidity: { usd: 10 } }] });
   return send(200, gt ? { data: [] } : { pairs: null });
 });
 await new Promise((ok) => fixture.listen(0, '127.0.0.1', ok));

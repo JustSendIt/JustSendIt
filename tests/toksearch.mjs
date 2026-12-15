@@ -56,6 +56,19 @@ try {
   check('  ...USDG (what tokens trade against) is not a result', !byS('USDG'), fx.text.slice(0, 300));
   check('  ...a name thousands of characters long is cut at 120, and the answer says it was', byS('ZQLONG') && Array.from(byS('ZQLONG').name).length === 120 && byS('ZQLONG').nameCut === true, JSON.stringify(byS('ZQLONG') && byS('ZQLONG').name.length));
   check('  ...both sources answered: nothing is marked missing', fx.j && Array.isArray(fx.j.partial) && fx.j.partial.length === 0, JSON.stringify(fx.j && fx.j.partial));
+  // past Robinhood Chain (owner, 2026-12-14: "let the search bar in the menu search any token on the three chains we offer and any
+  // token from the market data page or RWA"): Ethereum and Solana from the same Dexscreener answer, no second ask
+  const ch = (fx.j && fx.j.chains) || [], eth = ch.find((t) => t.symbol === 'ZQETH'), sol = ch.find((t) => t.symbol === 'ZQSOL');
+  check('the menu search lists Ethereum and Solana tokens from the same answer: one row per token, volume and liquidity summed over its pools, a true market cap over an FDV',
+    eth && eth.chain === 'ethereum' && eth.chainName === 'Ethereum' && eth.token === '0x' + 'ab'.repeat(20) && eth.volume24h === 500 && eth.liquidityUsd === 8000 && eth.marketCap === 50000 && eth.marketCapKind === 'mcap' && ch.filter((t) => t.symbol === 'ZQETH').length === 1, JSON.stringify(ch));
+  check('  ...a Solana address is kept exactly as it is; a reported 0 volume stays 0; an FDV says it is one', sol && sol.chain === 'solana' && sol.token === 'ZqSoL' + '9'.repeat(35) && sol.volume24h === 0 && sol.marketCap === 4400 && sol.marketCapKind === 'fdv', JSON.stringify(sol));
+  check('  ...a pair on another chain is not listed there (Market Data\'s own lists cover those), nor one whose name lacks the word; Robinhood Chain\'s list is unchanged; the other groups are there, empty or not',
+    !ch.some((t) => t.symbol === 'ZQBASE' || t.symbol === 'NOPE') && !((fx.j && fx.j.items) || []).some((t) => /ZQ(ETH|SOL|BASE)/.test(t.symbol)) && ['market', 'coins', 'rwas'].every((k) => Array.isArray(fx.j && fx.j[k])), JSON.stringify(fx.j && { market: fx.j.market, coins: fx.j.coins, rwas: fx.j.rwas }));
+  const SJ2 = read('search.js');
+  check('  ...and the menu draws them under Robinhood Chain\'s: Ethereum and Solana open on the Scanner with the chain named, a coin and another chain\'s token on Market Data, an RWA its card there',
+    /extraRow\('\/newpairs\?scan=' \+ encodeURIComponent\(t\.token\) \+ '&chain=' \+ encodeURIComponent\(t\.chain\)/.test(SJ2) && /extraRow\('\/market\?coin=' \+ encodeURIComponent\(c\.id\)/.test(SJ2)
+    && /extraRow\('\/market\?chain=' \+ encodeURIComponent\(t\.chain\) \+ '&token=' \+ encodeURIComponent\(t\.token\)/.test(SJ2) && /extraRow\('\/market\?chain=robinhood&token=' \+ encodeURIComponent\(w\.address\)/.test(SJ2)
+    && /sec\('Tokens on Ethereum and Solana'/.test(SJ2) && /sec\('On Market Data'/.test(SJ2) && /sec\('RWAs on Robinhood Chain'/.test(SJ2));
   const half = await get('zqhalf');
   check('when GeckoTerminal cannot be asked, the answer says so (partial) — never a plain "no token"', half.j && Array.isArray(half.j.partial) && half.j.partial.includes('GeckoTerminal') && half.j.items.length === 0 && !half.j.error, half.text);
 
@@ -70,7 +83,7 @@ try {
   // the three places a name can be typed
   const SJ = read('search.js'), NJ = read('newpairs.js'), SC = read('scanner.js'), HTML = read('dex.html'), PRIV = read('privacy.html');
   check('the menu search lists tokens by name under the senders, each row with market cap, 24h volume and holders, opening its dashboard',
-    /if \(named\) drop\.appendChild\(tokSection\(q\)\);/.test(SJ) && /fetch\('\/api\/search\/tokens\?q=' \+ encodeURIComponent\(q\), \{ credentials: 'same-origin' \}\)/.test(SJ) && /'MC '/.test(SJ) && /'no trades in 24h'/.test(SJ) && /' holders'/.test(SJ) && /'\/dex\?scan=' \+ encodeURIComponent\(t\.token\)/.test(SJ)
+    /if \(named\) drop\.appendChild\(tokSection\(q\)\);/.test(SJ) && /fetch\('\/api\/search\/tokens\?q=' \+ encodeURIComponent\(q\), \{ credentials: 'same-origin' \}\)/.test(SJ) && /'MC '/.test(SJ) && /'no trades in 24h'/.test(SJ) && /' holders'/.test(SJ) && /'\/newpairs\?scan=' \+ encodeURIComponent\(t\.token\)/.test(SJ)
     && /tokDebounce = setTimeout\(\(\) => \{ if \(current\(\) === q\) askTokens\(q\); \}, 700\);/.test(SJ));
   check('  ...holders still being read are filled in by up to three follow-ups (3.5, 7, 14 s), in place; a failed or empty one changes nothing', /3500 \* Math\.pow\(2, n\)/.test(SJ) && /if \(!live\(\) \|\| k\.error \|\| !Array\.isArray\(k\.items\) \|\| !k\.items\.length\) return;/.test(SJ) && /el\.textContent = tokStats\(t, !!ans\.pending\)/.test(SJ));
   check('  ...a half answer is never "no token": it names the source that could not be asked; an error is shown, never kept', /could not be asked just now — this list may be missing tokens\./.test(SJ) && /shown, never kept: the next keystroke or the retry asks again/.test(SJ) && /'Too many token searches in the last minute — trying again in a few seconds\.'/.test(SJ));

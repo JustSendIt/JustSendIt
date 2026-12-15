@@ -113,7 +113,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     S.map((x) => x.id + ': ' + both(x.id).join(' | ')).filter((l) => /voice note|kept for at least a day|never a transaction|Every token/.test(l)).join('\n'));
   check('  ...nothing on the tour tells anyone to buy, promises a gain or claims an endorsement', !S.some((x) => /\bbuy (now|this|some|more|it|today)\b|should buy|guarantee|profit is|affiliated with robinhood/i.test(txt(x.title) + ' ' + txt(x.body))) && S.some((x) => /never tell you to buy/.test(txt(x.body))) && /never financial advice/.test(txt(S[20].body)));
   // every thing a step lights up exists on its page (or is made by the script that page runs)
-  const PAGE_FILE = { '/': 'index.html', '/wall': 'wall.html', '/dex': 'dex.html', '/communities': 'communities.html', '/tracker': 'tracker.html', '/arcade': 'arcade.html', '/sendygg': 'sendygg.html', '/profile': 'profile.html' };
+  const PAGE_FILE = { '/': 'index.html', '/wall': 'wall.html', '/newpairs': 'newpairs.html', '/communities': 'communities.html', '/tracker': 'tracker.html', '/arcade': 'arcade.html', '/sendygg': 'sendygg.html', '/profile': 'profile.html' };
   const allJs = fs.readdirSync(path.join(ROOT, 'public')).filter((f) => f.endsWith('.js')).map((f) => PUB(f)).join('\n');
   const exists = (html, q) => q.startsWith('#') ? (html.includes('id="' + q.slice(1) + '"') || allJs.includes(".id = '" + q.slice(1) + "'") || allJs.includes('id="' + q.slice(1) + '"'))
     : /^\[data-([a-z-]+)="([^"]+)"\]$/.test(q) ? html.includes(q.slice(1, -1)) : q === 'main h1' ? /<main[\s>]/.test(html) : false;
@@ -126,7 +126,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   check('  ...every step\'s first target exists on that step\'s page (or is made by the site\'s own script) — a renamed anchor fails here, not on a new member', missing.length === 0, missing.join(', '));
   check('  ...the pages it visits, in order: home → the Wall → Send Dex (the Scanner and Market Data) → Communities → the wallet tracker → the Arcade → the profile → the member\'s own wall',
-    [...new Set(S.slice(1).map((x) => (typeof x.page === 'function' ? '/u/me' : x.page)))].join(' ') === '/ /wall /dex /communities /tracker /arcade /sendygg /profile /u/me');
+    [...new Set(S.slice(1).map((x) => (typeof x.page === 'function' ? '/u/me' : x.page)))].join(' ') === '/ /wall /newpairs /communities /tracker /arcade /sendygg /profile /u/me');
 }
 
 /* ═══ 3. a server of its own ═══ */

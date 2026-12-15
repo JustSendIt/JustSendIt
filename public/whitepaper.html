@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>$SEND White Paper — How Just Send It Works</title>
-<meta name="description" content="The rules behind Just Send It: Send Power, decay, boosts, Send Calls, communities, Squads, the Arcade, Send Dex and Sendy. Entertainment only.">
+<meta name="description" content="The rules behind Just Send It: Send Power, decay, boosts, Send Calls, communities, Squads, the Arcade, the Scanner, Market Data and Sendy. Entertainment only.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="theme-color" content="#c6f000">
 <link rel="canonical" href="https://sendrh.com/whitepaper">
@@ -14,7 +14,7 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://sendrh.com/whitepaper">
 <meta property="og:title" content="$SEND White Paper 📄 How Just Send It works, rule by rule">
-<meta property="og:description" content="Send Power, decay, Send Calls, communities, Send Squads, the Arcade, Send Dex, Sendy and the honest limits. Entertainment only.">
+<meta property="og:description" content="Send Power, decay, Send Calls, communities, Send Squads, the Arcade, the Scanner, Sendy and the honest limits. Entertainment only.">
 <meta property="article:published_time" content="2026-09-13T01:45:10-04:00">
 <meta property="article:modified_time" content="2026-11-18">
 <meta property="og:image" content="https://sendrh.com/assets/logo-og.png">
@@ -25,7 +25,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@sendrh_">
 <meta name="twitter:title" content="$SEND White Paper 📄 How Just Send It works, rule by rule">
-<meta name="twitter:description" content="Send Power, decay, Send Calls, communities, Send Squads, the Arcade, Send Dex, Sendy and the honest limits. Entertainment only.">
+<meta name="twitter:description" content="Send Power, decay, Send Calls, communities, Send Squads, the Arcade, the Scanner, Sendy and the honest limits. Entertainment only.">
 <meta name="twitter:image" content="https://sendrh.com/assets/logo-og.png">
 <meta name="twitter:image:alt" content="$Send — Just Send It logo">
 <script type="application/ld+json">
@@ -36,7 +36,7 @@
       "@type": "TechArticle",
       "@id": "https://sendrh.com/whitepaper#article",
       "headline": "$SEND White Paper — How Just Send It Works",
-      "description": "The rules behind Just Send It: Send Power, decay, boosts, Send Calls, communities, Squads, the Arcade, Send Dex and Sendy. Entertainment only.",
+      "description": "The rules behind Just Send It: Send Power, decay, boosts, Send Calls, communities, Squads, the Arcade, the Scanner, Market Data and Sendy. Entertainment only.",
       "datePublished": "2026-09-13T01:45:10-04:00",
       "dateModified": "2026-11-18",
       "inLanguage": "en",
@@ -517,7 +517,6 @@
     <a href="/guide">How&nbsp;to&nbsp;Buy</a>
     <a href="/market">Market&nbsp;Data</a>
     <a href="/newpairs">Scanner</a>
-    <a href="/dex">Send&nbsp;Dex</a>
     <a href="/wall">Send&nbsp;Wall</a>
     <a href="/sendygg">Sendy.GG</a>
     <a href="/support">Support</a>
@@ -568,8 +567,8 @@
         <li><a href="#s11"><span class="n">11</span><span>Communities</span></a></li>
         <li><a href="#s11b"><span class="n">11b</span><span>Send Squads</span></a></li>
         <li><a href="#s12"><span class="n">12</span><span>The Arcade</span></a></li>
-        <li><a href="#s13"><span class="n">13</span><span>Send Dex and the risk scanner</span></a></li>
-        <li><a href="#s13b"><span class="n">13b</span><span>Send Dex: the market views</span></a></li>
+        <li><a href="#s13"><span class="n">13</span><span>The Scanner and its risk read</span></a></li>
+        <li><a href="#s13b"><span class="n">13b</span><span>Market Data</span></a></li>
         <li><a href="#s14"><span class="n">14</span><span>Posting and muting</span></a></li>
         <li><a href="#s14b"><span class="n">14b</span><span>Ask Sendy</span></a></li>
         <li><a href="#s14c"><span class="n">14c</span><span>The numbers in the menu bar</span></a></li>
@@ -876,7 +875,7 @@ object-src  'none'
         <div class="sec-head"><span class="sec-num">07</span><h2>Your wallet stays yours</h2></div>
         <p>This is the part people worry about most, so here it is precisely.</p>
         <p>The site <strong>never takes custody</strong>. It never sees a private key or a recovery phrase, it cannot move your coins, and it cannot approve anything on your behalf. Linking a wallet is normally a signature, which proves ownership and nothing else. A wallet that cannot sign can be proved instead by a burn of any amount of $SEND or ETH that you send from it yourself, in your own wallet app; the site never builds or sends that transaction, it only reads it on the chain, and once linked the wallet is read-only in the same way.</p>
-        <p>There are exactly <strong>two</strong> features where the site builds a transaction, and both are swaps. The one-click swap on the home page buys $SEND with ETH on Robinhood Chain. And every token&rsquo;s on-chain detail has a <strong>🚀 Swap in my wallet</strong> button &mdash; on Send Dex, a <strong>🚀 Swap</strong> beside every token in its lists too, opening the same panel &mdash; that buys that token with ETH on Robinhood Chain or Ethereum, or with SOL on Solana &mdash; every token but $GWC (Section 2) and a tokenized real-world asset on Robinhood Chain, as below. Either way the site builds a transaction and hands it to your wallet. <em>You</em> choose the amount and approve it, in your own wallet, and then your ETH or SOL really does leave. Nothing else on the site can spend anything. (A burn — to prove a wallet that cannot sign, or for a Data API key — is a transaction you make yourself, in your own wallet app; the site only reads it.)</p>
+        <p>There are exactly <strong>two</strong> features where the site builds a transaction, and both are swaps. The one-click swap on the home page buys $SEND with ETH on Robinhood Chain. And every token&rsquo;s on-chain detail has a <strong>🚀 Swap in my wallet</strong> button &mdash; on Market Data, a <strong>🚀 Swap</strong> beside every token in its lists too, opening the same panel &mdash; that buys that token with ETH on Robinhood Chain or Ethereum, or with SOL on Solana &mdash; every token but $GWC (Section 2) and a tokenized real-world asset on Robinhood Chain, as below. Either way the site builds a transaction and hands it to your wallet. <em>You</em> choose the amount and approve it, in your own wallet, and then your ETH or SOL really does leave. Nothing else on the site can spend anything. (A burn — to prove a wallet that cannot sign, or for a Data API key — is a transaction you make yourself, in your own wallet app; the site only reads it.)</p>
         <div class="note warn">
           <span class="lbl">Be precise about this</span>
           <p>&ldquo;Non-custodial&rdquo; means the site cannot move your money on its own. It does not mean money never moves. A swap spends real ETH or SOL the moment you approve it in your wallet, and a swap that goes badly is still your loss.</p>
@@ -1239,12 +1238,12 @@ the Arcade keeps  1% of every play (the rest is what the game plays)
 
       <!-- 13 -->
       <section id="s13">
-        <div class="sec-head"><span class="sec-num">13</span><h2>Send Dex and the risk scanner</h2></div>
-        <p><a href="/dex">Send Dex</a> is one page for reading the market and any token in it, Robinhood Chain first. Since 29 November 2026 it holds what were two pages, the Scanner and Market Data (their old addresses lead there). Its search, at the top, is the Scanner; under it are the market at a glance and one row of views &mdash; Trending, Chains, New Pairs, RWAs, the Market Map, the Watchlist and Calls &mdash; each opening a chain or a token in full beside its list (Section 13b). <strong>Not your keys, not your crypto:</strong> every swap on it is built for your own wallet to check and sign, and the site never holds anyone&rsquo;s coins or keys (Section 07).</p>
+        <div class="sec-head"><span class="sec-num">13</span><h2>The Scanner and its risk read</h2></div>
+        <p>The <a href="/newpairs">Scanner</a> reads any token, Robinhood Chain first; <a href="/market">Market Data</a> reads the market (Section 13b). Send Dex, the page that held both from 29 November 2026, is hidden for now: its old addresses open the Scanner or Market Data, whichever holds what the link asked for. <strong>Not your keys, not your crypto:</strong> every swap is built for your own wallet to check and sign, and the site never holds anyone&rsquo;s coins or keys (Section 07).</p>
         <p>New coins appear constantly, and a lot of them are traps. The <strong>Scanner</strong> reads a coin&rsquo;s public record and puts a plain-English warning label on the dangerous ones. It has two parts.</p>
         <p><strong>Scan an address</strong> is open to everyone. Paste any token or pool address on <strong>Robinhood Chain, Ethereum or Solana</strong> and read the same full on-chain profile the site shows for every coin; a pool address opens the token it prices. A chain chooser sits under the box: <em>Auto</em> reads the chain from the address &mdash; a Solana address is Solana&rsquo;s, and a 0x address is tried on Robinhood Chain, then on Ethereum &mdash; or you name one chain. A coin read on Ethereum is framed in Ethereum blue and one on Solana in Solana purple, so the chain is never a surprise. Every scan re-reads its sources and is kept for everyone &mdash; the token, the time and the count, never who scanned &mdash; so a coin someone already scanned pulls up with its latest read. On Robinhood Chain, if the chain cannot be reached, the last snapshot is shown and labelled as such; on Ethereum and Solana the page says it could not reach the source and tells you nothing it did not read. The coins other tokens are priced in &mdash; wrapped ETH and SOL, the big stablecoins, wrapped bitcoin &mdash; are refused as tokens to profile.</p>
         <p>Robinhood Chain is read from its own node. Ethereum and Solana cannot be read that way from here &mdash; a keyless Ethereum node refuses a long walk back through its history, and Solana is a different kind of chain &mdash; so each of their readings comes from a place that can give it: pools, prices and trades from Dexscreener (up to 30 pools of the token); holders, verification, ownership, taxes and the honeypot check on Ethereum, and the mint and freeze authorities, transfer fees and LP burn on Solana, from GoPlus Security; the name, symbol, decimals and supply from that chain&rsquo;s own node; and the candles and the trade tape from GeckoTerminal. The profile is built into the same shape as a Robinhood Chain one, so every card and flag reads the same way. Two checks need a chain&rsquo;s whole history and stay on Robinhood Chain: the block-0 trace and the bundler read, both below. On the other chains they are marked as not read. Send Calls, the watchlist and wall pins work with Robinhood Chain coins; on the other chains the Scanner reads the profile and that is all. Every coin&rsquo;s on-chain detail also carries the <strong>🚀 Swap in my wallet</strong> button, which Section 7 describes &mdash; all but a tokenized real-world asset on Robinhood Chain.</p>
-        <p><strong>New Pairs</strong> is the second part, a view of its own on Send Dex, for members: the <strong>New Pairs Radar</strong>. It watches new pools land on Robinhood Chain&rsquo;s Uniswap-V2-style factory &mdash; the one behind the site&rsquo;s swap router &mdash; and scores each one the same way. It reads that one factory only: a launch on another venue never appears here, so a coin missing from the radar has not been judged &mdash; it has not been seen.</p>
+        <p><strong>New Pairs</strong> is the Scanner&rsquo;s second tab, for members: the <strong>New Pairs Radar</strong>. It watches new pools land on Robinhood Chain&rsquo;s Uniswap-V2-style factory &mdash; the one behind the site&rsquo;s swap router &mdash; and scores each one the same way. It reads that one factory only: a launch on another venue never appears here, so a coin missing from the radar has not been judged &mdash; it has not been seen.</p>
         <p>Every coin starts at <strong>100 out of 100</strong>. Each warning sign that trips subtracts points.</p>
         <div class="tablewrap">
           <table>
@@ -1310,14 +1309,15 @@ the Arcade keeps  1% of every play (the rest is what the game plays)
         <p>The last two are read from the contract&rsquo;s own events, the ones the launchpad behind $SEND and $GWC emits. A coin built on a template that emits none of them gets no verdict either way, because a missing event is not evidence.</p>
         <h3>Finding a coin by its name</h3>
         <p>The Scanner&rsquo;s box, the menu search and the DEX List also take a name or a symbol, 2 to 40 characters. The server asks GeckoTerminal&rsquo;s pool search and Dexscreener&rsquo;s search, both kept to Robinhood Chain, and the site&rsquo;s own records, with only the words typed, and lists up to 25 tokens whose name or symbol contains them &mdash; traded today or not &mdash; each with its market cap, 24-hour volume, liquidity and holders. When there may be more, the list says these are only the first matches. Holders come from the chain&rsquo;s own ledger, a recent read, or GoPlus, which is asked about at most four tokens a search; one not read in time says so, and the page asks once more. What it cannot find is a coin with no pool anywhere: neither GeckoTerminal nor Dexscreener lists one, and the search does not ask the block explorer.</p>
+        <p>The menu search lists more under that: tokens on <strong>Ethereum and Solana</strong> from the same Dexscreener answer and Market Data&rsquo;s own reads, Market Data&rsquo;s coins (CoinGecko&rsquo;s 100 largest) and its tokens on other chains, and the <strong>RWAs</strong> it lists. None of that asks another source, and those rows show no holder count, since holders are read on Robinhood Chain only. A pasted Solana address offers a scan on Solana.</p>
         <h3>Where the data comes from</h3>
         <p>On Robinhood Chain: the chain&rsquo;s own node (balances, pools, the holder ledger, the LP burn, the block-0 trace), a price service (Dexscreener), and GoPlus Security, an automated contract scanner whose readings supply the contract&rsquo;s powers, whether its source is published, who created it, and the holder count until the site&rsquo;s own on-chain count for that coin has been built. On Ethereum and Solana: Dexscreener, GoPlus Security, GeckoTerminal and each chain&rsquo;s own node. A block explorer&rsquo;s API is read only when the site has a key for one (Section 16b); without one, whatever only the explorer could give is said as not read. GoPlus&rsquo;s readings are one vendor&rsquo;s automated output, not an audit. The score is a set of quick heuristics on public data. It is <strong>not</strong> an audit, not a guarantee, and not advice.</p>
       </section>
 
       <!-- 13b -->
       <section id="s13b">
-        <div class="sec-head"><span class="sec-num">13b</span><h2>Send Dex: the market views</h2></div>
-        <p>Send Dex&rsquo;s market views (once the <a href="/dex">Market Data</a> page) are a dashboard of the market, read from public sources, and it opens on Robinhood Chain. Every figure on it says where it came from and when it was read. One rule runs through all of it: <strong>a figure that is missing is shown as missing, never as zero.</strong> Each number is stored with its source and its time, and an unknown is stored as nothing, with the reason in words. Figures can still be late or wrong, and the page says so at the top. None of it is advice, and none of it is a tip to buy.</p>
+        <div class="sec-head"><span class="sec-num">13b</span><h2>Market Data</h2></div>
+        <p><a href="/market">Market Data</a> is a dashboard of the market, read from public sources, and it opens on Robinhood Chain. Every figure on it says where it came from and when it was read. One rule runs through all of it: <strong>a figure that is missing is shown as missing, never as zero.</strong> Each number is stored with its source and its time, and an unknown is stored as nothing, with the reason in words. Figures can still be late or wrong, and the page says so at the top. None of it is advice, and none of it is a tip to buy.</p>
         <p>Your browser asks only this site. The page contacts no data source itself, and coin logos come through the site&rsquo;s own picture proxy, which fetches only ordinary pictures from named hosts, never an SVG. A search box at the top finds a chain or a token by its name, symbol or address, and recommends nothing. The page has a bubble map of the whole market, three tabs beside a main view &mdash; <strong>🔗 Top chains</strong>, <strong>🪙 Top tokens</strong> and <strong>🏛️ RWAs</strong> &mdash; and the address bar holds whatever you are looking at, so any view can be linked.</p>
         <h3>Top chains</h3>
         <p>This tab ranks chains by TVL, DEX volume, liquidity, market cap or fees, highest or lowest first, over 24 hours, 7 days, 30 days or a custom run of whole UTC days. It lists every chain DefiLlama lists with a TVL or a DEX volume, and Robinhood Chain always. A chain with no figure for the ranking goes last whichever way the list runs. TVL here is DeFi TVL, from DefiLlama; L2BEAT&rsquo;s Total Value Secured is a different measure, shown beside it and never mixed in. A custom window adds up volume and gas fees over its days and shows TVL and stablecoins at its end, with the start and the change; a window the site&rsquo;s own history does not cover says so rather than summing part of it.</p>
@@ -1515,7 +1515,6 @@ the Arcade keeps  1% of every play (the rest is what the game plays)
     <a href="/market">Market Data</a>
     <a href="/profile">My Profile</a>
     <a href="/newpairs">Scanner</a>
-    <a href="/dex">Send Dex</a>
     <a href="/wall">Send Wall</a>
     <a href="/sendygg">Sendy.GG</a>
     <a href="/support">Support</a>

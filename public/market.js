@@ -1195,10 +1195,10 @@
   // the main view when its read failed: what went wrong, a way to ask again, and the ways out
   function failHTML(v, nm, text, act, scanner) {
     const scanHref = scanner && typeof scanner.href === 'string' && /^\/(?:dex|newpairs)\?/.test(scanner.href) ? scanner.href
-      : v.token && SCANS.includes(v.chain) ? '/dex?scan=' + encodeURIComponent(v.token) + '&chain=' + encodeURIComponent(v.chain) : null;
+      : v.token && SCANS.includes(v.chain) ? '/newpairs?scan=' + encodeURIComponent(v.token) + '&chain=' + encodeURIComponent(v.chain) : null;
     return '<div class="mkt-card mkt-fail"><h2 class="mkt-h" id="mkt-vh" tabindex="-1">' + esc(nm) + '</h2><p class="mkt-err-t">⏳ ' + esc(text) + '</p>' +
       '<p class="mkt-acts">' + act + (v.chain !== DEFAULT_CHAIN || v.token ? ' <button class="btn btn-sm btn-ghost" type="button" data-open-chain="' + DEFAULT_CHAIN + '" data-tip="Goes back to Robinhood Chain, the default view">← Robinhood Chain</button>' : '') +
-      (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this address at the top of Send Dex, which reads it straight from the chain">🔎 Scan it</a>' : '') + '</p></div>';
+      (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this address on the Scanner, which reads it straight from the chain">🔎 Scan it</a>' : '') + '</p></div>';
   }
   // a 200 that says it could not read the thing (a token GeckoTerminal could not be asked about, a chain not read yet) is a
   // failed read, not a token with no pools or a chain with no figures
@@ -1487,7 +1487,7 @@
     const links = d.links || {};
     const webs = (links.websites || []).filter((x) => x && /^https:\/\//.test(x.url || ''));
     const socs = (links.socials || []).filter((x) => x && /^https:\/\//.test(x.url || ''));
-    const scanHref = d.scanner && typeof d.scanner.href === 'string' && /^\/(?:dex|newpairs)\?/.test(d.scanner.href) ? d.scanner.href : (SCANS.includes(chain) ? '/dex?scan=' + encodeURIComponent(d.address || S.view.token) + '&chain=' + encodeURIComponent(chain) : null);
+    const scanHref = d.scanner && typeof d.scanner.href === 'string' && /^\/(?:dex|newpairs)\?/.test(d.scanner.href) ? d.scanner.href : (SCANS.includes(chain) ? '/newpairs?scan=' + encodeURIComponent(d.address || S.view.token) + '&chain=' + encodeURIComponent(chain) : null);
     const liqPools = Array.isArray(d.pools) ? d.pools.length : 0;
     const w = S.tokens.win;
     // an RWA here (the server's word: the token answer's rwa key, Robinhood Chain only) gets its RWA facts under the stats
@@ -1498,7 +1498,7 @@
       '<p class="mkt-vsub"><code class="mkt-addr">' + esc(d.address || S.view.token) + '</code> <button class="copy-btn" type="button" data-copy="' + esc(d.address || S.view.token) + '" aria-label="Copy the token address" data-tip="Copies the token’s contract address to your clipboard">⧉</button>' +
       (d.at ? ' · gathered ' + agoEl(d.at) : '') + '</p>' + (function () {
         const b = swapB({ chain, token: { address: d.address || S.view.token, symbol: d.symbol, name: d.name }, market: { priceUsd: val(d.priceUsd) }, rwa: rwa || null }, { big: true });
-        return b ? '<p class="mkt-vacts">' + b + (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this token at the top of Send Dex: holders, contract powers and the rest">🔎 Scan it</a>' : '') + '</p>' : '';
+        return b ? '<p class="mkt-vacts">' + b + (scanHref ? ' <a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this token on the Scanner: holders, contract powers and the rest">🔎 Scan it</a>' : '') + '</p>' : '';
       })() + '</div></header>';
     const stats = '<dl class="mkt-stats">' +
       stat('Price', d.priceUsd, usd) +
@@ -1518,7 +1518,7 @@
           socs.map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener nofollow">' + esc((x.type || 'link').replace(/^./, (c) => c.toUpperCase())) + ' ↗</a></li>').join('') + '</ul><p class="mkt-note">Listed on Dexscreener by whoever runs the token — not checked by this site.</p>'
           : links.why ? '<p class="mkt-empty">' + esc(cap1(String(links.why).replace(/\.$/, ''))) + ', so this token’s website and socials can’t be shown just now — that does not mean it has none.</p>'
           : '<p class="mkt-empty">No website or socials are listed for this token on Dexscreener.</p>') +
-        (scanHref ? '<p class="mkt-acts"><a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this token at the top of Send Dex, with an address you can share">🔎 Scan it</a></p>' : '') +
+        (scanHref ? '<p class="mkt-acts"><a class="btn btn-sm btn-ghost" href="' + esc(scanHref) + '" data-tip="Scans this token on the Scanner, with an address you can share">🔎 Scan it</a></p>' : '') +
       '</section>' +
       (SCANS.includes(chain) && !(d.scanner && d.scanner.supported === false)
         ? '<section class="mkt-card mkt-scan" aria-labelledby="mkt-sc-h"><h3 class="mkt-h3" id="mkt-sc-h">🛡️ The Scanner’s full read</h3><p class="mkt-s">The same read the Scanner shows: market, holders, contract powers, pools and more — automated checks, not an audit.</p><div id="mkt-scan-host" data-chain="' + esc(chain) + '" data-token="' + esc(d.address || S.view.token) + '">' + loadingHTML('Waiting until you scroll here…') + '</div></section>'
@@ -2898,7 +2898,7 @@
     const r = coinRow(askedCoin) || (askedMap && askedMap.find((x) => x.id === askedCoin)) || null;
     if (r) { askedOpen = true; openCoin(r, askedCoin); return; }
     const rows = (MAP.ans && MAP.ans.rows) || askedMap;
-    if (rows) { askedOpen = true; if (window.sendToast) sendToast('That coin is not among the 100 largest coins just now, so Send Dex has no reading of it.', 6000); return; }
+    if (rows) { askedOpen = true; if (window.sendToast) sendToast('That coin is not among the 100 largest coins just now, so Market Data has no reading of it.', 6000); return; }
     if (askedMap === null && !MAP.shown) {   // an open map's own read is on its way (loadMap calls this when it lands)
       askedMap = false;   // asked once
       getJSON('/api/market/heatmap').then((j) => { askedMap = j && Array.isArray(j.rows) && j.rows.length ? j.rows : false; if (askedMap) openAskedCoin(); }).catch(() => {});

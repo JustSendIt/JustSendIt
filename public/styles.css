@@ -1409,7 +1409,8 @@ body { padding-bottom: 5.5rem; }
 .search-hit .h-addr code { font-variant-numeric: tabular-nums; }
 /* tokens by name, under the senders: a heading, rows whose figures wrap rather than being cut, and a line on where they come from */
 .search-sec { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin: 0.5rem 0.7rem 0.2rem; padding-top: 0.45rem; border-top: 1px solid var(--ink-4); color: var(--text-dim); font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; font-size: max(var(--text-floor), 0.72rem); }
-.search-drop > .search-toks:first-child .search-sec { border-top: 0; margin-top: 0.2rem; }
+.search-drop > .search-toks:first-child > .search-sec:first-child { border-top: 0; margin-top: 0.2rem; }   /* only the first heading: the groups under it keep their rule */
+.search-hit .h-chain { flex: none; margin-right: 0.4em; }
 .search-sec-n { font-variant-numeric: tabular-nums; text-transform: none; letter-spacing: 0; }
 .search-hit .h-stats { white-space: normal; overflow: visible; text-overflow: clip; font-variant-numeric: tabular-nums; }
 .search-hit img.h-logo { object-fit: cover; padding: 0; }
