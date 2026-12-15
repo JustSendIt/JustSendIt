@@ -21,7 +21,7 @@
   const addrFit = (a) => '<code class="addr-fit" title="' + esc(a) + '"><span class="sr-only">' + esc(a) + '</span><span class="addr-head" aria-hidden="true">' + esc(a.slice(0, -4)) + '</span><span class="addr-tail" aria-hidden="true">' + esc(a.slice(-4)) + '</span></code>';
   const ADDR = /^(?:0x)?([0-9a-f]{40})$/i, ADDR_START = /^0x([0-9a-f]{4,39})$/i;
   const SOL = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, isSol = (q) => SOL.test(q) && /[1-9]/.test(q);   // a Solana address (base58)
-  const CHAIN_ICON = { robinhood: '🏹', ethereum: 'Ξ', solana: '◎' };
+  const CHAIN_ICON = Object.assign(Object.create(null), { robinhood: '🏹', ethereum: 'Ξ', solana: '◎' });   // no inherited keys: a chain named "constructor" has no icon
   // a price as a price: $64,210, $1.08, $0.0004521 (never "< $0.01", which hides it)
   const px = (n) => n == null ? null : n >= 1 ? '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '$' + Number(n).toPrecision(4).replace(/\.?0+$/, '');
   // dollars the way a token list shows them: < $0.01, $0.42, $8,120, $39.1K, $2.4M

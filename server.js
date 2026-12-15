@@ -12982,7 +12982,7 @@ async function searchAddrMarket(a) {
   for (const t of md.tokens || []) {
     if (!t || !t.address || t.chain === 'robinhood') continue;
     const k = t.chain + '|' + t.address; if (seen.has(k) || market.length >= 6) continue; seen.add(k);
-    market.push({ chain: t.chain, chainName: mdChainName(t.chain), token: t.address, symbol: t.symbol || null, name: t.name || null });
+    market.push({ chain: t.chain, chainName: mdChainName(t.chain), token: t.address, symbol: t.symbol ? Array.from(String(t.symbol)).slice(0, TOKSYM_MAX).join('') : null, name: t.name ? Array.from(String(t.name)).slice(0, TOKNAME_MAX).join('') : null });
   }
   return { market, rwas: (md.rwas || []).slice(0, 2) };
 }
@@ -13203,7 +13203,9 @@ async function tokSearchExtra(q, base) {
   let md = { tokens: [], coins: [], rwas: [] };
   try { md = await MKT.menuSearch(q); } catch {}
   const seen = new Set(), chains = [], market = [];
-  const row = (t) => ({ chain: t.chain, chainName: mdChainName(t.chain), token: t.token, name: t.name || null, symbol: t.symbol || null,
+  // a name is a vendor's or a token deployer's words: cut to what the Robinhood Chain rows show (it can be thousands of characters long)
+  const cut = (v, max) => { const a = Array.from(String(v == null ? '' : v)); return a.length ? a.slice(0, max).join('') : null; };
+  const row = (t) => ({ chain: t.chain, chainName: mdChainName(t.chain), token: t.token, name: cut(t.name, TOKNAME_MAX), symbol: cut(t.symbol, TOKSYM_MAX),
     marketCap: t.mcap != null ? Math.round(t.mcap) : null, marketCapKind: t.mcapKind || null, volume24h: t.vol != null ? t.vol : null, liquidityUsd: t.liq != null ? Math.round(t.liq) : null, logo: t.logo || null });
   for (const t of (base.others || [])) { const k = t.chain + '|' + t.token; if (seen.has(k)) continue; seen.add(k); chains.push(row(t)); }
   for (const t of md.tokens || []) {
@@ -13764,6 +13766,13 @@ const SENDY = SENDYBRAIN.createSendyBrain({
 SENDY.migrate();
 SENDY.start();
 
+/* A JSON body's keys are the caller's, and three of them change how JavaScript itself treats the value (security audit,
+   2026-12-15): an own "toString" or "valueOf" that is not a function makes String(x) and Number(x) throw (a logged 500 with
+   its whole stack on 31 routes, sign-in among them), and an own "__proto__" becomes the prototype of whatever the value is
+   later copied into with Object.assign. No route reads a field by any of these names: they are dropped on the way in, at
+   every depth. */
+const BODY_DROP_KEYS = new Set(['__proto__', 'toString', 'valueOf']);
+const bodyReviver = (k, v) => (BODY_DROP_KEYS.has(k) ? undefined : v);
 function readBody(req, limit = 256 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0, done = false; const chunks = [];
@@ -13780,8 +13789,8 @@ function readBody(req, limit = 256 * 1024) {
     });
     req.on('end', () => {
       let v;
-      try { v = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}; }
-      catch { return finish(reject, new HttpError('malformed JSON body', 400)); }
+      try { v = chunks.length ? JSON.parse(Buffer.concat(chunks).toString(), bodyReviver) : {}; }
+      catch { return finish(reject, new HttpError('malformed JSON body', 400)); }   // bad JSON, or nested too deep to walk
       /* Every route reads named fields off what this returns (b.code, b.text …), so a body of JSON null, a list,
          a number or a string is malformed for all of them. Let through, `null.code` threw a TypeError that the
          router logged with its whole stack and answered as a 500. */

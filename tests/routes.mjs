@@ -59,6 +59,16 @@ try {
   for (const [from, to] of hid) { const r = await raw('GET', from); if (r.status !== 302 || r.location !== to) hbad.push(from + ' → ' + r.status + ' ' + r.location); }
   const hcc = await raw('GET', '/dex');
   check('a page hidden for now (Send Dex) is a 302 to the Scanner or Market Data, whichever holds what the link asked for, never cached', !hbad.length && /no-store/.test(hcc.cc), hbad.join(' | ') + ' ' + hcc.cc);
+  // security audit, 2026-12-15: a view named after one of Object's own members is not a view (the table is read by its own keys only)
+  const odd = [['/dex?view=constructor&coin=bitcoin', '/market?coin=bitcoin'], ['/dex?view=__proto__', '/newpairs'], ['/dex?view=toString&tab=calls', '/market?tab=calls'], ['/dex?scan=%0d%0aSet-Cookie:x=1', '/newpairs?scan=%0D%0ASet-Cookie%3Ax%3D1']];
+  const obad = [];
+  for (const [from, to] of odd) { const r = await raw('GET', from); if (r.status !== 302 || r.location !== to) obad.push(from + ' → ' + r.status + ' ' + r.location); }
+  check('  ...a view named "constructor", "__proto__" or "toString" is no view at all, and a line break in a kept value stays encoded (never a header of its own)', !obad.length, obad.join(' | '));
+  // where to report a security problem (RFC 9116), served as plain text from the site itself
+  const sec = await raw('GET', '/.well-known/security.txt');
+  check('/.well-known/security.txt is served as text: a contact, an expiry still ahead, and its own canonical address',
+    sec.status === 200 && /^text\/plain/.test(sec.type) && /^Contact: mailto:\S+@\S+$/m.test(sec.text) && /^Canonical: https?:\/\/[^\/\s]+\/\.well-known\/security\.txt$/m.test(sec.text)   /* the served copy names the site it is served from */
+    && Date.parse((/^Expires: (\S+)$/m.exec(sec.text) || [])[1]) > Date.now() + 30 * 864e5, sec.status + ' ' + sec.type + ' ' + sec.text.slice(0, 200));
   const dots = await raw('GET', '/x/../about'), dot2 = await raw('GET', '/./wall');
   check('  ...dot segments are resolved before routing (/x/../about is /about)', dots.status === 200 && dot2.status === 200, dots.status + ' ' + dot2.status);
   const loc = [];

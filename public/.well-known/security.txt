@@ -1,0 +1,5 @@
+# How to report a security problem with sendrh.com (RFC 9116). The full policy is SECURITY.md in the project's repository.
+Contact: mailto:SendRH@Atomicmail.io
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://sendrh.com/.well-known/security.txt

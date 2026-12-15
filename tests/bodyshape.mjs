@@ -28,7 +28,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const rb = (/function readBody\(req, limit = 256 \* 1024\) \{[\s\S]*?\n\}/.exec(SRC) || [''])[0];
   check('readBody refuses a parsed body that is not a plain object (null, a list, a number, a string) as a 400 "malformed JSON body"',
     /if \(!v \|\| typeof v !== 'object' \|\| Array\.isArray\(v\)\) return finish\(reject, new HttpError\('malformed JSON body', 400\)\);/.test(rb));
-  check('  ...and still reads an empty body as {}', /v = chunks\.length \? JSON\.parse\(Buffer\.concat\(chunks\)\.toString\(\)\) : \{\};/.test(rb));
+  check('  ...and still reads an empty body as {}', /v = chunks\.length \? JSON\.parse\(Buffer\.concat\(chunks\)\.toString\(\), bodyReviver\) : \{\};/.test(rb));
+  // security audit, 2026-12-15: the three keys that change how JavaScript treats a value are dropped as the body is parsed
+  check('  ...and drops the keys "__proto__", "toString" and "valueOf" at every depth as it parses (an own toString that is not a function made String(x) throw: a logged 500 on 31 routes)',
+    /const BODY_DROP_KEYS = new Set\(\['__proto__', 'toString', 'valueOf'\]\);\nconst bodyReviver = \(k, v\) => \(BODY_DROP_KEYS\.has\(k\) \? undefined : v\);/.test(SRC));
   check('  ...a refusal is an HttpError, which the router answers with its own status and words (not a logged 500)',
     /if \(e instanceof HttpError\) return bad\(res, e\.message, e\.status\);\s*console\.error\(e\);\s*return bad\(res, 'server error', 500\);/.test(SRC));
 }
@@ -89,6 +92,24 @@ try {
     check(name + ': a body of ' + SHAPES.join(', ') + ' is a 400 "malformed JSON body", not a 500', got.every((g) => g.ok), got.map((g) => g.said).join(' · '));
   }
   check('  ...and none of them put a stack in the log', !/TypeError|server error|Cannot read properties/.test(log.slice(logAt)), log.slice(logAt).slice(-600));
+
+  /* a field that is an object with its own "toString" / "valueOf" (2026-12-15): String(b.x) threw "Cannot convert object to
+     primitive value" — a 500 and a stack in the log, on sign-in, sign-up, the door code, Sendy, Messages and more. The keys are
+     dropped as the body is parsed, so each route sees an ordinary empty object and answers with its own words. */
+  const EVIL = [{ toString: 1 }, { valueOf: 1 }, { toString: 1, valueOf: 'x' }, [{ toString: 1 }]];
+  const fields = (v) => ({ identifier: v, password: v, code: v, username: v, email: v, text: v, q: v, with: v, to: v, pair: v, token: v, symbol: v, game: v, stake: v, kind: v, id: v, address: v });
+  const primAt = log.length, prim = [];
+  for (const [name, p, cookie] of [['login', '/api/auth/login', guest], ['register', '/api/auth/register', guest], ['door code', '/api/gate/redeem', guest], ['Sendy', '/api/sendy/ask', guest],
+    ['watchlist', '/api/watchlist', me], ['Messages', '/api/msg/read', me], ['arcade', '/api/arcade/play', me], ['profile', '/api/profile', me]]) {
+    for (const v of EVIL) { const r = await api(p, { cookie, body: fields(v) }); prim.push({ ok: r.status < 500, said: name + ' ' + JSON.stringify(v) + ' → ' + r.status }); }
+  }
+  check('a field that is an object with its own toString / valueOf is never a 500: eight routes, four shapes each, every one answered by the route itself',
+    prim.length === 32 && prim.every((x) => x.ok), prim.filter((x) => !x.ok).map((x) => x.said).join(' · '));
+  check('  ...and none of them put a stack in the log', !/TypeError|Cannot convert object to primitive|server error/.test(log.slice(primAt)), log.slice(primAt).slice(-600));
+  // (the watchlist, not the report route: that one's own limit is spent by the checks around this)
+  const bare = await api('/api/watchlist', { cookie: me, body: {} });
+  const proto = await api('/api/watchlist', { cookie: me, raw: '{"__proto__":{"pair":"0x' + '1'.repeat(40) + '","token":"0x' + '2'.repeat(40) + '","symbol":"TEST"},"constructor":{"prototype":{"x":1}}}' });
+  check('  ...and a "__proto__" key is dropped, not adopted: the body is the empty object it would be without it', bare.status >= 400 && bare.status < 500 && proto.status === bare.status && proto.j.error === bare.j.error, JSON.stringify([bare, proto]));
 
   // what still works: an empty body is {}, {} reaches the route's own checks, and a real body does its job
   const empty = await api('/api/report', { cookie: me }), obj = await api('/api/report', { cookie: me, body: {} });
