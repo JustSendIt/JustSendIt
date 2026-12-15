@@ -782,7 +782,7 @@
 
       <details class="pillar reveal"><summary>
         <span class="pillar-plate send" aria-hidden="true">🎯</span>
-        <span class="pillar-head"><span class="pillar-title">Who bought first — and did they stay?</span><span class="pillar-sub">Block 0 · the first 10 buys · cluster tracing · bundlers</span></span>
+        <span class="pillar-head"><span class="pillar-title">Who bought first — and did they stay?</span><span class="pillar-sub">Block 0 · the first 10 buys · cluster tracing · bundlers · launch checks</span></span>
         <span class="pillar-caret" aria-hidden="true">▾</span></summary>
         <div class="pillar-body">
           <p>The deepest check on the site, and it answers something a price chart can't: <b>the wallets that got in before anyone could react — are they still holding, or did they sell into you?</b> It replays the pool's own history from the chain — on Robinhood Chain only.</p>
@@ -792,7 +792,8 @@
             <li><b>What each cluster shows.</b> What it took, what it <b>still holds</b> (a live balance read fresh), whether it kept buying after, supply it sold that it never bought here, and a cost/proceeds/P&amp;L ledger from the real transactions — then a label: <b>accumulator · seller · fully out · unknown</b>.</li>
             <li><b>"Unknown" is an answer, not a zero.</b> An unreadable balance is stored as nothing, never as 0, and one unreadable wallet makes the whole cluster report unknown. A scanner that logged an unreadable balance as "sold everything" would <b>invent rugs that never happened</b> — and it would do it exactly when the chain is congested, which is when you most want to check.</li>
             <li><b>📦 Bundlers.</b> Every coin's detail also lists its bundlers: a wallet that bought from the pool and sent tokens on in the same block, one transaction that bought and also moved somebody's own tokens, or a contract that split one buy across several wallets — with what each still holds and has sold. Routers and trading bots' fee wallets are never counted as bundlers. Bundlers are shown, not scored: they change no score and no tag.</li>
-            <li><b>Two honest limits.</b> Only <b>block 0</b> can hold the green tags back (block-0 buyers who already sold are on the floor) — the first-10 cohort is shown but doesn't change the score, so a clean block 0 with nine dumping buyers after it can still show a rocket, with the contradiction visible in the panel. And per-wallet percentages are shares of <b>total supply</b> while the summary and verdict use <b>float</b>: two denominators on one screen, so compare like with like.</li>
+            <li><b>🧹 🔓 💸 How a launch was run.</b> Three more warnings, read from the chain: many wallets that bought and passed it all to <b>one seller</b>; wallets let through the <b>trading gate</b> before it opened; and a fee pointed at a wallet, then <b>locked there</b> by a renounce. Same rules for every coin, ours included.</li>
+            <li><b>Two honest limits.</b> Of the two windows, only <b>block 0</b> can hold the green tags back (block-0 buyers who already sold are on the floor) — the first-10 cohort is shown but doesn't change the score, so a clean block 0 with nine dumping buyers after it can still show a rocket, with the contradiction visible in the panel. And per-wallet percentages are shares of <b>total supply</b> while the summary and verdict use <b>float</b>: two denominators on one screen, so compare like with like.</li>
           </ul>
         </div>
       </details>

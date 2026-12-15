@@ -10866,7 +10866,7 @@ const RISK = {
   /* Many wallets bought, forwarded nearly all of it to one collector, and never sold for themselves, while the
      group as a whole finished flat. Trading seeks profit; buying the look of demand does not. Measured first on
      $SEND: 797 wallets, 856 buys, 99% forwarded each time, the group within 2% of break-even. */
-  sweepCluster:    { w: 24, sev: 'high',     label: '🧹 Wallets funnelled into one seller' },
+  sweepCluster:    { w: 24, sev: 'high',     label: '🧹 Wallets funneled into one seller' },
   /* Chosen wallets were exempted from the trading gate and bought through it before it opened for anybody else. Two
      separate contract events, each with its own block — no inference from timing. Measured on $SEND: three wallets were
      exempted 95,000 blocks early, bought in the last 1,400 blocks before the gate, and took 89% of all dev-side profit

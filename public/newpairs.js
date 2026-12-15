@@ -1586,7 +1586,7 @@
     let h = '';
     const t = b.sweepTop;
     if (b.sweeps > 0 && t) {
-      h += '<p class="tkd-line tkd-warn">🧹 <b>' + npNum(b.sweepFeeders) + ' wallets were funnelled into one seller.</b> They made ' + npNum(t.buys) +
+      h += '<p class="tkd-line tkd-warn">🧹 <b>' + npNum(b.sweepFeeders) + ' wallets were funneled into one seller.</b> They made ' + npNum(t.buys) +
         ' buy' + (t.buys === 1 ? '' : 's') + ', each passing on about ' + (t.medianForwardedPct == null ? 'all' : Math.round(t.medianForwardedPct) + '%') +
         ' of what it bought to ' + shortAddr(t.collector) + ' and never selling for itself, and the group ' +
         (t.netPctOfCost == null || Math.abs(t.netPctOfCost) < 0.5 ? 'came out level on what it spent'
