@@ -8241,6 +8241,54 @@ function brandFromDex(dex) {
     dextools: null, // filled only when DEXTOOLS is configured (see dextoolsInfo)
   };
 }
+/* ===== The last artwork seen for a token ============================================================
+   Dexscreener's API leaves a pool out on a day nobody traded it. Measured 2026-12-22: $SEND's pool had last traded the
+   day before, the API answered { pairs: null } for it, and every pool it did list on this chain had a trade in the last
+   24 hours, while the same company's image host still served the token's logo and header. A quiet day took the coin's
+   picture off every card, and a restart on such a day lost it altogether (brandCache below is memory).
+   So the two pictures are remembered. Each time a listing carries artwork its links are kept here; when Dexscreener
+   lists nothing for the token, the last links seen are used again, with when they were seen (seenAt). Only the
+   pictures: `enhanced` and `boosted` stay what today's answer says, because "not listed today" is not "has info".
+   A listing that HAS the pool and no artwork is the company saying the artwork is gone (GWC's lapsed 2026-09-24),
+   so the row is dropped. Links are checked by dexCdnImg on the way in and on the way out. */
+db.exec('CREATE TABLE IF NOT EXISTS brand_seen (token_addr TEXT PRIMARY KEY, image_url TEXT, header TEXT, seen_at INTEGER NOT NULL)');
+const BRAND_SEEN_MAX = 5000;                       // tokens remembered; the oldest go first
+const BRAND_SEEN_FRESH_MS = 24 * 3600 * 1000;      // an unchanged row is re-stamped once a day, not on every read
+function brandKept(token, brand, listed) {
+  const tok = String(token || '').toLowerCase();
+  if (!brand || !/^0x[0-9a-f]{40}$/.test(tok)) return brand;
+  try {
+    const row = db.prepare('SELECT image_url, header, seen_at FROM brand_seen WHERE token_addr = ?').get(tok);
+    if (brand.imageUrl || brand.header) {
+      if (!row || row.image_url !== brand.imageUrl || row.header !== brand.header || now() - row.seen_at > BRAND_SEEN_FRESH_MS) {
+        db.prepare('INSERT INTO brand_seen (token_addr, image_url, header, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT(token_addr) DO UPDATE SET image_url = excluded.image_url, header = excluded.header, seen_at = excluded.seen_at')
+          .run(tok, brand.imageUrl || null, brand.header || null, now());
+        if (!row) db.prepare('DELETE FROM brand_seen WHERE token_addr IN (SELECT token_addr FROM brand_seen ORDER BY seen_at DESC LIMIT -1 OFFSET ?)').run(BRAND_SEEN_MAX);
+      }
+      return brand;
+    }
+    if (!row) return brand;
+    if (listed) { db.prepare('DELETE FROM brand_seen WHERE token_addr = ?').run(tok); return brand; }
+    const imageUrl = dexCdnImg(row.image_url), header = dexCdnImg(row.header);
+    return (imageUrl || header) ? { ...brand, imageUrl, header, seenAt: row.seen_at } : brand;
+  } catch { return brand; }
+}
+/* One time, on the first start with the table: the artwork this site already read for the tokens people scanned
+   (scans.pair_json), so a first start on a quiet day does not begin with nothing. */
+function brandSeenBackfill() {
+  try {
+    if (db.prepare('SELECT 1 FROM brand_seen LIMIT 1').get()) return 0;
+    const ins = db.prepare('INSERT OR IGNORE INTO brand_seen (token_addr, image_url, header, seen_at) VALUES (?, ?, ?, ?)');
+    let n = 0;
+    for (const r of db.prepare("SELECT token_addr, pair_json, read_at FROM scans WHERE pair_json LIKE '%dexscreener.com%' ORDER BY read_at DESC LIMIT ?").all(BRAND_SEEN_MAX)) {
+      let b = null; try { b = JSON.parse(r.pair_json).brand; } catch {}
+      const imageUrl = dexCdnImg(b && b.imageUrl), header = dexCdnImg(b && b.header);
+      if ((imageUrl || header) && /^0x[0-9a-f]{40}$/.test(String(r.token_addr))) { ins.run(r.token_addr, imageUrl, header, Number(r.read_at) || now()); n++; }
+    }
+    return n;
+  } catch (e) { console.error('[brand] the artwork already read could not be carried over:', e && e.message); return 0; }
+}
+brandSeenBackfill();
 // Re-sanitize a client-supplied watchlist snapshot before we store it (its brand/links are untrusted input,
 // and the watchlist renders links as hrefs). Keeps stored data safe even against a hand-crafted POST.
 function sanitizeBrand(b) {
@@ -12077,7 +12125,7 @@ function buildPair(t, dex, meta, addr, holdersData, ts, reserves, ownerInfo, tok
     priceChange: { h1: numN(pc.h1), h6: numN(pc.h6), h24: numN(pc.h24) },
     holders: { count, topHolderPct, top10Pct, top: topHolders, readAt: holdersAt, source: holdersSource, block: ledger ? ledger.block : null },
     indexed: !!dex,
-    brand: brandFromDex(dex), // Dexscreener logo/banner/socials/enhanced+boosted status (dextools filled later if configured)
+    brand: brandKept(t.token, brandFromDex(dex), !!dex), // Dexscreener logo/banner/socials/enhanced+boosted status (dextools filled later if configured); the two pictures are the last seen when it lists nothing today
     links: { dex: dexPage(t.token, t.pair), explorer: BLOCKSCOUT + '/token/' + t.token },
     risk: {},
   };

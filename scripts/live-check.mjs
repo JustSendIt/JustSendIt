@@ -145,7 +145,10 @@ if (asset) {
   pass('versioned assets are cacheable for a year (immutable)', css.status === 200 && /immutable/.test(h(css, 'cache-control')), h(css, 'cache-control'));
 }
 const brand = await get('/api/brand/' + SEND_TOKEN + '/logo');
-warn('token artwork comes through the origin (the brand proxy reaches the CDN)', brand.status === 200 && /^image\//.test(h(brand, 'content-type')), brand.status + ' ' + h(brand, 'content-type'));
+/* Dexscreener's API leaves a pool out on a day nobody traded it; the server then serves the last artwork it saw (brandKept in
+   server.js). A 404 here means it has never seen any for $SEND, which its own JSON says: not a failure of the proxy. */
+warn('token artwork comes through the origin (the brand proxy reaches the CDN; on a day Dexscreener leaves $SEND out, the last artwork seen)', brand.status === 200 && /^image\//.test(h(brand, 'content-type')),
+  brand.status + ' ' + h(brand, 'content-type') + (brand.status === 404 && /no artwork/.test(brand.text) ? ' — the server has seen no artwork for $SEND yet (it keeps the next one Dexscreener lists)' : ''));
 
 /* ---- 7. the data the pages need can be read from the origin ---- */
 const pairs = await get('/api/chain/pairs');
@@ -157,7 +160,12 @@ warn('holder counts and contract flags are readable (GoPlus / explorer reachable
 const srcs = await get('/api/chart/sources?pools=' + (lj && lj.pair && lj.pair.pair && lj.pair.pair.address || '0xf30bb531d0255969be155533abac34b22bd63414').toLowerCase());
 let sj = null; try { sj = JSON.parse(srcs.text); } catch {}
 const sOne = sj && sj.pools && Object.values(sj.pools)[0];
-warn('the chart switch can tell which sites list $SEND\'s pool (Dexscreener and GeckoTerminal reachable from the origin)', !!sOne && sOne.dexscreener === true && sOne.geckoterminal === true, srcs.status + ' ' + srcs.text.slice(0, 120));
+/* true = listed there, false = asked and not listed, null = could not ask. Only null is the origin failing to reach a site:
+   Dexscreener's API leaves a pool out on a day nobody traded it (2026-12-22: $SEND's, last traded the day before), and then
+   the switch is right to hide that button. Which sites list it today is in the detail. */
+const srcSay = (v, name) => (v === true ? name + ' lists it' : v === false ? name + ' does not list it today' : name + ' could not be asked');
+warn('the chart switch can tell which sites list $SEND\'s pool (Dexscreener and GeckoTerminal both answered the origin)', !!sOne && typeof sOne.dexscreener === 'boolean' && typeof sOne.geckoterminal === 'boolean',
+  sOne ? srcSay(sOne.dexscreener, 'Dexscreener') + '; ' + srcSay(sOne.geckoterminal, 'GeckoTerminal') : srcs.status + ' ' + srcs.text.slice(0, 120));
 
 /* ---- 7b. the Scanner's other chains and the swap, read THROUGH the origin: Dexscreener, GeckoTerminal, GoPlus, the Ethereum and
    Solana nodes, and the home chain's router (lib/multichain.js, lib/swapkit.js). A vendor the origin cannot reach is a WARN — not
