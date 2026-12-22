@@ -68,6 +68,21 @@
     <div id="adm-ov-body" aria-live="polite"></div>
   </section>
 
+  <!-- Break-in watch: every refused sign-in, wrong second step, ask for this page by anyone else and scanner path, and each sign-in to an admin account (admintrap.js, GET /api/admin/trap; lib/trap.js records them) -->
+  <section class="card adm-ov adm-trap" id="adm-trap" hidden aria-labelledby="adm-trap-h">
+    <div class="adm-ov-head">
+      <h2 id="adm-trap-h" class="adm-h2">Break-in watch 🪤</h2>
+      <div class="adm-trap-btns">
+        <button class="btn btn-sm" id="adm-trap-test" type="button" data-tip="Runs each trap once with a made-up attempt, checks it shows up here, then removes it">🧪 Test the traps</button>
+        <button class="btn btn-sm" id="adm-trap-refresh" type="button" data-tip="Reads the record of attempts again">↻ Refresh</button>
+      </div>
+    </div>
+    <p class="modal-note adm-codes-lede">Every refused sign-in, wrong second step, ask for this page by anyone else and scanner path is recorded here, and each sign-in to the admin account. No password, code or typed name is kept.</p>
+    <p class="modal-note adm-wd-sum" id="adm-trap-sum" role="status" aria-live="polite"></p>
+    <div id="adm-trap-test-out" role="status" aria-live="polite"></div>
+    <div id="adm-trap-body"></div>
+  </section>
+
   <!-- the site watchdog: its last check, the Mac's load, swap and memory, and its log of failed checks, restarts and recoveries (adminwatch.js, GET /api/admin/watchdog; scripts/watchdog.sh writes it) -->
   <section class="card adm-ov adm-watch" id="adm-watch" hidden aria-labelledby="adm-watch-h">
     <div class="adm-ov-head">
@@ -259,5 +274,6 @@
 <script src="adminapps.js"></script>
 <script src="adminwatch.js"></script>
 <script src="adminperf.js"></script>
+<script src="admintrap.js"></script>
 </body>
 </html>

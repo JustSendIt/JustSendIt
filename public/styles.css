@@ -5338,6 +5338,19 @@ html.motion-off #matrix-rain { display: none; }
 .adm-wd-log tr.is-restart td:nth-child(2) { color: var(--red); font-weight: 700; }
 .adm-wd-log tr.is-recovered td:nth-child(2) { color: var(--green-bright); font-weight: 700; }
 .adm-wd-log details summary { cursor: pointer; color: var(--text-dim); }
+/* Break-in watch (admintrap.js): two buttons in the head, the 30-day chart, the test's checklist */
+.adm-trap-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.adm-trap-chart { margin: 0.2rem 0 0; }
+.adm-trap-chart svg { display: block; width: 100%; height: 5rem; }
+.adm-trap-bar { fill: var(--text-dim); }
+.adm-trap-bar.is-admin { fill: var(--red); }
+.adm-trap-base { stroke: var(--hair); stroke-width: 1; }
+.adm-trap-cap { margin: 0.35rem 0 0.2rem; font-size: max(var(--text-floor), 0.8rem); }
+.adm-trap-checks { list-style: none; padding-left: 0; }
+.adm-trap-checks li.is-ok { color: var(--green-bright); }
+.adm-trap-checks li.is-bad { color: var(--red); font-weight: 700; }
+.adm-trap code { font-size: max(var(--text-floor), 0.8rem); }
+.adm-trap-new { color: var(--red); font-weight: 700; }
 #adm-watch-all { margin-top: 0.6rem; min-height: 44px; }
 .adm-edge { list-style: none; margin: 0.4rem 0 0.8rem; padding: 0; display: grid; gap: 0.5rem; font-size: max(var(--text-floor), 0.9rem); }
 .adm-edge > li.is-ok > b { color: var(--green-bright); }

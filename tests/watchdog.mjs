@@ -116,7 +116,7 @@ try {
   check('the admin page has the watchdog section (hidden until the admin is known), its script after auth.js, every button described, and the gate keeps adminwatch.js to the admin',
     /<section class="card adm-ov adm-watch" id="adm-watch" hidden aria-labelledby="adm-watch-h">/.test(A) && A.indexOf('src="auth.js"') < A.indexOf('src="adminwatch.js"')
     && [...part.matchAll(/<button[^>]*>/g)].length === 1 && [...part.matchAll(/<button[^>]*>/g)].every((x) => /data-tip="[^"]{8,}"/.test(x[0]))
-    && /'adminapps\.js', 'adminwatch\.js', 'adminperf\.js'\]\.find\(/.test(SRC) && /id="adm-watch-all" data-tip="/.test(PUB('adminwatch.js')));
+    && /'adminapps\.js', 'adminwatch\.js', 'adminperf\.js', 'admintrap\.js'\]\.find\(/.test(SRC) && /id="adm-watch-all" data-tip="/.test(PUB('adminwatch.js')));
 } catch (e) { check('the page checks ran', false, e && e.message); }
 
 for (const id of made) try { db.prepare('DELETE FROM users WHERE id = ?').run(id); } catch {}

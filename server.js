@@ -2204,6 +2204,7 @@ function createSession(userId, ipIdxVal, sudoMs) {
   const token = rand();
   db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, hashed, sudo_until, sudo_since) VALUES (?,?,?,?,1,?,?)').run(hashToken(token), userId, now(), now() + 30 * 864e5, sudoMs ? now() + sudoMs : null, sudoMs ? now() : null); // a DB leak never yields a usable cookie
   // (A last-sign-in IP index used to be written here. Nothing ever read it, so it is no longer kept at all.)
+  TRAP.signin(userId, ipIdxVal);   // Break-in watch: an admin account's sign-ins are recorded, nobody else's (lib/trap.js)
   return token;
 }
 // Secure whenever we serve https OR are told we sit behind TLS termination (COOKIE_SECURE=1)
@@ -14678,7 +14679,7 @@ async function oauthCallback(provider, code, verifier, res, ipIdxVal, gateReq) {
       entry.messages = {};
       for (const w of walletAddresses(userId)) entry.messages[w] = signInMessage(w, pend, 'Two-factor confirmation for JustSendIt. This signature never moves funds and grants no token approvals.');
     }
-    if (!rateLimit('pend:' + userId, 10, 9e5)) { lockoutAlert(userId); res.writeHead(302, { Location: '/?err=locked', 'Set-Cookie': CLEAR_OAUTH_STATE }); return res.end(); }   // F013
+    if (!rateLimit('pend:' + userId, 10, 9e5)) { TRAP.note(null, 'step2_locked', { user: userId }); lockoutAlert(userId); res.writeHead(302, { Location: '/?err=locked', 'Set-Cookie': CLEAR_OAUTH_STATE }); return res.end(); }   // F013
     pendingLogins.set(pend, entry);
     // begun from an app's "Sign in with Send": the second step is taken on that sign-in's own page (auth.js reads twofa=1 anywhere)
     const resume2fa = gateReq ? OIDC.resumePath(gateReq) : null;
@@ -16272,6 +16273,20 @@ function presenceSweep() { // called from the 5-min maintenance tick so the per-
    routes answer 404 to everyone else so their existence is not advertised. */
 const ADMIN_USER_IDS = new Set(String(process.env.ADMIN_USER_IDS || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0));
 function isAdmin(u) { return !!u && !u.deleted_at && ADMIN_USER_IDS.has(u.id); }
+/* Break-in watch (lib/trap.js; owner, 2026-12-22): a record of every refused sign-in, wrong second step, admin probe and
+   scanner path, and of each sign-in to an admin account that worked, for the admin page. It changes no door's answer. The
+   connection is the same blind index every other IP here is kept as (ipIdx); the country is Cloudflare's, read only when
+   the request really came through it. */
+const TRAP = require('./lib/trap.js').createTrap({
+  db, now, connOf: (req) => ipIdx(req), isAdminId: (id) => ADMIN_USER_IDS.has(id), adminIds: () => [...ADMIN_USER_IDS],
+  countryOf: (req) => {
+    if (!TRUST_CF || !(TRUST_PROXY_HOPS > 0) || !peerIsTrustedProxy(req.socket.remoteAddress)) return null;
+    const cc = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(cc) && cc !== 'XX' ? cc : cc === 'T1' ? 'T1' : null;   // XX is "unknown"; T1 is Tor
+  },
+  notify: (userId, text) => notify(userId, '🪤', text, 'alert', null, '/admin'),
+  log: (m) => console.warn(m),
+});
 /* The site watchdog's files (scripts/watchdog.sh writes them; GET /api/admin/watchdog reads them): the state of its last run,
    and its events newest first (the last WATCHDOG_EVENTS), with what the last 7 days add up to. No file yet is installed: false. */
 const WATCHDOG_EVENTS = 300;
@@ -16692,11 +16707,13 @@ async function verifyCurrentFactor(me, b) {
      loop would answer, which turns the second factor into a formality. The password branch is also a
      deliberately slow hash, so the same requests were a CPU-exhaustion lever on the single event loop.
      Keyed per account, not per IP: the attacker chooses their IP, never their victim's account id. */
-  if (!rateLimit('factor:' + me.id, 12, 9e5)) return 'too many attempts — wait 15 minutes and try again';
+  if (!rateLimit('factor:' + me.id, 12, 9e5)) { TRAP.note(me.req, 'confirm_locked', { user: me.id }); return 'too many attempts — wait 15 minutes and try again'; }
   // nothing offered at all: that is not a wrong answer, it is the question not asked yet
   if (me.twofa_method && !(b && (b.code || b.password || b.address || b.signature))) return NEED_VERIFY_MSG + ' — your two-factor step is needed for this change';
   if (me.twofa_method === 'totp') {
-    return totpConsume(me.id, decField(me.twofa_secret), b.code) ? null : 'enter a valid, unused code from your authenticator app first';
+    if (totpConsume(me.id, decField(me.twofa_secret), b.code)) return null;
+    if (b && b.code) TRAP.note(me.req, 'confirm_wrong', { user: me.id });   // Break-in watch: a code was offered and it was wrong
+    return 'enter a valid, unused code from your authenticator app first';
   }
   if (me.twofa_method === 'password') {
     const e = emailIdentity(me.id);
@@ -16744,8 +16761,8 @@ async function ownershipRefusal(me, b) {
     return NEED_VERIFY_MSG + ' — sign with the wallet you signed in with to unlock security changes';
   }
   // metered from the first real answer on: an empty request is the question, not a guess
-  if (!rateLimit('own:' + me.id, 12, 9e5)) return 'too many attempts — wait 15 minutes and try again';
-  if (e && !(await checkPassword(String(pick('password') || ''), e.secret))) return 'enter your account password to make this change';
+  if (!rateLimit('own:' + me.id, 12, 9e5)) { TRAP.note(me.req, 'confirm_locked', { user: me.id }); return 'too many attempts — wait 15 minutes and try again'; }
+  if (e && !(await checkPassword(String(pick('password') || ''), e.secret))) { if (pick('password')) TRAP.note(me.req, 'confirm_wrong', { user: me.id }); return 'enter your account password to make this change'; }
   if (me.twofa_method && !(me.twofa_method === 'password' && e)) {
     const f = await verifyCurrentFactor(me, { code: pick('code'), password: pick('password'), address: pick('address'), signature: pick('signature') });
     if (f) return f;
@@ -18056,11 +18073,13 @@ function blockReadOnly(res, me) {
      · users.signup_ip    the per-network account cap — erased after SIGNUP_IP_KEEP_MS, so the cap counts
                           accounts made from one network in that window, not for all time
      · email_misses       the "that email is already in use" ration — erased when its 30-day window passes
+     · trap_events.conn   Break-in watch's record of who tried a door — erased after 90 days (lib/trap.js)
      · join_ip, creator_ip, alerts.ip   live only while the membership, community or alert they guard does,
                           and go with it (and with the account)
    last_ip, vote_ip and author_ip are no longer written at all: nothing ever read them. */
 const SIGNUP_IP_KEEP_MS = 90 * DAY_MS;
 function sweepIpIndexes(t) {
+  TRAP.sweep(t);   // trap_events.conn goes after 90 days, the row after 400 (lib/trap.js)
   try {
     db.prepare('UPDATE calls SET ip = NULL WHERE ip IS NOT NULL AND created_at < ?').run(t - SYBIL_WINDOW_MS - DAY_MS);
     db.prepare('UPDATE users SET signup_ip = NULL WHERE signup_ip IS NOT NULL AND created_at < ?').run(t - SIGNUP_IP_KEEP_MS);
@@ -18856,6 +18875,11 @@ const server = http.createServer(async (req, res) => {
   // a visitor in a place under comprehensive US sanctions gets the 451 page and nothing else (sanctionedPlace above)
   const blockedAt = sanctionedPlace(req);
   if (blockedAt) return sanctionsBlock(res, p, blockedAt);
+  /* Break-in watch (lib/trap.js): a path only a scanner asks for is counted for the admin page and answered as it always
+     was. One answer changes: an address that starts with two slashes (//.env, /\x) reads to a URL parser as another host's
+     home page, so it used to be served this site's home page with a 200. It is a 404 now. */
+  { const hit = TRAP.pathTrap(req.url); if (hit) { TRAP.note(req, 'trap_path', { detail: hit }); if (/^[\/\\]{2}/.test(req.url)) return notFoundPage(res); } }
+  if (p.startsWith('/api/auth/')) TRAP.arrive(req);   // so the record of an admin sign-in that works can name its country
   /* One hostname. A request that arrives on www.<host> — a DNS record somebody added, a proxy that serves
      both names — goes to the apex before anything else happens. Left alone, the pages would render on www
      and then every POST would fail the Origin check against BASE_URL: a site that looks broken rather than
@@ -18878,6 +18902,7 @@ const server = http.createServer(async (req, res) => {
   }
   // only API routes read the session — resolving it for every static asset cost 2 SELECTs × ~21 assets per page load
   const me = p.startsWith('/api/') ? getUser(req) : null;
+  if (me) Object.defineProperty(me, 'req', { value: req });   // not enumerable: where a wrong "confirm it's you" came from (lib/trap.js)
 
   // cross-site write protection: browsers always send Origin on mutating fetch/XHR.
   // Reject any Origin that isn't our own (including the opaque "null" origin from
@@ -18912,6 +18937,8 @@ const server = http.createServer(async (req, res) => {
      try to join, the ticket appears. */
   try {
     if (p.startsWith('/api/')) {
+      // Break-in watch: an admin route asked for by anyone who is not the admin is counted; the answer below is unchanged
+      if (p.startsWith('/api/admin/') && !isAdmin(me)) TRAP.note(req, 'admin_probe', { actor: me && me.id, detail: p });
       /* ---- Sign in with Send: a member's own apps, the apps they signed in to, the admin's list (lib/oidc.js) ---- */
       if (p.startsWith('/api/oauth/') || p.startsWith('/api/admin/oauth/')) { if (await OIDC.api(req, res, p, me)) return; }
       /* ---- Messages and Rockets (lib/messages.js) ---- */
@@ -19405,7 +19432,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, username: made.username, newAccount: true, ...(made.emailNotAdded ? { emailNotAdded: true } : {}) }, { 'Set-Cookie': sessionCookie(createSession(made.userId, ipIdx(req), NEW_ACCOUNT_SUDO_MS)) });   // a new account's own setup never asks for the password it just chose
       }
       if (p === '/api/auth/login' && req.method === 'POST') {
-        if (!rateLimit('login:' + clientIp(req), 20, 9e5)) return bad(res, 'slow down', 429);
+        if (!rateLimit('login:' + clientIp(req), 20, 9e5)) { TRAP.note(req, 'login_flood'); return bad(res, 'slow down', 429); }
         const b = await readBody(req);
         const idf = String(b.identifier || b.email || '').trim().slice(0, 254);
         const password = String(b.password || '');
@@ -19416,8 +19443,14 @@ const server = http.createServer(async (req, res) => {
           const u = db.prepare('SELECT id FROM users WHERE username = ?').get(idf);
           if (u) ident = db.prepare('SELECT * FROM identities WHERE type = ? AND user_id = ?').get('email', u.id);
         }
-        if (!ident) { await dummyCheck(password); return bad(res, 'wrong credentials', 401); } // equalize timing vs real-account path
-        if (!(await checkPassword(password, ident.secret))) return bad(res, 'wrong credentials', 401);
+        /* Break-in watch: both refusals are recorded (one small write each, so the two paths still take the same time). The
+           name typed for an account that does not exist is never kept, only whether it was one of the decoy names. */
+        if (!ident) {
+          const word = idf.split('@')[0].toLowerCase(), decoy = TRAP.isDecoy(word) ? word : isReservedName(idf) ? 'an official name' : null;
+          TRAP.note(req, decoy ? 'trap_name' : 'login_unknown', decoy ? { detail: decoy } : null);
+          await dummyCheck(password); return bad(res, 'wrong credentials', 401);   // equalize timing vs real-account path
+        }
+        if (!(await checkPassword(password, ident.secret))) { TRAP.note(req, 'login_wrong', { user: ident.user_id }); return bad(res, 'wrong credentials', 401); }
         const u = db.prepare('SELECT * FROM users WHERE id = ?').get(ident.user_id);
         if (u.twofa_method && u.twofa_method !== 'password') { // the password was just proven — it can't be the second factor of itself
           const pend = rand(16);
@@ -19431,25 +19464,26 @@ const server = http.createServer(async (req, res) => {
              address the caller already controls — which tells them nothing they did not already know.
              entry.messages stays server-side as the record of what was issued under this pending token. */
           if (u.twofa_method === 'wallet') entry.messages = {};
-          if (!rateLimit('pend:' + u.id, 10, 9e5)) { lockoutAlert(u.id); return bad(res, 'too many sign-in attempts on this account — wait 15 minutes', 429); }   // F013: a fresh token no longer resets the guess budget
+          if (!rateLimit('pend:' + u.id, 10, 9e5)) { TRAP.note(req, 'step2_locked', { user: u.id }); lockoutAlert(u.id); return bad(res, 'too many sign-in attempts on this account — wait 15 minutes', 429); }   // F013: a fresh token no longer resets the guess budget
           pendingLogins.set(pend, entry);
           return send(res, 200, { twofa: u.twofa_method, pending: pend, ...extra });
         }
         return send(res, 200, { ok: true, username: u.username }, { 'Set-Cookie': sessionCookie(createSession(u.id, ipIdx(req))) });
       }
       if (p === '/api/auth/login/totp' && req.method === 'POST') {
-        if (!rateLimit('totp:' + clientIp(req), 30, 9e5)) return bad(res, 'too many attempts — slow down', 429);
+        if (!rateLimit('totp:' + clientIp(req), 30, 9e5)) { TRAP.note(req, 'login_flood'); return bad(res, 'too many attempts — slow down', 429); }
         const b = await readBody(req);
         const pend = pendingLogins.get(String(b.pending || ''));
         if (!pend || pend.expires < now()) return bad(res, '2FA session expired — sign in again', 401);
         /* F013: per-ACCOUNT brake. The per-IP limit above is the attacker's to dodge; this one is keyed on
            the victim, and the owner is told when it trips — that is the one signal they get that somebody
            already has their password. */
-        if (!rateLimit('totp-user:' + pend.userId, 10, 9e5)) { lockoutAlert(pend.userId); return bad(res, 'too many attempts on this account — wait 15 minutes', 429); }
+        if (!rateLimit('totp-user:' + pend.userId, 10, 9e5)) { TRAP.note(req, 'step2_locked', { user: pend.userId }); lockoutAlert(pend.userId); return bad(res, 'too many attempts on this account — wait 15 minutes', 429); }
         const u = db.prepare('SELECT * FROM users WHERE id = ?').get(pend.userId);
         if (!u || u.twofa_method !== 'totp' || !totpConsume(u.id, decField(u.twofa_secret), b.code)) {
           // burn one of a small number of tries per pending token, then invalidate it
           pend.tries = (pend.tries || 0) + 1;
+          TRAP.note(req, 'step2_wrong', { user: pend.userId });   // the password was right and this step was not
           if (pend.tries >= 5) pendingLogins.delete(String(b.pending));
           return bad(res, 'wrong code — try again', 401);
         }
@@ -19489,20 +19523,20 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { message: pend.messages[addr] });
       }
       if (p === '/api/auth/login/wallet2fa' && req.method === 'POST') {
-        if (!rateLimit('w2fa:' + clientIp(req), 30, 9e5)) return bad(res, 'too many attempts — slow down', 429);
+        if (!rateLimit('w2fa:' + clientIp(req), 30, 9e5)) { TRAP.note(req, 'login_flood'); return bad(res, 'too many attempts — slow down', 429); }
         const b = await readBody(req);
         const pend = pendingLogins.get(String(b.pending || ''));
         if (!pend || pend.expires < now()) return bad(res, '2FA session expired — sign in again', 401);
         const u = db.prepare('SELECT * FROM users WHERE id = ?').get(pend.userId);
         if (!u || u.twofa_method !== 'wallet') return bad(res, 'wallet 2FA not enabled', 400);
-        if (!rateLimit('w2fa-user:' + u.id, 10, 9e5)) { lockoutAlert(u.id); return bad(res, 'too many attempts on this account — wait 15 minutes', 429); }   // F013
+        if (!rateLimit('w2fa-user:' + u.id, 10, 9e5)) { TRAP.note(req, 'step2_locked', { user: u.id }); lockoutAlert(u.id); return bad(res, 'too many attempts on this account — wait 15 minutes', 429); }   // F013
         // the exact EIP-4361 text we issued FOR THIS ADDRESS — a signature made for one wallet's challenge
         // cannot be presented as another's, because each carries its own address in line 2
         const addr = String(b.address || '').toLowerCase();
         const message = pend.messages && pend.messages[addr];
-        if (!message) return bad(res, 'sign with a wallet linked to this account', 401);
+        if (!message) { TRAP.note(req, 'step2_wrong', { user: u.id }); return bad(res, 'sign with a wallet linked to this account', 401); }
         const v = await signatureIsValid(addr, message, String(b.signature || ''));
-        if (!v.ok) return bad(res, v.why === 'bad' ? 'bad signature' : v.why === 'mismatch' ? 'signature does not match that wallet' : signatureRefusal(v.why), 401);
+        if (!v.ok) { if (v.why === 'bad' || v.why === 'mismatch') TRAP.note(req, 'step2_wrong', { user: u.id }); return bad(res, v.why === 'bad' ? 'bad signature' : v.why === 'mismatch' ? 'signature does not match that wallet' : signatureRefusal(v.why), 401); }
         if (!walletAddresses(u.id).includes(addr)) return bad(res, 'that wallet is not linked to this account', 401);
         // Same rule the 2FA-management path enforces (verifyCurrentFactor): only a wallet linked BEFORE
         // two-factor was switched on counts as the second factor. Without this, an attacker holding a
@@ -19515,15 +19549,16 @@ const server = http.createServer(async (req, res) => {
       }
       // second factor = the account password (for wallet-first accounts that added an email + password)
       if (p === '/api/auth/login/password2fa' && req.method === 'POST') {
-        if (!rateLimit('pw2fa:' + clientIp(req), 20, 9e5)) return bad(res, 'too many attempts — slow down', 429);
+        if (!rateLimit('pw2fa:' + clientIp(req), 20, 9e5)) { TRAP.note(req, 'login_flood'); return bad(res, 'too many attempts — slow down', 429); }
         const b = await readBody(req);
         const pend = pendingLogins.get(String(b.pending || ''));
         if (!pend || pend.expires < now()) return bad(res, '2FA session expired — sign in again', 401);
         const u = db.prepare('SELECT * FROM users WHERE id = ?').get(pend.userId);
-        if (u && !rateLimit('pw2fa-user:' + u.id, 10, 9e5)) { lockoutAlert(u.id); return bad(res, 'too many attempts on this account — wait 15 minutes', 429); }   // F013
+        if (u && !rateLimit('pw2fa-user:' + u.id, 10, 9e5)) { TRAP.note(req, 'step2_locked', { user: u.id }); lockoutAlert(u.id); return bad(res, 'too many attempts on this account — wait 15 minutes', 429); }   // F013
         const e = u && emailIdentity(u.id);
         if (!u || u.twofa_method !== 'password' || !e || !(await checkPassword(String(b.password || ''), e.secret))) {
           pend.tries = (pend.tries || 0) + 1;
+          TRAP.note(req, 'step2_wrong', { user: pend.userId });   // the password was right and this step was not
           if (pend.tries >= 5) pendingLogins.delete(String(b.pending));
           return bad(res, 'wrong password — try again', 401);
         }
@@ -19848,6 +19883,18 @@ const server = http.createServer(async (req, res) => {
         if (!isAdmin(me)) return bad(res, 'not found', 404);
         return send(res, 200, await watchdogView(), { 'Cache-Control': 'no-store' });
       }
+      /* Break-in watch (lib/trap.js): the record of refused sign-ins, wrong second steps, admin probes and scanner paths, and
+         "Test the traps" (made-up attempts through the same recorder, read back, then rolled back). Admin only; anyone
+         else gets the 404 any other admin route gives, and is counted by it. */
+      if (p === '/api/admin/trap' && req.method === 'GET') {
+        if (!isAdmin(me)) return bad(res, 'not found', 404);
+        return send(res, 200, TRAP.report(), { 'Cache-Control': 'private, no-store' });
+      }
+      if (p === '/api/admin/trap/test' && req.method === 'POST') {
+        if (!isAdmin(me)) return bad(res, 'not found', 404);
+        if (!rateLimit('traptest:' + me.id, 6, 6e4)) return bad(res, 'slow down', 429);
+        return send(res, 200, TRAP.selfTest(req, me.id), { 'Cache-Control': 'private, no-store' });
+      }
       /* The outbound meters: how much of each vendor's budget is in hand right now and how many calls
          are waiting on it. What an operator watches to decide whether a paid tier is worth buying. */
       if (p === '/api/admin/outbound' && req.method === 'GET') {
@@ -19942,6 +19989,7 @@ const server = http.createServer(async (req, res) => {
         if (me.ticket_public) { try { purgeTicketCdn(me.send_no); } catch {} }   // the ticket page went with the account (ticket_public = 0 above)
         for (const k of tokenHoldCache.keys()) if (k.startsWith(uid + ':')) tokenHoldCache.delete(k);
         try { forgetSquadGates(uid); } catch {}
+        TRAP.forget(uid);   // Break-in watch: the counts stay, the link to the account goes
         try { if (BOUGHT) BOUGHT.forget(uid); } catch {}   // not touch(): that queued fresh verdicts (and switch notes) for the tombstone
         balCache.delete(uid);
         return send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; Path=/; HttpOnly; Max-Age=0' });
@@ -20453,7 +20501,11 @@ const server = http.createServer(async (req, res) => {
           const err = await ownershipRefusal(me, cur); if (err) return bad(res, 'to link a wallet, ' + err, 401);
         }
         const sig = await consumeNonce(address, b.signature, me ? 'link' : 'signin');   // signed in ⇒ this is a link, not a sign-in
-        if (sig.error) return bad(res, sig.error, 401);
+        if (sig.error) {
+          // Break-in watch: a sign-in whose signature did not verify (an expired or never-asked-for challenge is not that)
+          if (!me && String(b.signature || '') && !/request a wallet signature first/.test(sig.error)) { const aimed = findIdentity('wallet', address); TRAP.note(req, 'wallet_wrong', { user: aimed && aimed.user_id }); }
+          return bad(res, sig.error, 401);
+        }
         let ident = findIdentity('wallet', address);
         // a SIGNED-IN user linking a wallet that already belongs to an account must never be silently switched to that
         // account (a Set-Cookie here would swap their session under the current page)
@@ -23755,7 +23807,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    /* The admin page and its scripts (admin.js, admincodes.js, adminrestore.js, adminanalytics.js, adminapps.js, adminwatch.js, adminperf.js) are the admin account's alone (ADMIN_USER_IDS): anyone else gets the same 404 as a
+    /* The admin page and its scripts (admin.js, admincodes.js, adminrestore.js, adminanalytics.js, adminapps.js, adminwatch.js, adminperf.js, admintrap.js) are the admin account's alone (ADMIN_USER_IDS): anyone else gets the same 404 as a
        page that does not exist — for every method and every spelling that reaches the file (case on a case-insensitive
        disk, //, /./, %2e), so the test is on the file the path RESOLVES to, before anything else serves it. Neither
        may be kept by the edge (private, no-store): a cached copy would reach everyone; a cached 404 would lock the
@@ -23764,8 +23816,9 @@ const server = http.createServer(async (req, res) => {
       // its address is /admin now (2026-10-15); /admin.html, /Admin, /admin/ and the rest are the same page to this gate
       const fpLc = path.normalize(path.join(PUBLIC_DIR, p)).toLowerCase().replace(/[\\/]+$/, ''), base = PUBLIC_DIR.toLowerCase() + path.sep;
       const isPage = fpLc === base + 'admin' || fpLc === base + 'admin.html';
-      const adminScript = ['admin.js', 'admincodes.js', 'adminrestore.js', 'adminanalytics.js', 'adminapps.js', 'adminwatch.js', 'adminperf.js'].find((n) => fpLc === base + n);
+      const adminScript = ['admin.js', 'admincodes.js', 'adminrestore.js', 'adminanalytics.js', 'adminapps.js', 'adminwatch.js', 'adminperf.js', 'admintrap.js'].find((n) => fpLc === base + n);
       if (isPage || adminScript) {
+        if (!isAdmin(getUser(req))) TRAP.note(req, 'admin_probe', { actor: (getUser(req) || {}).id, detail: isPage ? '/admin' : '/' + adminScript });   // Break-in watch
         if (!isAdmin(getUser(req)) || (req.method !== 'GET' && req.method !== 'HEAD')) return notFoundPage(res, { 'Cache-Control': 'private, no-store' });
         if (isPage && p !== '/admin') { res.writeHead(301, { Location: '/admin' + url.search, 'Cache-Control': 'private, no-store', 'Vary': 'Cookie', ...SEC_HEADERS }); return res.end(); }
         return serveFile(req, res, path.join(PUBLIC_DIR, isPage ? 'admin.html' : adminScript), { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' });
@@ -23779,6 +23832,7 @@ const server = http.createServer(async (req, res) => {
     {
       const pm = /^\/pitch(?:\.html)?(?:\/([a-z0-9][a-z0-9-]{0,60}\.(?:html|css|js|png|jpg|webp)))?\/?$/i.exec(p);
       if (pm) {
+        if (!isAdmin(getUser(req))) TRAP.note(req, 'admin_probe', { actor: (getUser(req) || {}).id, detail: '/pitch' });   // Break-in watch
         if (!isAdmin(getUser(req)) || (req.method !== 'GET' && req.method !== 'HEAD')) return notFoundPage(res, { 'Cache-Control': 'private, no-store' });
         return serveFile(req, res, path.join(DATA_DIR, 'pitch', (pm[1] || 'deck.html').toLowerCase()), { 'Cache-Control': 'private, no-store', 'Vary': 'Cookie' });
       }
@@ -24202,6 +24256,7 @@ const BACKUP_SCRUB = [
   'UPDATE alerts SET ip = NULL', 'UPDATE proposals SET author_ip = NULL', 'UPDATE proposal_votes SET vote_ip = NULL',
   'DELETE FROM arcade_guest_rounds WHERE user_id IS NULL', 'UPDATE arcade_guest_rounds SET ip = NULL, net = NULL',
   'DELETE FROM arcade_free WHERE claimed_by IS NULL', 'UPDATE arcade_free SET ip = NULL, net = NULL', 'DELETE FROM poker_seats WHERE guest IS NOT NULL', 'DELETE FROM chess_games WHERE a_guest IS NOT NULL OR b_guest IS NOT NULL', 'UPDATE posts SET guest_ip = NULL', "DELETE FROM support_guests WHERE key LIKE 'ip:%'",
+  'UPDATE trap_events SET conn = NULL',   // Break-in watch: a copy keeps the counts, never the connection
   'DELETE FROM email_misses', 'DELETE FROM visit_keys', 'DELETE FROM visit_seen', 'DELETE FROM dh_moves',
   'DELETE FROM sessions', 'DELETE FROM wallet_challenges', 'DELETE FROM nonces', 'DELETE FROM burn_proofs',
   'DELETE FROM oauth_codes', 'DELETE FROM oauth_tokens',
