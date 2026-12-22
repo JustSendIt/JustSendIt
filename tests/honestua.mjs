@@ -40,7 +40,10 @@ const brief = (o) => JSON.stringify(o === undefined ? null : o).slice(0, 500);
 /* ═══ 1. THE SOURCE ═══ */
 {
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  check('no browser User-Agent string is left in server.js or any lib/*.js, and no BROWSER_UA', !/Mozilla\//.test(SRC) && !/BROWSER_UA/.test(SRC) && LIBS.every(([, s]) => !/Mozilla\//.test(s) && !/BROWSER_UA/.test(s)), LIBS.filter(([, s]) => /Mozilla\//.test(s)).map(([f]) => f).join());
+  // lib/cfstats.js names the prefix once, and only as a filter it sends to Cloudflare ("count requests whose User-Agent starts so"): never as a name of its own
+  const sent = (f, s) => (f === 'cfstats.js' ? s.replace('userAgent_like:"Mozilla/%"', '') : s);
+  check('no browser User-Agent string is left in server.js or any lib/*.js, and no BROWSER_UA (Cloudflare\'s reader names the prefix in one filter, and sends the site\'s own name)', !/Mozilla\//.test(SRC) && !/BROWSER_UA/.test(SRC) && LIBS.every(([f, s]) => !/Mozilla\//.test(sent(f, s)) && !/BROWSER_UA/.test(s))
+    && (LIBS.find(([f]) => f === 'cfstats.js')[1].match(/Mozilla/g) || []).length === 1 && !/User-Agent/i.test(LIBS.find(([f]) => f === 'cfstats.js')[1].replace(/\/\*[\s\S]*?\*\//g, '')), LIBS.filter(([f, s]) => /Mozilla\//.test(sent(f, s))).map(([f]) => f).join());
   const uas = [...code(SRC).matchAll(/'User-Agent':\s*([A-Za-z_][\w.]*)/g)].map((m) => m[1]);
   check('every User-Agent server.js sets is the one identity (HONEST_UA, or the stock quote\'s, which is HONEST_UA saying what it asks for)', uas.length >= 14 && uas.every((u) => u === 'HONEST_UA' || u === 'QUOTE_UA')
     && /const HONEST_UA = require\('\.\/lib\/marketdata\.js'\)\.HONEST_UA;/.test(SRC) && /const QUOTE_UA = HONEST_UA\.replace\(/.test(SRC), uas.join());
@@ -62,7 +65,7 @@ const brief = (o) => JSON.stringify(o === undefined ? null : o).slice(0, 500);
   const R = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const PRIV = R('public/privacy.html'), ENV = R('.env.example'), DEP = R('DEPLOY.md'), DATA = R('public/data.html'), README = R('README.md');
   check('the privacy policy names the explorer as read only with a key, and says every request names the site — and its version moved for it',
-    /and from the Blockscout explorer only when the operator has given the server a key for it/.test(PRIV) && /every one says it comes from this site \(it names JustSendIt and sendrh\.com\) — none pretends to be a browser/.test(PRIV) && /Version 2026-12-13 · \$Send \/ JustSendIt/.test(PRIV));
+    /and from the Blockscout explorer only when the operator has given the server a key for it/.test(PRIV) && /every one says it comes from this site \(it names JustSendIt and sendrh\.com\) — none pretends to be a browser/.test(PRIV) && /Version 2026-12-22 · \$Send \/ JustSendIt/.test(PRIV));
   check('  ...and .env.example, DEPLOY.md, the Data API docs and the README say the explorer is not asked without BLOCKSCOUT_URL, and what comes from where instead',
     /with BLOCKSCOUT_URL unset its API is not asked at all/.test(ENV) && /"JustSendIt\/1\.0 \(\+https:\/\/sendrh\.com\)"/.test(ENV) && /with `BLOCKSCOUT_URL` unset the site does not ask the explorer anything at all/.test(DEP)
     && /with none set it is not asked at all/.test(DATA) && /With `BLOCKSCOUT_URL` unset the explorer's API is not asked at all/.test(README) && !/JustSendIt\/1\.0 \(\+BASE_URL\)/.test(ENV));

@@ -258,7 +258,7 @@
     const avg = (k) => (wk.reduce((a, r) => a + (r[k] || 0), 0) / wk.length).toFixed(1);
     const visitWk = wk.filter((r) => r.visitors != null);
     const tt = d.totals;
-    const COLS = [['visitors', 'Visitors'], ['membersVisiting', 'Members among them'], ['views', 'Page views'], ['bots', 'Bots left out'], ['activeMembers', 'Active members'], ['joined', 'Joined'], ['entered', 'Codes used at the gate'], ['signins', 'Sign-ins on record'], ['posts', 'Posts'], ['comments', 'Comments'], ['reactions', 'Reactions'], ['checkins', 'Check-ins'], ['calls', 'Send Calls'], ['flights', 'Rocket Run flights'], ['ghosts', 'Ghosts found']];
+    const COLS = [['visitors', 'Visitors'], ['membersVisiting', 'Members among them'], ['views', 'Page views'], ['cfViews', 'Cloudflare: people’s page views'], ['cfAll', 'Cloudflare: all page views'], ['bots', 'Bots left out'], ['activeMembers', 'Active members'], ['joined', 'Joined'], ['entered', 'Codes used at the gate'], ['signins', 'Sign-ins on record'], ['posts', 'Posts'], ['comments', 'Comments'], ['reactions', 'Reactions'], ['checkins', 'Check-ins'], ['calls', 'Send Calls'], ['flights', 'Rocket Run flights'], ['ghosts', 'Ghosts found']];
     dauBody.innerHTML =
       '<div class="adm-dau-today">' +
         '<div>' + stat('Visitors today (so far)', t.visitors == null ? 'not counted yet' : num(t.visitors)) + stat('Members among them', t.membersVisiting == null ? '—' : num(t.membersVisiting)) + stat('Page views today', t.views == null ? '—' : num(t.views)) + '</div>' +
@@ -270,6 +270,11 @@
       '<ul class="adm-dau-notes">' +
         '<li><b>Visitors</b> are counted from ' + esc(d.trackingSince || 'today') + ', when a page is opened. No IP address or browser is stored: each UTC day gets a fresh key, a visitor is a one-way fingerprint made with it, and the key and the fingerprints are deleted when the day ends, so only the totals stay and nobody can be followed from one day to the next. A phone that changes network counts twice. <b>Before ' + esc(d.trackingSince || 'today') + ' the site counted no visits at all</b> (the striped days), and nothing can recover them.</li>' +
         '<li><b>Active members</b> come from the records the site has always kept, so they reach back to the first member on ' + esc(d.firstRecord) + '. Points the server works out by itself (holding a call, decay, a reaction someone else gave) do not make anyone active. Sign-ins only count while the session is still on record.</li>' +
+        '<li><b>Cloudflare</b>: ' + (d.cloudflare && d.cloudflare.set
+          ? (d.cloudflare.problem ? 'the last read failed — ' + esc(d.cloudflare.problem) + (d.cloudflare.okAt ? ' (the last good read: ' + esc(new Date(d.cloudflare.okAt).toLocaleString()) + ')' : '')
+            : d.cloudflare.okAt ? 'connected, last read ' + esc(new Date(d.cloudflare.okAt).toLocaleString()) + '. Its count of pages served to people’s browsers is the public views number for every day it has; the site’s own count covers a day it has none, and both are in the table below.'
+            : 'set, waiting for the first read.')
+          : 'not connected. Set CF_ANALYTICS_TOKEN_FILE (a token with Zone, Analytics, Read on this site) and restart; until then the public views number is the site’s own count.') + '</li>' +
         '<li>Totals since the first record: ' + num(tt.posts) + ' posts, ' + num(tt.comments) + ' comments, ' + num(tt.calls) + ' Send Calls, ' + num(tt.flights) + ' Rocket Run flights; ' + num(tt.views) + ' page views and ' + num(tt.bots) + ' bot requests since visits were first counted.</li>' +
       '</ul>' +
       '<details class="setting-card adm-dau-more"><summary>Every day’s numbers (' + rows.length + ' days)</summary><div class="adm-dau-table"><table><caption class="sr-only">Daily visitors and activity, newest first</caption><thead><tr><th scope="col">Day (UTC)</th>' +

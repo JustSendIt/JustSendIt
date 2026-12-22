@@ -132,6 +132,7 @@ function mktMarkRwa(r) {
   return r;
 }
 const GA4 = require('./lib/ga.js');           // Google Analytics: the admin page's reports (lib/ga.js)
+const CFSTATS = require('./lib/cfstats.js');  // Cloudflare's own count of the site's page views: the numbers pop-up (lib/cfstats.js)
 const PAGE_NAMES = ROUTES.pageNames(PUBLIC_DIR);   // read once at boot: a page added to public/ is served after a restart
 let DATA_KEY_SOURCE = 'generated';   // where the key came from: 'env', 'file' (DATA_KEY_FILE), 'data-dir' (beside the database) — shown to the admin, never the key
 let KEY_RING_FILE = null;            // set when DATA_KEY_FILE holds a keyring: the file rotation rewrites
@@ -16282,6 +16283,11 @@ CREATE TABLE IF NOT EXISTS visit_keys (day TEXT PRIMARY KEY, k TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS visit_seen (day TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (day, v)) WITHOUT ROWID;`);
 const VISIT_BOT = /bot\b|bot\/|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|curl|wget|python|node-fetch|undici|axios|go-http|java\/|okhttp|headless|lighthouse|pagespeed|uptime|pingdom|monitor|http-client|libwww/i;
 const utcDay = (t) => new Date(t == null ? Date.now() : t).toISOString().slice(0, 10);
+/* Not a person's browser: none of the name every browser starts with (a script, a checker, this site's own live check), or one of the words above.
+   The Claude app's browser pane names itself " Claude/x.y" (owner, 2026-12-05, of sendy.gg: leave out "our own automated
+   checks and bots"); it is left out here the same way. One test for the page counter and for the live count. */
+const VISIT_OWN = /\bclaude\//i;
+const isBotUa = (ua) => { const u = String(ua || ''); return !/Mozilla\//.test(u) || VISIT_BOT.test(u) || VISIT_OWN.test(u); };
 const visit = { day: '', key: '' };
 function visitSweep(today) {   // yesterday's key and fingerprints go; only the totals stay
   try { db.prepare('DELETE FROM visit_seen WHERE day < ?').run(today); db.prepare('DELETE FROM visit_keys WHERE day < ?').run(today); } catch {}
@@ -16300,7 +16306,7 @@ function countVisit(req) {
     const day = utcDay(), key = visitKeyFor(day);
     db.prepare('INSERT OR IGNORE INTO visits_daily (day) VALUES (?)').run(day);
     const ua = String(req.headers['user-agent'] || '');
-    if (!/Mozilla\//.test(ua) || VISIT_BOT.test(ua)) { db.prepare('UPDATE visits_daily SET bots = bots + 1 WHERE day = ?').run(day); return; }
+    if (isBotUa(ua)) { db.prepare('UPDATE visits_daily SET bots = bots + 1 WHERE day = ?').run(day); return; }
     const fp = (s) => crypto.createHmac('sha256', key).update(s).digest('base64url').slice(0, 22);
     const nv = db.prepare('INSERT OR IGNORE INTO visit_seen (day, v) VALUES (?,?)').run(day, 'v:' + fp((clientIp(req) || '') + '\n' + ua)).changes;
     const me = getUser(req);
@@ -16339,20 +16345,21 @@ function adminActivity() {
     ghosts: by(`SELECT ${D('created_at')} day, COUNT(*) n FROM points_events WHERE ${real} AND kind = 'egg' GROUP BY day`),
   };
   const visits = {}; for (const r of db.prepare('SELECT day, visitors, members, views, bots FROM visits_daily').all()) visits[r.day] = r;
+  const cf = {}; try { for (const r of db.prepare('SELECT day, COALESCE(people, rollup) n, pageviews FROM cf_daily').all()) cf[r.day] = r; } catch {}   // Cloudflare's count, beside the site's own
   const today = utcDay();
   const firstRecord = [active, visits, ...Object.values(series)].flatMap((o) => Object.keys(o)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort()[0] || today;
   const trackingSince = Object.keys(visits).sort()[0] || null;
   const days = [];
   for (let t = Date.parse(today + 'T00:00:00Z'), stop = Math.max(Date.parse(firstRecord + 'T00:00:00Z'), Date.parse(today + 'T00:00:00Z') - (ADMIN_ACTIVITY_MAX_DAYS - 1) * 864e5); t >= stop; t -= 864e5) {
     const d = utcDay(t), v = visits[d];
-    const row = { day: d, visitors: v ? v.visitors : null, membersVisiting: v ? v.members : null, views: v ? v.views : null, bots: v ? v.bots : null, activeMembers: active[d] || 0 };
+    const row = { day: d, visitors: v ? v.visitors : null, membersVisiting: v ? v.members : null, views: v ? v.views : null, bots: v ? v.bots : null, cfViews: cf[d] ? cf[d].n : null, cfAll: cf[d] ? cf[d].pageviews : null, activeMembers: active[d] || 0 };
     for (const k of Object.keys(series)) row[k] = series[k][d] || 0;
     days.push(row);
   }
   days.reverse();
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   return {
-    today, firstRecord, trackingSince, days,
+    today, firstRecord, trackingSince, days, cloudflare: cfStatsState(),
     totals: {
       members: one('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL').n,
       membersEver: one('SELECT COUNT(*) n FROM users WHERE system = 0').n,
@@ -16370,33 +16377,133 @@ function adminActivity() {
 }
 /* ===== The site's numbers, in the nav and its pop-up =================================================================
    Owner, 2026-10-29: "In the active sender tracker in the nav also add the number of total verified users total lifetime
-   site views." Then: "When users click on this section pull up a popup that shows a graph over time of all three of these
-   stats in a simple to understand graphic that quickly shows the data to the users."
+   site views." Then: "When users click on this section pull up a popup that shows a graph over time".
+   Owner, 2026-12-22: "show all the accounts who have signed up but are not verified and just show them as the number of
+   Users ... only show how many users are currently on the site and how many total Users and views there have been. Show
+   the rest of the data when users click on it", "show a graph like Sendy.GG", and of Cloudflare: "use that to show
+   accurate user data stats over the lifetime of the application being live."
 
-   Three numbers, every one read from the database, never made up:
-   - SENDING IT NOW: presenceCount() — people with a page of the site open in the last PRESENCE_WINDOW. Live, never kept.
-   - VERIFIED MEMBERS: accounts (not the site's own, not deleted) whose wallet passed the on-chain holder check, the check
-     that lets an account post — holder_state 'ok'.
-   - VIEWS: SUM(views) FROM visits_daily — pages opened by people (bots apart), since MIN(day), the day counting began.
-   The nav reads the two totals with /api/presence (kept a minute); the pop-up reads /api/site-stats, the same totals — read
-   at that moment, from the same minute's memo, so the pill and the pop-up it opens never disagree — with a chart for each
-   (kept five minutes, and made again the moment the verified count moves, so the step line always ends on the number
-   above it). A chart made afresh hands the counts it has just read to the minute's memo too: the two memos cannot differ,
-   or every ask would make the charts again. Aggregates only: no id, name or per-person row ever leaves here.
+   The nav's three numbers, every one read, never made up:
+   - ON THE SITE NOW: presenceCount() — people with a page of the site open in the last PRESENCE_WINDOW (a crawler's or a
+     script's heartbeat is not counted: isBotUa). Live, never kept.
+   - USERS: every account a person has made that still exists (not the site's own, not deleted), verified or not.
+   - VIEWS: pages opened by people, bots left out, over the site's whole life. Cloudflare's count of pages served to
+     people's browsers for every day it has one (cf_daily, lib/cfstats.js: it has served the site since before the site
+     counted anything itself, and its filter is the stricter of the two — measured 2026-12-22 over 28 days: 4,332 against
+     the site's own 4,776), and the site's own count (visits_daily) for a day Cloudflare has none. With no Cloudflare
+     token set, every day is the site's own, from the day it began counting, and the pop-up says which it is.
+   The nav reads them with /api/presence (kept a minute); the pop-up reads /api/site-stats: the same three — read at that
+   moment, from the same minute's memo, so the pill and the pop-up it opens never disagree — then one row a day for the
+   chart (kept five minutes, and made again the moment the users or verified count moves), the other numbers, and
+   Cloudflare's past week by country, device, browser and page when there is one. A chart made afresh hands the counts it
+   has just read to the minute's memo too: the two memos cannot differ, or every ask would make the charts again.
+   Aggregates only: no id, name or per-person row ever leaves here.
 
-   The verified chart is NOT a record of the count on past days — the site keeps no such record. It places each of today's
-   verified members on the day their wallet LAST passed the check (holder_verified_at), cumulative, so a member who
-   re-checked last week counts from last week; anyone who lost the pass since is in no day at all. The pop-up says so. */
+   The users and verified lines are NOT a record of the count on past days — the site keeps no such record. They place
+   each of today's accounts on the day it was made, and each of today's verified members on the day their wallet LAST
+   passed the holder check (holder_verified_at), as running totals; an account deleted since, or a member who lost the pass,
+   is in no day at all. The pop-up says so. */
 const SITE_TOTALS_MS = 60e3, SITE_SERIES_MS = 5 * 60e3, SITE_SERIES_DAYS = 90;
-const SITE_VERIFIED_WHERE = "system = 0 AND deleted_at IS NULL AND holder_state = 'ok'";
+const SITE_USERS_WHERE = 'system = 0 AND deleted_at IS NULL';
+const SITE_VERIFIED_WHERE = SITE_USERS_WHERE + " AND holder_state = 'ok'";
 let siteTotalsMemo = null, siteSeriesMemo = null;
+
+/* ----- Cloudflare's count (lib/cfstats.js): dormant until CF_ANALYTICS_TOKEN_FILE names a token file -----
+   The token needs Zone > Analytics > Read on the site's zone, nothing else. The file is read at each round and its
+   contents are never logged, copied or sent anywhere but Cloudflare's API. What is read is kept by day in cf_daily, so
+   the count outlives Cloudflare's own year: rollup (people's browsers, from the daily rows), people and visits (the exact
+   filter, while Cloudflare still has the requests), pageviews and uniques (Cloudflare's own, bots included: the admin
+   page's comparison, never shown as people). The week's breakdown and the past 24 hours stay in memory. */
+db.exec('CREATE TABLE IF NOT EXISTS cf_daily (day TEXT PRIMARY KEY, rollup INTEGER, pageviews INTEGER, uniques INTEGER, people INTEGER, visits INTEGER)');
+const CF_ANALYTICS_TOKEN_FILE = String(process.env.CF_ANALYTICS_TOKEN_FILE || '').trim() || null;
+const CF_STATS_MS = 15 * 60e3, CF_STALE_MS = 3 * 3600e3, CF_MIN_GROUP = 5;
+const cfStats = CF_ANALYTICS_TOKEN_FILE ? CFSTATS.create({
+  zoneId: process.env.CF_ZONE_ID, zoneName: String(process.env.CF_ZONE_NAME || '').trim() || (() => { try { return new URL(BASE_URL).hostname; } catch { return ''; } })(),
+  api: process.env.CF_ANALYTICS_API || undefined, now,
+  readToken: async () => { try { return await fs.promises.readFile(CF_ANALYTICS_TOKEN_FILE, 'utf8'); } catch { throw new Error('the token file (CF_ANALYTICS_TOKEN_FILE) could not be read by the server'); } },
+  fetch: (u, o) => fetch(u, { ...o, headers: { ...((o && o.headers) || {}), 'User-Agent': HONEST_UA }, signal: AbortSignal.timeout(20000) }),
+  log: (m) => console.warn(m),
+}) : null;
+let cfStatsTriedAt = 0;
+async function cfStatsRound() {
+  if (!cfStats) return;
+  const r = await cfStats.refresh();
+  cfStatsTriedAt = now();
+  if (!r.ok) return;
+  const s = cfStats.snapshot();
+  try {
+    const roll = db.prepare('INSERT INTO cf_daily (day, rollup, pageviews, uniques) VALUES (?,?,?,?) ON CONFLICT(day) DO UPDATE SET rollup = excluded.rollup, pageviews = excluded.pageviews, uniques = excluded.uniques');
+    const ppl = db.prepare('INSERT INTO cf_daily (day, people, visits) VALUES (?,?,?) ON CONFLICT(day) DO UPDATE SET people = excluded.people, visits = excluded.visits');
+    db.exec('BEGIN');
+    try {
+      for (const [d, v] of Object.entries(s.rollup)) roll.run(d, v.views, v.all, v.uniques);
+      for (const [d, v] of Object.entries(s.people)) ppl.run(d, v.views, v.visits);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  } catch (e) { console.warn('[cfstats] the days could not be kept: ' + ((e && e.message) || e)); }
+  siteTotalsMemo = null; siteSeriesMemo = null;   // the days before the site's own counter may have just arrived
+}
+if (cfStats) { setTimeout(cfStatsRound, 3000).unref(); setInterval(cfStatsRound, CF_STATS_MS).unref(); }
+// for the admin page: is it set, did the last round work, and Cloudflare's own words when it did not
+function cfStatsState() {
+  if (!cfStats) return { set: false, missing: ['CF_ANALYTICS_TOKEN_FILE'] };
+  const s = cfStats.snapshot();
+  return { set: true, okAt: s ? s.okAt : null, triedAt: cfStatsTriedAt || null, problem: cfStats.problem() };
+}
+/* Cloudflare's days: day → { n: people's page views, all: its own pageViews with the bots in }, from the first day a page
+   was served to a person. n is the exact filter's count where there is one, else the daily rollup's (the non-people
+   browser families left out). Empty with no token. */
+function cfViewDays(today) {
+  const out = new Map();
+  try {
+    let started = false;
+    for (const r of db.prepare('SELECT day, COALESCE(people, rollup) n, pageviews FROM cf_daily WHERE day <= ? ORDER BY day').all(today)) {
+      if (r.n == null || (!started && !(r.n > 0))) continue;
+      started = true; out.set(r.day, { n: r.n, all: r.pageviews });
+    }
+  } catch {}
+  return out;
+}
+/* What the pop-up shows of Cloudflare's past week: the named rows and one 'other' for the rest, so every list adds up to
+   the week's views. A country is named only with CF_MIN_GROUP views or more (fewer could be one person); a page only when
+   it is one of the site's own pages (never a profile, a ticket or a path someone made up); a browser only when it is a
+   person's. null with no token, before the first read, or when the last good read is older than CF_STALE_MS. */
+function cfPublic() {
+  const s = cfStats && cfStats.snapshot();
+  if (!s || now() - s.okAt > CF_STALE_MS) return null;
+  const w = s.week;
+  const fold = (rows, max, keep) => {
+    const shown = []; let used = 0;
+    for (const [k, n] of rows) { if (shown.length >= max || !keep(k, n)) continue; shown.push({ k, n }); used += n; }
+    const rest = Math.max(0, w.views - used);
+    if (rest > 0) shown.push({ k: 'other', n: rest });
+    return shown;
+  };
+  return {
+    asOf: s.okAt, views24h: s.views24h,
+    week: { from: w.from, to: w.to, views: w.views, visits: w.visits,
+      countries: fold(w.countries, 6, (k, n) => /^[A-Z]{2}$/.test(k) && k !== 'XX' && n >= CF_MIN_GROUP),
+      devices: fold(w.devices, 4, (k) => /^[a-z]{3,20}$/.test(k)),
+      browsers: fold(w.browsers, 5, (k) => /^[A-Za-z0-9 ]{2,30}$/.test(k) && CFSTATS.isPeopleFamily(k)),
+      pages: fold(w.pages, 6, (k) => k === '/' || (/^\/[a-z0-9-]{1,40}$/.test(k) && PAGE_NAMES.has(k.slice(1)) && !ROUTES.HIDDEN.has(k.slice(1)))) },
+  };
+}
+
 function siteTotals() {
   if (siteTotalsMemo && Date.now() - siteTotalsMemo.at < SITE_TOTALS_MS) return siteTotalsMemo.v;
   let v;
   try {
-    const w = db.prepare('SELECT COALESCE(SUM(views), 0) n, MIN(day) since FROM visits_daily').get();
-    v = { verified: db.prepare('SELECT COUNT(*) n FROM users WHERE ' + SITE_VERIFIED_WHERE).get().n, views: w.since ? w.n : null, viewsSince: w.since || null };
-  } catch { v = siteTotalsMemo ? siteTotalsMemo.v : { verified: null, views: null, viewsSince: null }; }   // unknown is null, never 0
+    const today = utcDay();
+    const u = db.prepare(`SELECT COUNT(*) users, COALESCE(SUM(holder_state = 'ok'), 0) verified FROM users WHERE ${SITE_USERS_WHERE}`).get();
+    const cf = cfViewDays(today);
+    let views = 0, since = cf.size ? cf.keys().next().value : null;
+    for (const r of cf.values()) views += r.n;
+    for (const r of db.prepare('SELECT day, views FROM visits_daily WHERE day <= ?').all(today)) {   // the site's own, for a day Cloudflare has none
+      if (cf.has(r.day)) continue;
+      views += r.views; if (!since || r.day < since) since = r.day;
+    }
+    v = { users: u.users, verified: u.verified, views: since ? views : null, viewsSince: since };
+  } catch { v = siteTotalsMemo ? siteTotalsMemo.v : { users: null, verified: null, views: null, viewsSince: null }; }   // unknown is null, never 0
   siteTotalsMemo = { at: Date.now(), v };
   return v;
 }
@@ -16405,55 +16512,79 @@ function siteTotalsSet(v) { siteTotalsMemo = { at: Date.now(), v }; }
 function siteSeries() {
   const today = utcDay(), tot = siteTotals();
   const m = siteSeriesMemo;
-  if (m && Date.now() - m.at < SITE_SERIES_MS && m.today === today && (tot.verified == null || tot.verified === m.verifiedTotal)) return m;
+  if (m && Date.now() - m.at < SITE_SERIES_MS && m.today === today && (tot.verified == null || tot.verified === m.verifiedTotal) && (tot.users == null || tot.users === m.usersTotal)) return m;
   const dayMs = (d) => Date.parse(d + 'T00:00:00Z');
   const t0 = dayMs(today), cutAt = t0 - (SITE_SERIES_DAYS - 1) * 864e5;
-  // visitors and views: one entry a day from the first counted day (or 90 days back) to today; a day with no row is null —
-  // the site served no page that day (it was down, most likely), so nothing was counted, which is not the same as nobody
-  const first = (db.prepare('SELECT MIN(day) d FROM visits_daily').get() || {}).d || null;
-  const visitors = [], views = [];
-  let viewsTotal = null;
-  if (first && dayMs(first) <= t0) {
-    const from = utcDay(Math.max(dayMs(first), cutAt));
-    const rows = new Map(db.prepare('SELECT day, visitors, views FROM visits_daily WHERE day >= ? AND day <= ?').all(from, today).map((r) => [r.day, r]));
-    for (let t = dayMs(from); t <= t0; t += 864e5) {
-      const d = utcDay(t), r = rows.get(d);
-      visitors.push([d, r ? r.visitors : null]); views.push([d, r ? r.views : null]);
-    }
-    viewsTotal = db.prepare('SELECT COALESCE(SUM(views), 0) n FROM visits_daily').get().n;
+  const one = (sql, ...a) => db.prepare(sql).get(...a);
+  // Cloudflare's days and the site's own: a day's views are Cloudflare's where it has the day, else the site's own
+  const own = new Map(db.prepare('SELECT day, visitors, members, views, bots FROM visits_daily WHERE day <= ? ORDER BY day').all(today).map((r) => [r.day, r]));
+  const ownSince = own.size ? own.keys().next().value : null;
+  const cf = cfViewDays(today);
+  const cfSince = cf.size ? cf.keys().next().value : null;
+  const since = [cfSince, ownSince].filter(Boolean).sort()[0] || null;
+  const viewsOn = (d) => { const c = cf.get(d); if (c) return c.n; const r = own.get(d); return r ? r.views : null; };   // a day with no record is null, never 0
+  const viewDays = [...new Set([...cf.keys(), ...own.keys()])].sort();
+  // today's accounts by the day each was made, today's verified members by the day their wallet last passed (a time after
+  // today, a clock that ran ahead, counts today; an account with no day on record is counted from the first day shown)
+  const D = (col) => `MIN(strftime('%Y-%m-%d', ${col} / 1000, 'unixepoch'), ?)`;
+  const joined = db.prepare(`SELECT ${D('created_at')} day, COUNT(*) n FROM users WHERE ${SITE_USERS_WHERE} GROUP BY 1 ORDER BY 1`).all(today);
+  const passed = db.prepare(`SELECT ${D('holder_verified_at')} day, COUNT(*) n FROM users WHERE ${SITE_VERIFIED_WHERE} AND holder_verified_at IS NOT NULL GROUP BY 1 ORDER BY 1`).all(today);
+  const undated = one('SELECT COUNT(*) n FROM users WHERE ' + SITE_VERIFIED_WHERE + ' AND holder_verified_at IS NULL').n;
+  const firsts = [since, (joined.find((r) => r.day) || {}).day, (passed[0] || {}).day].filter(Boolean).sort();
+  const from = Math.min(t0, Math.max(firsts.length ? dayMs(firsts[0]) : t0, cutAt));
+  // one row a day, oldest first; what came before the days shown is carried into the first
+  let cumViews = 0, cumUsers = 0, cumVer = 0, ji = 0, pi = 0;
+  for (const d of viewDays) if (dayMs(d) < from) cumViews += viewsOn(d);
+  for (; ji < joined.length && (joined[ji].day == null || dayMs(joined[ji].day) < from); ji++) cumUsers += joined[ji].n;
+  for (; pi < passed.length && dayMs(passed[pi].day) < from; pi++) cumVer += passed[pi].n;
+  const history = [];
+  for (let t = from; t <= t0; t += 864e5) {
+    const d = utcDay(t), r = own.get(d), day = viewsOn(d);
+    if (day != null) cumViews += day;
+    while (ji < joined.length && joined[ji].day === d) cumUsers += joined[ji++].n;
+    while (pi < passed.length && passed[pi].day === d) cumVer += passed[pi++].n;
+    history.push({ d, views: since && d >= since ? cumViews : null, day, people: r ? r.visitors : null, users: cumUsers, verified: cumVer });
   }
-  // verified members, each on the day their wallet last passed (a time after today, a clock that ran ahead, counts today)
-  const per = db.prepare(`SELECT MIN(strftime('%Y-%m-%d', holder_verified_at / 1000, 'unixepoch'), ?) day, COUNT(*) n FROM users
-                          WHERE ${SITE_VERIFIED_WHERE} AND holder_verified_at IS NOT NULL GROUP BY 1 ORDER BY 1`).all(today);
-  const undated = db.prepare('SELECT COUNT(*) n FROM users WHERE ' + SITE_VERIFIED_WHERE + ' AND holder_verified_at IS NULL').get().n;
-  const vdays = [];
-  if (per.length) {
-    const firstV = per[0].day, from = Math.max(dayMs(firstV), cutAt);
-    let cum = 0, i = 0;
-    for (; i < per.length && dayMs(per[i].day) < from; i++) cum += per[i].n;   // the days before the 90 shown are carried into the first
-    for (let t = from; t <= t0; t += 864e5) {
-      const d = utcDay(t);
-      while (i < per.length && per[i].day === d) cum += per[i++].n;
-      vdays.push([d, cum]);
-    }
-  }
-  const verifiedTotal = per.reduce((a, r) => a + r.n, 0) + undated;
-  siteTotalsSet({ verified: verifiedTotal, views: viewsTotal, viewsSince: first });   // what was just read, for the next minute
+  const usersTotal = joined.reduce((a, r) => a + r.n, 0), verifiedTotal = passed.reduce((a, r) => a + r.n, 0) + undated;
+  // the other numbers: every one from the same rows
+  const span = (n) => { const out = []; for (let t = t0 - (n - 1) * 864e5; t <= t0; t += 864e5) out.push(utcDay(t)); return out; };
+  const sumViews = (n) => { if (!since) return null; let s = 0; for (const d of span(n)) s += viewsOn(d) || 0; return s; };
+  let best = null, busiest = null, bots = 0, ownOnly = 0;
+  for (const d of viewDays) { const n = viewsOn(d); if (!best || n > best.n) best = { d, n }; }
+  for (const [d, r] of own) { if (!busiest || r.visitors > busiest.n) busiest = { d, n: r.visitors }; if (!cf.has(d)) { ownOnly++; bots += r.bots; } }
+  for (const c of cf.values()) if (c.all != null) bots += Math.max(0, c.all - c.n);   // Cloudflare's page views that were not a person's browser
+  const week = span(8).slice(0, 7).map((d) => own.get(d)).filter(Boolean);   // the seven whole days before today that have a record
+  const last7 = span(7).map((d) => own.get(d)).filter(Boolean);
+  const v7 = last7.reduce((a, r) => a + r.views, 0), p7 = last7.reduce((a, r) => a + r.visitors, 0);
+  const t = own.get(today) || null;
+  const nowMs = Date.now();
+  const fresh = one(`SELECT COALESCE(SUM(created_at >= ?), 0) a, COALESCE(SUM(created_at >= ?), 0) b FROM users WHERE ${SITE_USERS_WHERE}`, nowMs - 7 * 864e5, nowMs - 30 * 864e5);
+  const real = 'user_id IN (SELECT id FROM users WHERE system = 0)';
+  const more = {
+    viewsToday: viewsOn(today), views7d: sumViews(7), views30d: sumViews(30), bestDay: best && best.n > 0 ? best : null,
+    peopleToday: t ? t.visitors : null, peopleAvg7: week.length ? Math.round(week.reduce((a, r) => a + r.visitors, 0) / week.length) : null, peopleAvgDays: week.length,
+    busiestDay: busiest && busiest.n > 0 ? busiest : null, pagesEach: p7 > 0 ? Math.round(v7 / p7 * 10) / 10 : null, membersToday: t ? t.members : null,
+    users7d: fresh.a, users30d: fresh.b,
+    posts: one(`SELECT COUNT(*) n FROM posts WHERE private = 0 AND ${real}`).n,
+    comments: one(`SELECT COUNT(*) n FROM comments WHERE ${real} AND post_id IN (SELECT id FROM posts WHERE private = 0)`).n,
+    botsLeftOut: since ? bots : null,
+  };
+  siteTotalsSet({ users: usersTotal, verified: verifiedTotal, views: since ? cumViews : null, viewsSince: since });   // what was just read, for the next minute
+  // where the views come from, for the pop-up to say: Cloudflare's days, the site's own, or both
+  const cfDays = [...cf.keys()];
   siteSeriesMemo = {
-    at: Date.now(), today, verifiedTotal,
-    body: {
-      visitors: { since: first, days: visitors, today },
-      viewsSeries: { since: first, days: views, today },
-      verifiedSeries: { basis: 'last-pass', since: per.length ? per[0].day : null, days: vdays, undated, today },
-    },
+    at: Date.now(), today, usersTotal, verifiedTotal,
+    body: { today, views: { since, source: cfDays.length ? (ownOnly ? 'both' : 'cloudflare') : 'site', peopleSince: ownSince,
+      cloudflare: cfDays.length ? { from: cfDays[0], to: cfDays[cfDays.length - 1], days: cfDays.length } : null }, history, undated, more },
   };
   return siteSeriesMemo;
 }
-// the numbers now are the pill's (siteTotals, this minute's); the charts are the series' (up to five minutes old)
+// the numbers now are the pill's (siteTotals, this minute's); the rows are the series' (up to five minutes old)
 function siteStats() {
   const s = siteSeries(), b = s.body, t = siteTotals();
-  return { at: s.at, maxDays: SITE_SERIES_DAYS, now: { active: presenceCount(), activeWindowSec: Math.round(PRESENCE_WINDOW / 1000), verified: t.verified, views: t.views, viewsSince: t.viewsSince },
-    visitors: b.visitors, views: b.viewsSeries, verified: b.verifiedSeries };
+  return { at: s.at, maxDays: SITE_SERIES_DAYS, today: b.today,
+    now: { active: presenceCount(), activeWindowSec: Math.round(PRESENCE_WINDOW / 1000), users: t.users, verified: t.verified, views: t.views, viewsSince: t.viewsSince },
+    views: b.views, history: b.history, undated: b.undated, more: b.more, cloudflare: cfPublic() };
 }
 /* The admin's codes, with what became of each: unused (or freed again — redeemed but never turned into an account within
    INVITE_RECLAIM_MS, so it works again), in progress (redeemed, the sign-up not finished), or used — and by whom. */
@@ -17148,7 +17279,7 @@ function settleBeta() {
 
    Deliberately NOT a security boundary on private data — that is what sessions and the per-route guards
    are for. This decides who may make an account. */
-const TOS_VERSION = '2026-12-13';   // 2026-12-13: $GWC is being sunset — view only, no swap or buy link (Terms §1(a), §37), and the Privacy Policy names what is locked into an account and the operator's $GWC history; 2026-12-12: only a sale breaks the hold after a buy-out, moving $SEND pauses it (§19(d); owner: "Yes, only sales"), and the Privacy Policy says the same record of moves decides it; 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
+const TOS_VERSION = '2026-12-22';   // 2026-12-22: the numbers pop-up shows the number of accounts and Cloudflare's counts — page views by day and the past week by country, device, browser and page (the Privacy Policy's short version, its table and section 7; the Terms' text is unchanged); 2026-12-13: $GWC is being sunset — view only, no swap or buy link (Terms §1(a), §37), and the Privacy Policy names what is locked into an account and the operator's $GWC history; 2026-12-12: only a sale breaks the hold after a buy-out, moving $SEND pauses it (§19(d); owner: "Yes, only sales"), and the Privacy Policy says the same record of moves decides it; 2026-12-10: Market Data's News view (the Privacy Policy names the public feeds the server reads for it; the Terms' text is unchanged); 2026-12-09: Send Chess joins the Arcade's games (§31(a), (b)); 2026-12-04: Frens, Messages and Rockets (§63, §9(i), §32), the Arcade played with Send Power (§1(c), §11(m), §30, §31, §45) — owner: "update terms and privacy … with all the new info of the features that have been added"; 2026-11-24: open sign-up — §2(b), §4(g), §5, §21(c) and §36 say no invite code is needed to join (owner: "update terms.html to say no invite code is needed"); 2026-11-17: wall songs (§13(a) audio, §10(e) the wall's report control) and the sanctions block (§4(c)); 2026-11-03: §34 says we run sendy.gg too (the Arcade links to it); 2026-10-23: the swap paragraphs cover the Swap in my wallet button (Ethereum and Solana routers, Jupiter); 2026-10-22: §9(g) — a burn proof takes any amount; 2026-10-21: ETH as well as $SEND; 2026-10-14: the Arcade's slot machine joined Rocket Run in §§1, 2, 31 and 45
 /* The terms-acceptance step is HIDDEN unless TOS_GATE=1: the page, the scroll-to-the-end box and the
    need_tos refusal all sit behind this one switch. The tests run with it on so the flow stays covered. */
 const TOS_GATE = process.env.TOS_GATE === '1';
@@ -18923,16 +19054,19 @@ const server = http.createServer(async (req, res) => {
         });
       }
       // live "who's active" presence: heartbeat in, active count out (real number, never inflated)
-      // …with the two totals the nav shows beside it: verified members and lifetime views (siteTotals, kept a minute)
+      // …with the totals the nav shows beside it: users and lifetime views (siteTotals, kept a minute)
       if (p === '/api/presence' && req.method === 'GET') {
         if (!rateLimit('pres:' + clientIp(req), 240, 6e4)) return send(res, 200, { active: presenceCount(), ...siteTotals() }); // over-eager client → still hand back the numbers, just don't re-touch
-        const pid = String(url.searchParams.get('pid') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-        const key = me ? ('u:' + me.id) : presenceAnonKey(clientIp(req), pid); // one slot per signed-in user (dedupes tabs), else per browser — capped per IP
-        presenceTouch(key);
+        if (!isBotUa(req.headers['user-agent'])) {   // a crawler or a script that runs the page's code is not a person on the site
+          const pid = String(url.searchParams.get('pid') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+          const key = me ? ('u:' + me.id) : presenceAnonKey(clientIp(req), pid); // one slot per signed-in user (dedupes tabs), else per browser — capped per IP
+          presenceTouch(key);
+        }
         return send(res, 200, { active: presenceCount(), ...siteTotals() });
       }
-      /* The nav's numbers pop-up (public/sitestats.js): the three numbers now and a chart of each over time — aggregates only.
-         Public and read-only; per address like /api/presence, and kept five minutes but for the live count (siteSeries). */
+      /* The nav's numbers pop-up (public/sitestats.js): the three numbers now, every line of the chart by day, the other
+         numbers and Cloudflare's week — aggregates only. Public and read-only; per address like /api/presence, and kept five
+         minutes but for the live count (siteSeries). */
       if (p === '/api/site-stats' && req.method === 'GET') {
         if (!rateLimit('sstats:' + clientIp(req), 120, 6e4)) return send(res, 429, { error: 'slow down' }, { 'Retry-After': '60' });
         return send(res, 200, siteStats());

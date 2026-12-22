@@ -1,29 +1,33 @@
-/* ===== The site's numbers in the nav, and their pop-up (owner, 2026-10-29) ======================================================
-   "In the active sender tracker in the nav also add the number of total verified users total lifetime site views." Then: "When
-   users click on this section pull up a popup that shows a graph over time of all three of these stats in a simple to understand
-   graphic that quickly shows the data to the users."
+/* ===== The site's numbers in the nav, and their pop-up (owner, 2026-10-29; redone 2026-12-22) ================================
+   "only show how many users are currently on the site and how many total Users and views there have been. Show the rest of the
+   data when users click on it and it pop's up with more data", with "a graph like Sendy.GG" and "more stats from CloudFlare
+   while filtering out the bots".
 
-   1. The files: the pill (a described <button> that says it opens a dialog), the new first tier .is-snug, the pill as a 📊
-      alone in the open row at .is-tight, the lazily-loaded sitestats.js (in check.mjs's list and versioned by /api/config),
-      the pop-up's code (FullView, hand-drawn SVG, no inline handlers, honest words for the verified line and the people
-      count), the short number format run as written, the privacy page, the README — and what Sendy answers from it.
+   1. The files: the pill (a described <button> that says it opens a dialog) reading "● N Sending it · N users · N views", the
+      first tier .is-snug, the pill as a 📊 alone in the open row at .is-tight, the lazily-loaded sitestats.js (in check.mjs's
+      list and versioned by /api/config), the pop-up's code (FullView, hand-drawn SVG, no inline handlers, honest words), the
+      short number format run as written, the privacy page, the README — and what Sendy answers from it.
    2. A server of this suite's own on a throwaway database. Empty first: a view count the site never made is null, never 0. Then
-      seeded before its first answer and started again: visits_daily rows for 101 days with one day missing, members in every
-      holder_state, a deleted and a system account that must not count, one verified with no recorded day — /api/presence's new
-      keys (the rate-limited answer too) and /api/site-stats's shape and every number, its limit, and that it carries no names;
-      then a member passing the check while the pill's memo is a minute old: the pill and the pop-up agree, the charts made once.
-   3. The same server in a muted headless Chrome: the bar at 320–2048 px, signed out and in, never wider than the screen, the
-      new numbers shown where there is room and .is-snug (only when it is needed) where not, always one way in to the pop-up;
-      the pill's name and words; a re-fit that leaves a scrolled page in place, and a fresh /about#og-rules that lands; the
-      pop-up at 320, 390, 641 and 1280 px and on the 📊 alone — opened by Enter on the pill, or 📊 Site numbers in the menu
-      where the pill is not in the bar — the three charts drawn from the answer and worded honestly, no sideways scroll, no
-      label broken inside, nothing under the text floor, controls 44px, focus in it and kept there by Tab (and after Try
-      again), Esc closes it and focus goes back, and no script error. Without a browser (a CI runner with no
-      Chrome) the third part is skipped and the run says so; on a machine that has one, a browser that will not start fails.
+      seeded and started again with no Cloudflare token: visits_daily rows for 101 days with one day missing, accounts made on
+      different days in every holder_state, a deleted and a system account that must not count — /api/presence (a script's
+      heartbeat is nobody on the site) and /api/site-stats's shape and every number, its limit, and that it carries no names;
+      an account made and a member passing the check while the pill's memo is a minute old: the pill and the pop-up agree.
+      Then Cloudflare, played by a stand-in on this machine: a read that fails changes nothing and is logged once without the
+      token; a read that works makes its days the views (the site's own for the days it lacks), kept in cf_daily, and its
+      week is folded for the public (a small country, a profile path, a hidden page and a headless browser are never named).
+   3. That server in a muted headless Chrome: the bar at 320–2048 px, signed out and in, never wider than the screen, the
+      totals shown where there is room and .is-snug (only when it is needed) where not, always one way in to the pop-up; the
+      pill's name and words; a re-fit that leaves a scrolled page in place, and a fresh /about#og-rules that lands; the pop-up
+      at 320, 390, 641 and 1280 px and on the 📊 alone — the three numbers, the chart of five lines with its rows, picking a
+      day by key and by pointer, the table, the other numbers and Cloudflare's week — no sideways scroll, no date broken
+      inside, nothing under the text floor, controls 44px, focus kept in it (and after Try again), Esc closes it and focus
+      goes back, and no script error. Without a browser (a CI runner with no Chrome) the third part is skipped and the run
+      says so; on a machine that has one, a browser that will not start fails.
    Everything it makes is in its own temporary directories, deleted at the end. */
 import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -35,7 +39,7 @@ const PUB = (f) => fs.readFileSync(path.join(ROOT, 'public', f), 'utf8');
 const results = [], notes = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const NAV = PUB('nav.js'), SS = PUB('sitestats.js'), CSS = PUB('styles.css'), APP = PUB('app.js'), PRIV = PUB('privacy.html');
+const NAV = PUB('nav.js'), SS = PUB('sitestats.js'), CSS = PUB('styles.css'), APP = PUB('app.js'), PRIV = PUB('privacy.html'), ADMIN = PUB('admin.js'), ABOUT = PUB('about.html'), WP = PUB('whitepaper.html');
 const SRV = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8'), CHECK = fs.readFileSync(path.join(ROOT, 'scripts', 'check.mjs'), 'utf8'), README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 const decomment = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
@@ -44,12 +48,12 @@ const pill = NAV.slice(NAV.indexOf('    var notif = document.getElementById(\'na
 check('the pill is a <button type="button"> that says it opens a dialog, with a description of what it does (data-tip, 8+ characters) instead of a title',
   /var live = document\.createElement\('button'\);\n      live\.type = 'button'; live\.id = 'nav-live'; live\.className = 'nav-live';/.test(pill) && /live\.setAttribute\('aria-haspopup', 'dialog'\);/.test(pill)
     && /live\.setAttribute\('data-tip', STATS_TIP\);/.test(pill) && (/var STATS_TIP = '([^']|\\')+';/.exec(pill) || [''])[0].length > 30 && !/live\.title\s*=/.test(pill) && !/live\.href/.test(pill));
-check('  ...the count, the label, then the two new parts in .nav-live-more, each a "·" until the first answer',
-  pill.includes('<b class="nav-live-n">·</b><span class="nav-live-lbl">Sending&nbsp;it</span>') && pill.includes('<span class="nav-live-more">') && pill.includes('<b class="nav-live-vn">·</b><span class="nav-live-word">verified</span>')
-    && pill.includes('<b class="nav-live-wn">·</b><span class="nav-live-word">views</span>'));
-check('  ...its name reads all three numbers in words, and a number the server could not read says so (never a 0)',
-  /live\.setAttribute\('aria-label', j\.active \+ ' ' \+ \(j\.active === 1 \? 'person' : 'people'\) \+ ' Sending it right now, ' \+/.test(pill) && /'verified members not known just now'/.test(pill) && /'page views not known just now'/.test(pill)
-    && /if \(known\(j\.verified\)\) vEl\.textContent = shortNum\(j\.verified\);/.test(pill) && /if \(known\(j\.views\)\) wEl\.textContent = shortNum\(j\.views\);/.test(pill));
+check('  ...the count, the label, then the two totals in .nav-live-more — users and views, no ✓ and no "verified" in the bar — each a "·" until the first answer',
+  pill.includes('<b class="nav-live-n">·</b><span class="nav-live-lbl">Sending&nbsp;it</span>') && pill.includes('<span class="nav-live-more">') && pill.includes('<b class="nav-live-un">·</b><span class="nav-live-word">users</span>')
+    && pill.includes('<b class="nav-live-wn">·</b><span class="nav-live-word">views</span>') && !/nav-live-vn|nav-live-tick|>verified</.test(pill) && !/nav-live-vn|nav-live-tick/.test(CSS));
+check('  ...its name reads all three numbers in words ("1 user", "2 users"), and a number the server could not read says so (never a 0)',
+  /live\.setAttribute\('aria-label', j\.active \+ ' ' \+ \(j\.active === 1 \? 'person' : 'people'\) \+ ' Sending it right now, ' \+/.test(pill) && /'users not known just now'/.test(pill) && /'page views not known just now'/.test(pill)
+    && /if \(known\(j\.users\)\) \{ uEl\.textContent = shortNum\(j\.users\); uWord\.textContent = j\.users === 1 \? 'user' : 'users'; \}/.test(pill) && /if \(known\(j\.views\)\) \{ wEl\.textContent = shortNum\(j\.views\); wWord\.textContent = j\.views === 1 \? 'view' : 'views'; \}/.test(pill));
 // the short format, run as written
 let shortNum = null;
 try { shortNum = new Function(/(function shortNum\(n\) \{[\s\S]*?\n      \})/.exec(pill)[1] + '\nreturn shortNum;')(); } catch (e) { notes.push('could not run shortNum(): ' + e.message); }
@@ -76,45 +80,70 @@ check('in the open row of links .is-tight leaves the pill as a 📊 button alone
     && /\.nav\.is-compact\.is-tight \.nav-live \{ display: none; \}/.test(CSS) && /\.nav\.is-tight \.nav-live > :not\(\.nav-live-ico\) \{ display: none; \}/.test(CSS) && /\.nav\.is-tight \.nav-live \.nav-live-ico \{ display: inline; \}/.test(CSS)
     && !/\.nav\.is-tight \.nav-live,/.test(CSS));
 check('until the first answer each "·" stands in the room its number will take (so the new numbers never show and then vanish), and the first answer is measured again as a whole',
-  /\.nav-live:not\(\.is-live\) \.nav-live-n, \.nav-live:not\(\.is-live\) \.nav-live-vn, \.nav-live:not\(\.is-live\) \.nav-live-wn \{ display: inline-block; min-width: 1ch; text-align: center; \}/.test(CSS)
-    && /\.nav-live:not\(\.is-live\) \.nav-live-wn \{ min-width: 3\.4ch; \}/.test(CSS) && /var first = !live\.classList\.contains\('is-live'\);\n        live\.classList\.add\('is-live'\);\n        if \(first\) fitSoon\(\);/.test(pill));
+  /\.nav-live:not\(\.is-live\) \.nav-live-n, \.nav-live:not\(\.is-live\) \.nav-live-un, \.nav-live:not\(\.is-live\) \.nav-live-wn \{ display: inline-block; min-width: 1ch; text-align: center; \}/.test(CSS)
+    && /\.nav-live:not\(\.is-live\) \.nav-live-un \{ min-width: 2ch; \}/.test(CSS) && /\.nav-live:not\(\.is-live\) \.nav-live-wn \{ min-width: 3\.4ch; \}/.test(CSS) && /var first = !live\.classList\.contains\('is-live'\);\n        live\.classList\.add\('is-live'\);\n        if \(first\) fitSoon\(\);/.test(pill));
 const ssCode = decomment(SS);
 check('the pop-up opens in FullView as a centred sheet with its heading, from GET /api/site-stats; FullView knows the sheet',
   /FullView\.open\(\{ title: 'Just Send It, in numbers', size: 'sheet', closeLabel: 'Close the numbers', opener: o\.opener,/.test(SS) && /fetch\('\/api\/site-stats', \{ credentials: 'same-origin' \}\)/.test(SS)
     && /root\.classList\.toggle\('is-sheet', o\.size === 'sheet'\);/.test(APP) && /\.cf\.is-sheet \.cf-dialog \{ max-width: 1200px; height: auto; max-height: 100%; \}/.test(CSS));
-check('  ...CSP-safe and library-free: no inline handler, no <script>, no style attribute, no outside address; the charts are SVG it draws itself',
-  !/\son[a-z]+\s*=\s*\\?["']/i.test(ssCode) && !/<script/i.test(ssCode) && !/style="/.test(ssCode) && !/https?:\/\//.test(ssCode) && /<svg class="ss-svg" viewBox="0 0 ' \+ W \+ ' ' \+ H \+ '" preserveAspectRatio="none" role="img"/.test(SS));
-check('  ...honest copy: when counting began, from the data; the verified line "each is counted from the day their wallet last passed it", and never the count on past days; the foot line and the Wall link',
-  /'Since ' \+ began\(vis\.since\)/.test(SS) && /'Pages opened by people since ' \+ began\(now\.viewsSince\)/.test(SS) && /Members whose wallet passed the on-chain holder check \(the check that lets an account post\)\. On the line, each is counted from the day their wallet last passed it\./.test(SS)
-    && /it is not a record of the count on past days/.test(SS) && /Counted by this site from its own records — no tracker, no third party\./.test(SS) && /<a class="ss-wall" href="\/wall">See who’s posting on the Wall →<\/a>/.test(SS)
-    && !/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(ssCode));   // no date written in: every date comes from the answer
-check('  ...a day of the verified line, and its table\'s column, say what it is ("5 of today\'s verified members had last passed the check by then"), never "5 verified members" on a past day',
-  /kind: 'steps', title: function \(v\) \{ return whole\(v\) \+ ' of today’s verified members had last passed the check by then'; \}/.test(SS) && /col: 'Of today’s verified members, passed by this day'/.test(SS)
-    && !/kind: 'steps', one:/.test(SS) && !/col: 'Verified members'/.test(SS));
+check('  ...CSP-safe and library-free: no inline handler, no <script>, no style attribute, no outside address; the chart and the share bars are SVG it draws itself',
+  !/\son[a-z]+\s*=\s*\\?["']/i.test(ssCode) && !/<script/i.test(ssCode) && !/style="/.test(ssCode) && !/https?:\/\//.test(ssCode) && /<svg class="ss-svg" viewBox="0 0 ' \+ W \+ ' ' \+ H \+ '" preserveAspectRatio="none" aria-hidden="true" focusable="false">/.test(SS)
+    && /<svg class="ss-share-bar" viewBox="0 0 100 6"/.test(SS));
+check('  ...the chart is sendy.gg\'s: five lines, each in its own colour and on its own scale (the top of each is its own highest day), a day with no number a break in its line and never a 0',
+  /\{ key: 'views', label: 'Views, all time'/.test(SS) && /\{ key: 'day', label: 'Views in the day'/.test(SS) && /\{ key: 'people', label: 'People in the day'/.test(SS) && /\{ key: 'users', label: 'Users'/.test(SS) && /\{ key: 'verified', label: 'Verified members'/.test(SS)
+    && /hist\.forEach\(function \(r\) \{ if \(known\(r\[sr\.key\]\) && r\[sr\.key\] > max\) max = r\[sr\.key\]; \}\);/.test(SS) && /else if \(seg\.length\) \{ segs\.push\(seg\); seg = \[\]; \}/.test(SS)
+    && /\.ss-l--views \{ stroke: var\(--neon-cyan\); \} \.ss-l--day \{ stroke: var\(--neon-violet\); \} \.ss-l--people \{ stroke: var\(--gold\); \} \.ss-l--users \{ stroke: var\(--green-bright\); \} \.ss-l--verified \{ stroke: var\(--text\); \}/.test(CSS)
+    && /\.ss-row--views \{ --ss-k: var\(--neon-cyan\); \} \.ss-row--day \{ --ss-k: var\(--neon-violet\); \} \.ss-row--people \{ --ss-k: var\(--gold\); \} \.ss-row--users \{ --ss-k: var\(--green-bright\); \} \.ss-row--verified \{ --ss-k: var\(--text\); \}/.test(CSS));
+check('  ...and a slider over its days for the keyboard: ← → ↑ ↓, PageUp and PageDown (a week), Home and End; a pointer over it or a tap picks a day, a mouse that leaves goes back to today',
+  /class="ss-chart" role="slider" tabindex="0" aria-label="The day the rows above show" aria-orientation="horizontal" aria-valuemin="0"/.test(SS) && /chart\.addEventListener\('pointermove', pick\);/.test(SS) && /chart\.addEventListener\('pointerdown', pick\);/.test(SS)
+    && /chart\.addEventListener\('pointerleave', function \(e\) \{ if \(e\.pointerType === 'mouse' && at != null\) show\(null\); \}\);/.test(SS)
+    && ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].every((k) => SS.includes("e.key === '" + k + "'")) && /\.ss-mark\.is-off \{ display: none; \}/.test(CSS));
+check('  ...honest copy: every date from the answer; the Users and Verified lines "are not a record of past counts"; who counted the views (Cloudflare, the site, or both); the foot line and the Wall link',
+  /'Views are pages opened by people since ' \+ esc\(day\(v\.since, true\)\) \+ ', bots left out'/.test(SS) && /v\.source === 'site' \? '\.' : ': Cloudflare’s count, the network that serves the site'/.test(SS) && /and the site’s own for a day Cloudflare has none\./.test(SS)
+    && /The Users and Verified lines place today’s accounts on the day each joined or last passed the wallet check: they are not a record of past counts\./.test(SS) && /Users are all accounts, verified or not\./.test(SS)
+    && /Counted by this site from its own records — no tracker, no third party\./.test(SS) && /Views are Cloudflare’s count; people and accounts are counted by this site from its own records\. Totals only, nobody’s row\./.test(SS)
+    && /<a class="ss-wall" href="\/wall">See who’s posting on the Wall →<\/a>/.test(SS) && !/\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b|\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b/.test(ssCode));   // no date written in
 check('  ...the people count says what it counts: once per network and browser a day (countVisit fingerprints the address and the browser string), never "once per device"',
-  /'once per network and browser a day \(a phone that changes network counts twice\), bots left out'/.test(SS) && !/once per device/.test(SS)
-    && /'v:' \+ fp\(\(clientIp\(req\) \|\| ''\) \+ '\\n' \+ ua\)/.test(SRV));
-check('  ...every note under a chart is a sentence: its first letter a capital, whichever part leads it ("The last 90 days shown.")',
-  /return t \? '<p class="ss-meta">' \+ t\.charAt\(0\)\.toUpperCase\(\) \+ t\.slice\(1\) \+ '\.<\/p>' : '';/.test(SS));
+  /once per network and browser a day \(a phone that changes network counts twice\)\./.test(SS) && !/once per device/.test(SS) && /'v:' \+ fp\(\(clientIp\(req\) \|\| ''\) \+ '\\n' \+ ua\)/.test(SRV));
+check('  ...Cloudflare\'s week says whose count it is and that a small country is not named; a share under 1% reads "<1%", never 0%',
+  /Cloudflare’s count, totals only\. A country with fewer than 5 views is under Elsewhere\./.test(SS) && /shown = pct > 0 && pct < 1 \? '<1%' : Math\.round\(pct\) \+ '%'/.test(SS) && /if \(k === 'other'\) return 'Elsewhere';/.test(SS));
 check('  ...after Try again, focus stays in the dialog (the dialog itself, then the new Try again if that fails too), never on the page under it',
   /if \(dlg && box\.contains\(document\.activeElement\)\) \{ try \{ dlg\.focus\(\{ preventScroll: true \}\); \} catch \(e\) \{\} \}/.test(SS) && /b\.addEventListener\('click', function \(\) \{ load\(box, alive, true\); \}\);/.test(SS));
 check('  ...while it is open, all three numbers now follow the bar\'s own poll, so the pill and the pop-up agree',
-  /\[\['\.ss-live-num', j\.active\], \['\.ss-ver-num', j\.verified\], \['\.ss-views-num', j\.views\]\]/.test(SS) && /numClass: 'ss-ver-num'/.test(SS) && /numClass: 'ss-views-num'/.test(SS));
-check('the server: three numbers from the database (verified = not system, not deleted, holder_state \'ok\'; views = SUM(views) of visits_daily since MIN(day)), kept a minute, the charts five, the live count never',
-  /const SITE_TOTALS_MS = 60e3, SITE_SERIES_MS = 5 \* 60e3, SITE_SERIES_DAYS = 90;/.test(SRV) && /const SITE_VERIFIED_WHERE = "system = 0 AND deleted_at IS NULL AND holder_state = 'ok'";/.test(SRV)
-    && /SELECT COALESCE\(SUM\(views\), 0\) n, MIN\(day\) since FROM visits_daily/.test(SRV) && /now: \{ active: presenceCount\(\), activeWindowSec: Math\.round\(PRESENCE_WINDOW \/ 1000\), verified: t\.verified, views: t\.views, viewsSince: t\.viewsSince \}/.test(SRV)
-    && /siteTotalsSet\(\{ verified: verifiedTotal, views: viewsTotal, viewsSince: first \}\);/.test(SRV)
+  /\[\['\.ss-live-num', j\.active\], \['\.ss-users-num', j\.users\], \['\.ss-views-num', j\.views\]\]/.test(SS) && /class="ss-num ss-users-num"/.test(SS) && /class="ss-num ss-views-num"/.test(SS));
+check('the server: users = every account not the site\'s own and not deleted, verified among them; views = Cloudflare\'s day where it has one, else the site\'s own; kept a minute, the rows five, the live count never',
+  /const SITE_TOTALS_MS = 60e3, SITE_SERIES_MS = 5 \* 60e3, SITE_SERIES_DAYS = 90;/.test(SRV) && /const SITE_USERS_WHERE = 'system = 0 AND deleted_at IS NULL';/.test(SRV) && /const SITE_VERIFIED_WHERE = SITE_USERS_WHERE \+ " AND holder_state = 'ok'";/.test(SRV)
+    && /SELECT COUNT\(\*\) users, COALESCE\(SUM\(holder_state = 'ok'\), 0\) verified FROM users WHERE \$\{SITE_USERS_WHERE\}/.test(SRV) && /const viewsOn = \(d\) => \{ const c = cf\.get\(d\); if \(c\) return c\.n; const r = own\.get\(d\); return r \? r\.views : null; \};/.test(SRV)
+    && /now: \{ active: presenceCount\(\), activeWindowSec: Math\.round\(PRESENCE_WINDOW \/ 1000\), users: t\.users, verified: t\.verified, views: t\.views, viewsSince: t\.viewsSince \}/.test(SRV)
+    && /siteTotalsSet\(\{ users: usersTotal, verified: verifiedTotal, views: since \? cumViews : null, viewsSince: since \}\);/.test(SRV)
     && /if \(!rateLimit\('pres:' \+ clientIp\(req\), 240, 6e4\)\) return send\(res, 200, \{ active: presenceCount\(\), \.\.\.siteTotals\(\) \}\);/.test(SRV)
     && /if \(!rateLimit\('sstats:' \+ clientIp\(req\), 120, 6e4\)\) return send\(res, 429, \{ error: 'slow down' \}, \{ 'Retry-After': '60' \}\);/.test(SRV));
-check('the privacy page says what the pop-up shows everyone: the daily totals, the verified count AND the day-by-day line of when today\'s verified members last passed (one day\'s step can be one member\'s) — in the short version and in its rows',
-  /Its daily totals — how many people opened a page, and how many pages were opened — are also shown to everyone in the numbers pop-up behind the menu bar's &ldquo;Sending it&rdquo; count, and so are the number of verified members and a day-by-day line of how many of them had last passed the holder check by each day: counts only, never who \(though while there are few members, one day's step in that line can be a single member's\)\./.test(PRIV)
-    && /The number of members who pass the holder check now is public in the menu bar's numbers pop-up, with a line of how many of them had last passed it by each day/.test(PRIV) && /A member who loses the pass, or deletes the account, leaves the count and the line\./.test(PRIV)
-    && /everyone sees each day's totals of people and page views in the menu bar's numbers pop-up — totals only, never who/.test(PRIV) && /Version 2026-12-13 · \$Send/.test(PRIV) && !/shown only to the operator/.test(PRIV));
+check('  ...a crawler or a script is nobody on the site: its heartbeat is answered and not counted (the same filter that keeps it out of the views), and the site\'s own checks are left out too',
+  /const isBotUa = \(ua\) => \{ const u = String\(ua \|\| ''\); return !\/Mozilla\\\/\/\.test\(u\) \|\| VISIT_BOT\.test\(u\) \|\| VISIT_OWN\.test\(u\); \};/.test(SRV) && /if \(!isBotUa\(req\.headers\['user-agent'\]\)\) \{/.test(SRV)
+    && /if \(isBotUa\(ua\)\) \{ db\.prepare\('UPDATE visits_daily SET bots = bots \+ 1 WHERE day = \?'\)\.run\(day\); return; \}/.test(SRV));
+check('  ...Cloudflare is dormant until CF_ANALYTICS_TOKEN_FILE is set (no token, no request), read every 15 minutes with the site\'s honest name, kept by day in cf_daily, and its week shown only while fresh (3 hours)',
+  /const CF_ANALYTICS_TOKEN_FILE = String\(process\.env\.CF_ANALYTICS_TOKEN_FILE \|\| ''\)\.trim\(\) \|\| null;/.test(SRV) && /const cfStats = CF_ANALYTICS_TOKEN_FILE \? CFSTATS\.create\(\{/.test(SRV) && /if \(cfStats\) \{ setTimeout\(cfStatsRound, 3000\)\.unref\(\); setInterval\(cfStatsRound, CF_STATS_MS\)\.unref\(\); \}/.test(SRV)
+    && /const CF_STATS_MS = 15 \* 60e3, CF_STALE_MS = 3 \* 3600e3, CF_MIN_GROUP = 5;/.test(SRV) && /'User-Agent': HONEST_UA \}, signal: AbortSignal\.timeout\(20000\)/.test(SRV)
+    && /CREATE TABLE IF NOT EXISTS cf_daily \(day TEXT PRIMARY KEY, rollup INTEGER, pageviews INTEGER, uniques INTEGER, people INTEGER, visits INTEGER\)/.test(SRV) && /if \(!s \|\| now\(\) - s\.okAt > CF_STALE_MS\) return null;/.test(SRV)
+    && /^# CF_ANALYTICS_TOKEN_FILE=/m.test(fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8')));
+check('  ...and the admin page\'s Activity says whether Cloudflare is connected and puts its count beside the site\'s own, day by day',
+  /\['cfViews', 'Cloudflare: people’s page views'\], \['cfAll', 'Cloudflare: all page views'\]/.test(ADMIN) && /<li><b>Cloudflare<\/b>: /.test(ADMIN) && /not connected\. Set CF_ANALYTICS_TOKEN_FILE/.test(ADMIN)
+    && /cfViews: cf\[d\] \? cf\[d\]\.n : null, cfAll: cf\[d\] \? cf\[d\]\.pageviews : null/.test(SRV) && /cloudflare: cfStatsState\(\)/.test(SRV));
+check('the privacy page says what the pop-up shows everyone: the daily totals, the number of accounts and of verified members with their day-by-day lines (one day\'s step can be one member\'s), and Cloudflare\'s counts — in the short version, its rows and section 7',
+  /are also shown to everyone in the numbers pop-up behind the menu bar's &ldquo;Sending it&rdquo; count, and so are the number of accounts and of verified members, each with a day-by-day line of how many of them had joined, or had last passed the holder check, by each day: counts only, never who \(though while there are few members, one day's step in a line can be a single member's\)\./.test(PRIV)
+    && /The pop-up also shows totals that <b>Cloudflare<\/b>, the network that serves the site, counts as it serves it: page views by day, and the past week's views by country, kind of device, browser and page \(section 7\)\./.test(PRIV)
+    && /The number of accounts is public there too, with a line of how many of them had joined by each day, counted the same way\. A member who loses the pass leaves the verified count and its line; a deleted account leaves both\./.test(PRIV)
+    && /<p id="p7-cf"><b>Cloudflare's counts, in the numbers pop-up\.<\/b>/.test(PRIV) && /never an IP address, never a single request, never anything about an account/.test(PRIV) && /A country with fewer than five views in the week is not named, and a page is named only when it is one of the site's own pages/.test(PRIV)
+    && /everyone sees each day's totals of people and page views in the menu bar's numbers pop-up — totals only, never who/.test(PRIV) && /Version 2026-12-22 · \$Send/.test(PRIV) && !/shown only to the operator/.test(PRIV));
+check('About and the White Paper describe the pill as it is — Sending it · users · views — and say who counts the views',
+  /<b>● Sending it · users · views<\/b>/.test(ABOUT) && /<b>users<\/b>, every account a person has made, verified or not/.test(ABOUT) && /Views are counted by Cloudflare, the network that serves the site; people and accounts are counted by the site itself\./.test(ABOUT) && !/✓ verified/.test(ABOUT)
+    && /<span class="mono">● N Sending it · N users · N views<\/span>/.test(WP) && /<li><strong>Users<\/strong> is how many accounts people have made/.test(WP) && /<h3>The past week, from Cloudflare<\/h3>/.test(WP) && /the lines are not comparable by height/.test(WP) && !/✓ N verified/.test(WP));
 const readmeRow = (README.split('\n').find((l) => l.startsWith('| **● The site\'s numbers, in the nav** |')) || '');
 check('the README describes the pill, the pop-up, the three definitions and /api/site-stats — the definitions first, the pill as a pattern (no example figures to drift from the site\'s, no "2.8K" for a sentence splitter to break)',
-  /^\| \*\*● The site's numbers, in the nav\*\* \| The three numbers beside the 🔔 in the menu bar mean: \*\*Sending it\*\*, the people with a page of the site open in the last minute or so; \*\*verified members\*\*, the accounts whose wallet passed the on‑chain holder check/.test(readmeRow)
-    && readmeRow.includes('`● N Sending it · ✓ N verified · N views`') && !/\d\.\d/.test(readmeRow.replace(/`[^`]*`/g, '')) && !/\b\d+ (Sending it|verified\b)/.test(readmeRow)
-    && /`holder_state = 'ok'`/.test(readmeRow) && /GET \/api\/site-stats/.test(readmeRow) && /not a record of the count on past days/.test(readmeRow) && /📊 Site numbers/.test(readmeRow));
+  /^\| \*\*● The site's numbers, in the nav\*\* \| The three numbers beside the 🔔 in the menu bar mean: \*\*Sending it\*\*, the people with a page of the site open in the last minute or so; \*\*users\*\*, every account a person has made, verified or not; \*\*views\*\*, the pages opened by people, bots left out, over the site's whole life\./.test(readmeRow)
+    && readmeRow.includes('`● N Sending it · N users · N views`') && !/\d\.\d/.test(readmeRow.replace(/`[^`]*`/g, '')) && !/\b\d+ (Sending it|users\b)/.test(readmeRow)
+    && /`CF_ANALYTICS_TOKEN_FILE`/.test(readmeRow) && /GET \/api\/site-stats/.test(readmeRow) && /not a record of the count on past days/.test(readmeRow) && /📊 Site numbers/.test(readmeRow) && /a country with fewer than five views is under Elsewhere/.test(readmeRow)
+    && /^  - `CF_ANALYTICS_TOKEN_FILE` — the path of a file holding a Cloudflare API token with Zone, Analytics, Read on the site's zone and nothing else\./m.test(README));
 // …and what Sendy (lib/sendybrain.js, which serves README §1–4 to everyone) answers from it, run over this tree's own files
 let sendyNav = null;
 try {
@@ -134,11 +163,11 @@ try {
   const brain = SB.createSendyBrain({ db: sdb, root: ROOT, siteMap: '' });
   brain.migrate(); await brain.tick();
   sendyNav = [];
-  for (const q of ['what do the numbers in the nav mean?', 'what does verified mean in the nav?']) sendyNav.push((await brain.answerBrain(q, '/', [])).answer || '');
+  for (const q of ['what do the numbers in the nav mean?', 'what does users mean in the nav?']) sendyNav.push((await brain.answerBrain(q, '/', [])).answer || '');
   try { sdb.close(); } catch {}
 } catch (e) { notes.push('could not run Sendy\'s brain: ' + e.message); }
-check('  ...so Sendy, asked "what do the numbers in the nav mean?" (or what "verified" means there), quotes the three definitions — not example figures, and no "2. 8K"',
-  sendyNav && sendyNav.length === 2 && sendyNav.every((a) => /Sending it ?, the people with a page of the site open/.test(a) && /verified members ?, the accounts whose wallet passed the on‑chain holder check/.test(a) && /views ?, the pages opened by people/.test(a)
+check('  ...so Sendy, asked "what do the numbers in the nav mean?" (or what "users" means there), quotes the three definitions — not example figures, and no "2. 8K"',
+  sendyNav && sendyNav.length === 2 && sendyNav.every((a) => /Sending it ?, the people with a page of the site open/.test(a) && /users ?, every account a person has made, verified or not/.test(a) && /views ?, the pages opened by people/.test(a)
     && !/\d\. \d/.test(a) && !/\b\d+ Sending it|✓ \d/.test(a)), JSON.stringify(sendyNav).slice(0, 400));
 
 /* ═══ 2. a server of our own ═══ */
@@ -161,10 +190,11 @@ const DEAD = 'http://127.0.0.1:9/';
 const env = { ...process.env, PORT: String(PORT), JSI_DATA_DIR: dataDir, DATA_DIR: dataDir, BASE_URL: B, NODE_ENV: 'test', SEED_INVITE_CODE: '12345', TOS_GATE: '1',
   TRUST_PROXY: '1', TRUST_PROXY_FROM: 'loopback', SEED_CODES_OPEN: '1', DATA_KEY: '', DATA_KEY_FILE: '', BACKUP_DIR: path.join(dataDir, 'backups'), KEY_ROTATE_EXTRA_DBS: '',
   RPC_URL: DEAD, CHART_SRC_DS_URL: DEAD, CHART_SRC_GT_URL: DEAD, TOKSEARCH_GT_URL: DEAD, TOKSEARCH_DS_URL: DEAD, MC_DEXSCREENER_URL: DEAD, MC_GECKO_URL: DEAD, MC_GOPLUS_URL: DEAD,
-  ETH_RPC_URL: DEAD, SOL_RPC_URL: DEAD, JUPITER_URL: DEAD, MARKET_COLLECT: '0', BLOCKSCOUT_URL: '', OUTBOUND_MAX_WAIT_MS: '2000' };
+  ETH_RPC_URL: DEAD, SOL_RPC_URL: DEAD, JUPITER_URL: DEAD, MARKET_COLLECT: '0', BLOCKSCOUT_URL: '', OUTBOUND_MAX_WAIT_MS: '2000',
+  CF_ANALYTICS_TOKEN_FILE: '', CF_ANALYTICS_API: '', CF_ZONE_ID: '', CF_ZONE_NAME: '' };   // no Cloudflare until the third start below
 let server = null, slog = '';
-async function boot() {
-  server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', pathToFileURL(guard).href, 'server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+async function boot(extra) {
+  server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', pathToFileURL(guard).href, 'server.js'], { cwd: ROOT, env: { ...env, ...(extra || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => { slog += d; }); server.stderr.on('data', (d) => { slog += d; });
   for (let i = 0; i < 150; i++) { try { if ((await fetch(B + '/healthz')).ok) return true; } catch {} await sleep(150); }
   return false;
@@ -174,14 +204,64 @@ async function halt() { if (!server) return; const s = server; server = null; co
 // same address put one request too many in the 120-a-minute count: CI, 2026-12-09, [200,429,429])
 const ipsUsed = new Set();
 const ip = () => { let a; do { a = '198.51.100.' + (1 + (randomBytes(1)[0] % 250)); } while (ipsUsed.has(a)); ipsUsed.add(a); return a; };
+const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 async function api(p, o = {}) {
-  const r = await fetch(B + p, { headers: { 'X-Forwarded-For': o.ip || ip(), ...(o.headers || {}) } });
+  const r = await fetch(B + p, { headers: { 'X-Forwarded-For': o.ip || ip(), ...(o.ua ? { 'User-Agent': o.ua } : {}), ...(o.headers || {}) } });
   const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch {}
   return { status: r.status, j, text, h: (k) => r.headers.get(k) || '' };
 }
 const today = new Date().toISOString().slice(0, 10);
 const dayOff = (n) => new Date(Date.parse(today + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
 const at = (n) => Date.parse(dayOff(n) + 'T12:00:00Z');
+const range = (a, b) => { const o = []; for (let k = a; k >= b; k--) o.push(k); return o; };   // days ago, oldest first
+const sum = (ks, f) => ks.reduce((t, k) => t + (f(k) || 0), 0);
+const diff = (got, want) => Object.keys(want).filter((k) => JSON.stringify((got || {})[k]) !== JSON.stringify(want[k])).map((k) => k + ' ' + JSON.stringify((got || {})[k]) + ' (want ' + JSON.stringify(want[k]) + ')');
+
+/* Cloudflare, played on this machine (the guard above lets nothing else out): GET /zones?name= and POST /graphql, answered
+   from the day numbers below. It has days 130…2 ago, and one day before those when it served bots only; the last two days
+   it does not have yet, so they are the site's own. A day's people count is the exact filter's for the last 28 days
+   (the past week asked again on its own) and the daily rollup's before that. */
+const CF_TOKEN = 'cfut_navstats_' + randomBytes(12).toString('hex');
+const tokenFile = path.join(dataDir, 'cf-token');
+fs.writeFileSync(tokenFile, CF_TOKEN + '\n', { mode: 0o600 });
+const CF_FIRST = 130, CF_LAST = 2;
+const cfRoll = (k) => 25 + (k % 5), cfWide = (k) => 40 + (k % 3), cfNear = (k) => 50 + k;
+const cfN = (k) => (k <= 6 ? cfNear(k) : k <= 28 ? cfWide(k) : cfRoll(k));
+const cfSeen = [];
+let cfMode = 'fail';
+const cfSrv = http.createServer((req, res) => {
+  let body = ''; req.on('data', (d) => { body += d; });
+  req.on('end', () => {
+    const u = new URL(req.url, 'http://x');
+    let q = ''; try { q = JSON.parse(body).query || ''; } catch {}
+    cfSeen.push({ method: req.method, path: u.pathname, name: u.searchParams.get('name'), auth: req.headers.authorization || '', ua: req.headers['user-agent'] || '', q });
+    const out = (code, j) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+    if (cfMode === 'fail') return out(403, { success: false, errors: [{ message: 'Authentication error (stand-in)' }] });
+    if (req.method === 'GET' && u.pathname === '/zones') return out(200, { success: true, errors: [], result: u.searchParams.get('name') === 'navstats.test' ? [{ id: 'a'.repeat(32), name: 'navstats.test' }] : [] });
+    if (req.method !== 'POST' || u.pathname !== '/graphql') return out(404, { success: false, errors: [{ message: 'no such route' }] });
+    const z = {};
+    if (/g:httpRequests1dGroups/.test(q)) {
+      z.g = range(CF_FIRST + 1, CF_LAST).map((k) => {
+        const people = k > CF_FIRST ? 0 : cfRoll(k);
+        return { dimensions: { date: dayOff(k) }, uniq: { uniques: 30 }, sum: { pageViews: people + 66, browserMap: [{ uaBrowserFamily: 'Chrome', pageViews: Math.max(0, people - 5) }, { uaBrowserFamily: 'MobileSafari', pageViews: Math.min(5, people) },
+          { uaBrowserFamily: 'Unknown', pageViews: 50 }, { uaBrowserFamily: 'ChromeHeadless', pageViews: 7 }, { uaBrowserFamily: 'GoogleBot', pageViews: 9 }] } };
+      });
+    }
+    const days = (a, f) => range(a, CF_LAST).map((k) => ({ count: f(k), sum: { visits: f(k) - 10 }, dimensions: { date: dayOff(k) } }));
+    const split = (list) => list.map(([k, n]) => ({ count: n, dimensions: { k } }));
+    if (/wide:httpRequestsAdaptiveGroups/.test(q)) z.wide = days(28, cfWide);
+    if (/near:httpRequestsAdaptiveGroups/.test(q)) {
+      z.near = days(6, cfNear); z.day = [{ count: 77 }]; z.week = [{ count: 400, sum: { visits: 250 } }];
+      z.country = split([['US', 200], ['DE', 90], ['GB', 40], ['XX', 30], ['T1', 20], ['FR', 4]]);   // unknown, Tor and a country of 4 views: never named
+      z.device = split([['desktop', 300], ['mobile', 90], ['tablet', 10]]);
+      z.browser = split([['Chrome', 250], ['MobileSafari', 100], ['Firefox', 30], ['HeadlessChrome', 5]]);
+      z.page = split([['/', 150], ['/market', 80], ['/u/ns_ok_b', 40], ['/wall', 30], ['/dex', 20], ['/t/SID123', 10]]);   // a profile, the hidden page and a ticket: never named
+    }
+    out(200, { data: { viewer: { zones: [z] } }, errors: null });
+  });
+});
+await new Promise((ok) => cfSrv.listen(0, '127.0.0.1', ok));
+const CF_ENV = { CF_ANALYTICS_TOKEN_FILE: tokenFile, CF_ANALYTICS_API: 'http://127.0.0.1:' + cfSrv.address().port, CF_ZONE_NAME: 'www.navstats.test' };
 let db = null, chromeProc = null, profile = null;
 let SEED = null;
 
@@ -189,10 +269,13 @@ try {
   /* — empty: nothing counted yet is null, never 0 — */
   check('the suite\'s own server comes up on an empty database', await boot(), slog.slice(-300));
   const e1 = await api('/api/presence'), e2 = await api('/api/site-stats');
-  check('before the site has counted a page: /api/presence says views and since are not known (null), and 0 verified members is a real 0',
-    e1.status === 200 && e1.j && typeof e1.j.active === 'number' && e1.j.views === null && e1.j.viewsSince === null && e1.j.verified === 0, e1.text);
-  check('  ...and /api/site-stats draws no day it did not count: no visitor or view days, no since, no verified line',
-    e2.status === 200 && e2.j && e2.j.now.views === null && e2.j.visitors.since === null && e2.j.visitors.days.length === 0 && e2.j.views.days.length === 0 && e2.j.verified.days.length === 0 && e2.j.verified.since === null && e2.j.now.verified === 0, e2.text.slice(0, 300));
+  check('before the site has counted a page: /api/presence says views and since are not known (null), and 0 users is a real 0',
+    e1.status === 200 && e1.j && typeof e1.j.active === 'number' && e1.j.views === null && e1.j.viewsSince === null && e1.j.users === 0 && e1.j.verified === 0, e1.text);
+  const eh = (e2.j && e2.j.history) || [], em = (e2.j && e2.j.more) || {};
+  check('  ...and /api/site-stats draws no day it did not count: one row, today\'s, with no views and no people (null, never 0), no since, no Cloudflare, and every other count it has not made is null',
+    e2.status === 200 && e2.j && e2.j.now.views === null && e2.j.views.since === null && e2.j.views.source === 'site' && e2.j.views.cloudflare === null && e2.j.cloudflare === null
+      && eh.length === 1 && eh[0].d === today && eh[0].views === null && eh[0].day === null && eh[0].people === null && eh[0].users === 0 && eh[0].verified === 0
+      && em.viewsToday === null && em.views7d === null && em.bestDay === null && em.peopleToday === null && em.peopleAvg7 === null && em.busiestDay === null && em.pagesEach === null && em.botsLeftOut === null && em.posts === 0, e2.text.slice(0, 400));
   await halt();
 
   /* — seeded, then started again (the numbers are kept in memory, so a fresh start reads the seed) — */
@@ -204,57 +287,83 @@ try {
     rows.push([dayOff(n), visitors, views]);
     db.prepare('INSERT INTO visits_daily (day, visitors, members, views, bots) VALUES (?,?,?,?,?)').run(dayOff(n), visitors, 1, views, 40);
   }
-  const mk = (name, extra) => {
-    db.prepare('INSERT INTO users (username, created_at, avatar) VALUES (?,?,?)').run(name, at(120), '🧪');
+  // an account made `ago` days back (0: a second ago)
+  const mk = (name, ago, extra) => {
+    db.prepare('INSERT INTO users (username, created_at, avatar) VALUES (?,?,?)').run(name, ago ? at(ago) : Date.now() - 1000, '🧪');
     const id = db.prepare('SELECT id FROM users WHERE username = ?').get(name).id;
     const all = { onboard_state: 'done', ...extra };
     db.prepare('UPDATE users SET ' + Object.keys(all).map((k) => k + ' = ?').join(', ') + ' WHERE id = ?').run(...Object.values(all), id);
     return id;
   };
-  mk('ns_ok_old', { holder_state: 'ok', holder_verified_at: at(95) });   // before the 90 days shown: carried into the first
-  mk('ns_ok_b', { holder_state: 'ok', holder_verified_at: at(10) });
-  mk('ns_ok_c', { holder_state: 'ok', holder_verified_at: at(3) });
-  mk('ns_ok_d', { holder_state: 'ok', holder_verified_at: at(3) });
-  mk('ns_ok_today', { holder_state: 'ok', holder_verified_at: Date.now() - 1000 });
-  mk('ns_ok_nodate', { holder_state: 'ok' });   // verified, with no day kept
-  mk('ns_pending', { holder_state: 'pending', holder_verified_at: at(20) });   // a re-check under way: not verified now
-  mk('ns_failed', { holder_state: 'failed' });
-  mk('ns_none', {});
-  mk('ns_deleted', { holder_state: 'ok', holder_verified_at: at(30), deleted_at: at(2) });
-  mk('ns_system', { holder_state: 'ok', holder_verified_at: at(40), system: 1 });
-  const member = mk('ns_member', {});
+  mk('ns_ok_old', 120, { holder_state: 'ok', holder_verified_at: at(95) });   // made and verified before the 90 days shown: carried into the first
+  const okB = mk('ns_ok_b', 60, { holder_state: 'ok', holder_verified_at: at(10) });
+  const okC = mk('ns_ok_c', 25, { holder_state: 'ok', holder_verified_at: at(3) });
+  mk('ns_ok_d', 25, { holder_state: 'ok', holder_verified_at: at(3) });
+  mk('ns_ok_today', 4, { holder_state: 'ok', holder_verified_at: Date.now() - 1000 });
+  mk('ns_ok_nodate', 120, { holder_state: 'ok' });   // verified, with no day kept
+  mk('ns_pending', 20, { holder_state: 'pending', holder_verified_at: at(20) });   // a re-check under way: a user, not verified now
+  mk('ns_failed', 120, { holder_state: 'failed' });
+  mk('ns_none', 2, {});
+  mk('ns_deleted', 120, { holder_state: 'ok', holder_verified_at: at(30), deleted_at: at(2) });
+  const sys = mk('ns_system', 120, { holder_state: 'ok', holder_verified_at: at(40), system: 1 });
+  const member = mk('ns_member', 0, {});
+  // one post and one comment count; a private post, what hangs under it, and the site's own account's do not
+  const post = (uid, priv) => Number(db.prepare('INSERT INTO posts (user_id, text, created_at, private) VALUES (?,?,?,?)').run(uid, 'navstats post', at(1), priv).lastInsertRowid);
+  const pub = post(okB, 0), hid = post(okC, 1); post(sys, 0);
+  for (const [pid, uid] of [[pub, okC], [hid, okC], [pub, sys]]) db.prepare('INSERT INTO comments (post_id, user_id, text, created_at) VALUES (?,?,?,?)').run(pid, uid, 'navstats comment', at(1));
   const sid = 'tok_ns_' + randomBytes(10).toString('hex');
   db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, hashed) VALUES (?,?,?,?,1)').run(createHash('sha256').update(sid).digest('hex'), member, Date.now(), Date.now() + 864e5);
   const viewsTotal = rows.reduce((a, r) => a + r[2], 0);
-  SEED = { rows, viewsTotal, sid, first: dayOff(100) };
+  const byDay = new Map(rows.map((r) => [r[0], r]));
+  const own = (k) => byDay.get(dayOff(k)), ownViews = (k) => (own(k) ? own(k)[2] : null), ownPeople = (k) => (own(k) ? own(k)[1] : null);
+  const USERS = 10, VERIFIED = 6;
+  // the users line: today's accounts by the day each was made; the verified line: today's verified members by their last pass
+  const usersBy = (k) => 3 + (k <= 60) + 2 * (k <= 25) + (k <= 20) + (k <= 4) + (k <= 2) + (k <= 0);
+  const verBy = (k) => 1 + (k <= 10) + 2 * (k <= 3) + (k <= 0);
   check('the seeded server comes up', await boot(), slog.slice(-300));
 
-  const pr = await api('/api/presence?pid=navstatsprobe');
-  check('/api/presence answers { active, verified, views, viewsSince }: 6 verified (the deleted, the system account, the pending, the failed and the never-asked left out), every view since the first counted day',
-    pr.status === 200 && pr.j && Object.keys(pr.j).sort().join() === 'active,verified,views,viewsSince' && pr.j.active >= 1 && pr.j.verified === 6 && pr.j.views === viewsTotal && pr.j.viewsSince === dayOff(100), pr.text);
+  const KEYS = 'active,users,verified,views,viewsSince';
+  const p0 = await api('/api/presence?pid=navstatsscript');   // this suite's own fetch: a script, by its name
+  const pr = await api('/api/presence?pid=navstatsprobe', { ua: BROWSER_UA });
+  check('/api/presence answers { active, users, verified, views, viewsSince }: 10 users (the deleted and the site\'s own account left out; verified or not), 6 of them verified, every view since the first counted day',
+    pr.status === 200 && pr.j && Object.keys(pr.j).sort().join() === KEYS && pr.j.users === USERS && pr.j.verified === VERIFIED && pr.j.views === viewsTotal && pr.j.viewsSince === dayOff(100), pr.text);
+  const bots = [];
+  for (const ua of ['curl/8.4.0', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36', 'Mozilla/5.0 (Macintosh) Claude/1.0 Safari/537.36'])
+    bots.push((await api('/api/presence?pid=navstatsbot' + bots.length, { ua })).j.active);
+  check('  ...a person\'s browser is on the site; a script, curl, a crawler, a headless browser and the site\'s own checker are answered and counted as nobody',
+    p0.status === 200 && p0.j && p0.j.active === 0 && p0.j.users === USERS && pr.j.active === 1 && bots.every((n) => n === 1), JSON.stringify([p0.j && p0.j.active, pr.j.active, bots]));
   const one = ip();
   let last = null;
   for (let i = 0; i < 241; i++) last = await api('/api/presence', { ip: one });
   check('  ...and an address over its limit still gets the same answer (it is just not counted as present again)',
-    last.status === 200 && last.j && Object.keys(last.j).sort().join() === 'active,verified,views,viewsSince' && last.j.verified === 6 && last.j.views === viewsTotal, last.text);
+    last.status === 200 && last.j && Object.keys(last.j).sort().join() === KEYS && last.j.users === USERS && last.j.views === viewsTotal, last.text);
 
   const ss = await api('/api/site-stats');
   const j = ss.j || {};
-  check('/api/site-stats: { at, maxDays, now, visitors, views, verified }, public, never cached by the browser',
-    ss.status === 200 && Object.keys(j).sort().join() === 'at,maxDays,now,verified,views,visitors' && typeof j.at === 'number' && j.maxDays === 90 && /no-store/.test(ss.h('cache-control')), ss.status + ' ' + Object.keys(j).join());
-  check('  ...now: the live count, its window, and the same 6 verified and every view, with the day counting began',
-    j.now && Object.keys(j.now).sort().join() === 'active,activeWindowSec,verified,views,viewsSince' && j.now.active >= 1 && j.now.activeWindowSec === 75 && j.now.verified === 6 && j.now.views === viewsTotal && j.now.viewsSince === dayOff(100), JSON.stringify(j.now));
-  const vd = (j.visitors && j.visitors.days) || [], wd = (j.views && j.views.days) || [];
-  const byDay = new Map(rows.map((r) => [r[0], r]));
-  const exact = vd.length === 90 && wd.length === 90 && vd.every((d, i) => d[0] === dayOff(89 - i) && d[0] === wd[i][0] && (byDay.has(d[0]) ? d[1] === byDay.get(d[0])[1] && wd[i][1] === byDay.get(d[0])[2] : d[1] === null && wd[i][1] === null));
-  check('  ...visitors and views: one entry a day for the last 90 days (101 were counted), today last, each the day\'s own total — and the day with no record is null, never 0',
-    exact && j.visitors.since === dayOff(100) && j.views.since === dayOff(100) && j.visitors.today === today && vd[vd.length - 1][0] === today && vd.find((d) => d[0] === dayOff(5))[1] === null, JSON.stringify(vd.slice(-7)));
-  const ver = j.verified || {}, vdays = ver.days || [];
-  const cum = (d) => (vdays.find((x) => x[0] === d) || [])[1];
-  check('  ...verified: basis "last-pass", each of today\'s verified members on the day their wallet last passed, as a running total (the one from before the 90 days carried into the first), the one with no day counted apart',
-    ver.basis === 'last-pass' && ver.since === dayOff(95) && vdays.length === 90 && vdays[0][0] === dayOff(89) && vdays[0][1] === 1 && cum(dayOff(11)) === 1 && cum(dayOff(10)) === 2 && cum(dayOff(4)) === 2 && cum(dayOff(3)) === 4
-      && cum(dayOff(1)) === 4 && cum(today) === 5 && ver.undated === 1 && vdays.every((d, i) => i === 0 || d[1] >= vdays[i - 1][1]) && cum(today) + ver.undated === j.now.verified, JSON.stringify(vdays.slice(-12)) + ' undated ' + ver.undated);
-  const names = ['ns_ok_old', 'ns_ok_b', 'ns_member', 'ns_deleted', 'ns_system', 'navstatsprobe'];
+  check('/api/site-stats: { at, maxDays, today, now, views, history, undated, more, cloudflare }, public, never cached by the browser',
+    ss.status === 200 && Object.keys(j).sort().join() === 'at,cloudflare,history,maxDays,more,now,today,undated,views' && typeof j.at === 'number' && j.maxDays === 90 && j.today === today && /no-store/.test(ss.h('cache-control')), ss.status + ' ' + Object.keys(j).join());
+  check('  ...now: the live count, its window, and the same 10 users, 6 verified and every view, with the day counting began',
+    j.now && Object.keys(j.now).sort().join() === 'active,activeWindowSec,users,verified,views,viewsSince' && j.now.active === 1 && j.now.activeWindowSec === 75 && j.now.users === USERS && j.now.verified === VERIFIED && j.now.views === viewsTotal && j.now.viewsSince === dayOff(100), JSON.stringify(j.now));
+  check('  ...with no Cloudflare token the views are the site\'s own count and the answer says so: source "site", no Cloudflare days, no week',
+    JSON.stringify(j.views) === JSON.stringify({ since: dayOff(100), source: 'site', peopleSince: dayOff(100), cloudflare: null }) && j.cloudflare === null, JSON.stringify([j.views, j.cloudflare]));
+  const H = j.history || [], row = (k) => H.find((r) => r.d === dayOff(k)) || {};
+  const exact = H.length === 90 && H.every((r, i) => { const k = 89 - i; return Object.keys(r).join() === 'd,views,day,people,users,verified' && r.d === dayOff(k) && r.day === ownViews(k) && r.people === ownPeople(k) && r.views === sum(range(100, k), ownViews); });
+  check('  ...history: one row a day for the last 90 days (101 were counted), today last — the day\'s views and people, and the views in all up to it (what came before the 90 days carried in); the day with no record is null, never 0, and adds nothing',
+    exact && H[89].d === today && H[89].views === viewsTotal && row(5).day === null && row(5).people === null && row(5).views === row(6).views, JSON.stringify(H.slice(-7)));
+  check('  ...the users line: each of today\'s 10 accounts on the day it was made, as a running total (the three from before the 90 days carried into the first; the deleted one and the site\'s own on no day)',
+    H.length === 90 && H.every((r, i) => r.users === usersBy(89 - i)) && H[0].users === 3 && row(61).users === 3 && row(60).users === 4 && row(25).users === 6 && row(20).users === 7 && row(4).users === 8 && row(2).users === 9 && H[89].users === USERS,
+    JSON.stringify(H.filter((r, i) => !i || r.users !== H[i - 1].users).map((r) => [r.d, r.users])));
+  check('  ...the verified line: each of today\'s verified members on the day their wallet last passed, as a running total; the one with no day counted apart (undated), so the last day and it make the 6',
+    H.length === 90 && H.every((r, i) => r.verified === verBy(89 - i)) && H[0].verified === 1 && row(11).verified === 1 && row(10).verified === 2 && row(4).verified === 2 && row(3).verified === 4 && row(1).verified === 4 && H[89].verified === 5 && j.undated === 1
+      && H[89].verified + j.undated === j.now.verified, JSON.stringify(H.filter((r, i) => !i || r.verified !== H[i - 1].verified).map((r) => [r.d, r.verified])) + ' undated ' + j.undated);
+  const best = rows.reduce((b, r) => (!b || r[2] > b[2] ? r : b), null), busiest = rows.reduce((b, r) => (!b || r[1] > b[1] ? r : b), null);   // the earliest of equals
+  const wk = range(7, 1).map(own).filter(Boolean), l7 = range(6, 0).map(own).filter(Boolean);
+  const moreOwn = { viewsToday: ownViews(0), views7d: sum(range(6, 0), ownViews), views30d: sum(range(29, 0), ownViews), bestDay: { d: best[0], n: best[2] },
+    peopleToday: ownPeople(0), peopleAvg7: Math.round(wk.reduce((a, r) => a + r[1], 0) / wk.length), peopleAvgDays: 6, busiestDay: { d: busiest[0], n: busiest[1] },
+    pagesEach: Math.round(l7.reduce((a, r) => a + r[2], 0) / l7.reduce((a, r) => a + r[1], 0) * 10) / 10, membersToday: 1, users7d: 3, users30d: 6, posts: 1, comments: 1, botsLeftOut: 40 * rows.length };
+  check('  ...more: views today and in the past 7 and 30 days, the busiest day, people today, a day (the average of the six of the last seven whole days that have a record) and the most in a day, pages a person, new users, the one public post and comment a person made, the bots left out',
+    Object.keys(j.more || {}).join() === Object.keys(moreOwn).join() && !diff(j.more, moreOwn).length, diff(j.more, moreOwn).join(' · '));
+  const names = ['ns_ok_old', 'ns_ok_b', 'ns_member', 'ns_deleted', 'ns_system', 'navstatsprobe', 'navstats post', 'navstats comment'];
   check('  ...aggregates only: no name, no id, no per-person row anywhere in it', !names.some((n) => ss.text.includes(n)) && !/"(id|userId|username|user_id)"/.test(ss.text), names.filter((n) => ss.text.includes(n)).join());
   const two = ip();
   const codes = [];
@@ -265,22 +374,74 @@ try {
     codes.slice(0, 120).every((c) => c === 200) && codes[120] === 429 && r429.status === 429 && r429.h('retry-after') === '60' && (await api('/api/site-stats', { ip: '198.51.100.253' })).status === 200, codes.slice(118).join());
   const cfg = await api('/api/config');
   check('/api/config versions sitestats.js, so a deploy reaches the pop-up the moment it lands', cfg.j && cfg.j.assets && typeof cfg.j.assets['sitestats.js'] === 'string' && cfg.j.assets['sitestats.js'].length > 3, JSON.stringify(cfg.j && cfg.j.assets));
+  check('  ...and with no token set, nothing was asked of Cloudflare', cfSeen.length === 0 && !/\[cfstats\]/.test(slog), cfSeen.length + ' requests');
 
-  /* — the pill and the pop-up agree, and the charts are not made again on every ask: a member passes the check after the
-     pill's minute-long memo has read 6; the pop-up's first ask makes the charts with 7 and hands 7 to that memo — so the
-     next ask is the same answer (same `at`) and the pill says 7 too. (It used to compare its fresh 7 with the memo's 6 and
-     make the charts again on every ask, while the pill kept saying 6.) Then back as it was, on a fresh start. — */
+  /* — the pill and the pop-up agree, and the rows are not made again on every ask: an account comes back and a member passes
+     the check after the pill's minute-long memo has read 10 and 6; the pop-up's first ask makes the rows with 11 and 7 and
+     hands them to that memo — so the next ask is the same answer (same `at`) and the pill says 11 and 7 too. (It used to
+     compare its fresh count with the memo's and make the rows again on every ask, while the pill kept the old one.) Then
+     back as it was, on a fresh start. — */
   await halt();
   check('  (started again, for a fresh memo)', await boot(), slog.slice(-300));
   const p6 = await api('/api/presence');
   db.prepare("UPDATE users SET holder_state = 'ok' WHERE username = 'ns_pending'").run();
+  db.prepare("UPDATE users SET deleted_at = NULL WHERE username = 'ns_deleted'").run();
   const s1 = await api('/api/site-stats'), s2 = await api('/api/site-stats'), p7 = await api('/api/presence');
-  check('a member who passes the check while the pill\'s memo says 6: the pop-up says 7, asked twice it is the same answer (the charts made once), and the pill says 7 with it',
-    p6.j && p6.j.verified === 6 && s1.j && s1.j.now.verified === 7 && s2.j && s2.j.now.verified === 7 && s1.j.at === s2.j.at && p7.j && p7.j.verified === 7 && s1.j.verified.days[s1.j.verified.days.length - 1][1] + s1.j.verified.undated === 7,
-    JSON.stringify({ p6: p6.j && p6.j.verified, s1: s1.j && [s1.j.now.verified, s1.j.at], s2: s2.j && [s2.j.now.verified, s2.j.at], p7: p7.j && p7.j.verified }));
+  const lastOf = (r) => (r.j && r.j.history ? r.j.history[r.j.history.length - 1] : {});
+  check('an account that comes back and two members who pass the check while the pill\'s memo says 10 users, 6 verified: the pop-up says 11 and 8, asked twice it is the same answer (the rows made once), and the pill says 11 and 8 with it',
+    p6.j && p6.j.users === 10 && p6.j.verified === 6 && s1.j && s1.j.now.users === 11 && s1.j.now.verified === 8 && s2.j && s2.j.now.users === 11 && s2.j.now.verified === 8 && s1.j.at === s2.j.at && p7.j && p7.j.users === 11 && p7.j.verified === 8
+      && lastOf(s1).users === 11 && lastOf(s1).verified + s1.j.undated === 8,
+    JSON.stringify({ p6: p6.j && [p6.j.users, p6.j.verified], s1: s1.j && [s1.j.now.users, s1.j.now.verified, s1.j.at], s2: s2.j && [s2.j.now.users, s2.j.now.verified, s2.j.at], p7: p7.j && [p7.j.users, p7.j.verified] }));
   db.prepare("UPDATE users SET holder_state = 'pending' WHERE username = 'ns_pending'").run();
+  db.prepare("UPDATE users SET deleted_at = ? WHERE username = 'ns_deleted'").run(at(2));
   await halt();
-  check('  (started again, as seeded)', await boot(), slog.slice(-300));
+
+  /* — Cloudflare. First a token it refuses: nothing changes, and the log says why once, without the token. — */
+  const untilSrv = async (f, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await f(); if (v) return v; await sleep(250); } return null; };
+  check('  (started again, with a Cloudflare token it refuses)', await boot(CF_ENV), slog.slice(-300));
+  const said = await untilSrv(() => /\[cfstats\] /.test(slog));
+  const f1 = await api('/api/site-stats');
+  check('a read Cloudflare refuses changes nothing: the views stay the site\'s own (source "site", no week), the log says what Cloudflare said, once, and never the token',
+    !!said && /\[cfstats\] Cloudflare said: Authentication error \(stand-in\)/.test(slog) && (slog.match(/\[cfstats\]/g) || []).length === 1 && !slog.includes(CF_TOKEN) && f1.j && f1.j.views.source === 'site' && f1.j.cloudflare === null && f1.j.now.views === viewsTotal
+      && cfSeen.length === 1 && cfSeen[0].path === '/zones' && db.prepare('SELECT COUNT(*) n FROM cf_daily').get().n === 0, slog.split('\n').filter((l) => /cfstats/.test(l)).join(' | ').replace(CF_TOKEN, '<THE TOKEN>') + ' · ' + cfSeen.length + ' asks');
+  await halt();
+
+  /* — then one it accepts — */
+  cfMode = 'ok'; cfSeen.length = 0;
+  check('  (started again, with Cloudflare answering)', await boot(CF_ENV), slog.slice(-300));
+  const c = await untilSrv(async () => { const r = await api('/api/site-stats'); return r.j && r.j.views && r.j.views.source !== 'site' ? r : null; });
+  const cj = (c && c.j) || { now: {}, views: {}, more: {}, history: [] };
+  const asks = cfSeen.filter((r) => r.path === '/graphql'), zones = cfSeen.filter((r) => r.path === '/zones');
+  check('the server asks Cloudflare by the token alone, under the site\'s own name: the zone found by the site\'s domain (www.navstats.test, then navstats.test), then three questions',
+    zones.map((r) => r.name).join() === 'www.navstats.test,navstats.test' && asks.length === 3 && cfSeen.every((r) => r.auth === 'Bearer ' + CF_TOKEN && r.ua === 'JustSendIt/1.0 (+https://sendrh.com)'), JSON.stringify(cfSeen.map((r) => [r.method, r.path, r.name, r.ua])));
+  const dims = [...new Set(asks.flatMap((r) => [...r.q.matchAll(/dimensions\{(?:k:)?([A-Za-z]+)\}/g)].map((m) => m[1])))].sort();
+  check('  ...totals only: every per-request question carries the people filter (a page, answered 200 or 304, to a browser; no crawler, headless browser or script), and none asks for an address, a query string or a user agent — only the day, the country, the device, the browser family and the page',
+    asks.filter((r) => /httpRequestsAdaptiveGroups/.test(r.q)).length === 2 && asks.every((r) => (r.q.match(/httpRequestsAdaptiveGroups\(/g) || []).length === (r.q.match(/requestSource:"eyeball",edgeResponseContentTypeName:"html",edgeResponseStatus_in:\[200,304\]/g) || []).length)
+      && asks.some((r) => /userAgent_notlike:"%bot%"/.test(r.q) && /userAgent_notlike:"%Headless%"/.test(r.q) && /userAgentBrowser_notin:\["ChromeHeadless","Unknown","Curl"\]/.test(r.q))
+      && dims.join() === 'clientCountryName,clientDeviceType,clientRequestPath,date,userAgentBrowser' && !asks.some((r) => /clientIP|clientRequestQuery|clientRequestReferer|dimensions\{[^}]*userAgent\b[^B]/.test(r.q)), dims.join());
+  const cfTotal = sum(range(CF_FIRST, CF_LAST), cfN) + ownViews(1) + ownViews(0);
+  const dayV = (k) => (k >= CF_LAST ? cfN(k) : ownViews(k));
+  check('its days become the views: Cloudflare\'s count for every day it has (from the first day it served a person, 130 days ago), the site\'s own for the two it has not — source "both", and the pill says the same',
+    c && cj.now.views === cfTotal && cj.now.viewsSince === dayOff(CF_FIRST) && JSON.stringify(cj.views) === JSON.stringify({ since: dayOff(CF_FIRST), source: 'both', peopleSince: dayOff(100), cloudflare: { from: dayOff(CF_FIRST), to: dayOff(CF_LAST), days: CF_FIRST - CF_LAST + 1 } })
+      && (await api('/api/presence')).j.views === cfTotal, JSON.stringify([cj.now, cj.views, cfTotal]));
+  const CH = cj.history, crow = (k) => CH.find((r) => r.d === dayOff(k)) || {};
+  check('  ...a day\'s views are the exact filter\'s for the past 28 days (the past week\'s own read over the wider one), the daily rollup\'s people before that — a browser family that is not a person\'s left out — and the day the site has no record of has Cloudflare\'s views and still no people',
+    CH.length === 90 && CH.every((r, i) => { const k = 89 - i; return r.day === dayV(k) && r.people === ownPeople(k) && r.views === sum(range(CF_FIRST, k), dayV) && r.users === usersBy(k) && r.verified === verBy(k); })
+      && crow(40).day === 25 && crow(10).day === 41 && crow(5).day === 55 && crow(5).people === null && crow(1).day === ownViews(1) && crow(0).day === ownViews(0) && CH[89].views === cfTotal, JSON.stringify(CH.slice(-8)));
+  const moreCf = { ...moreOwn, viewsToday: ownViews(0), views7d: sum(range(6, 0), dayV), views30d: sum(range(29, 0), dayV), bestDay: { d: dayOff(6), n: 56 },
+    botsLeftOut: 80 + sum(range(CF_FIRST, CF_LAST), (k) => cfRoll(k) + 66 - cfN(k)) };
+  check('  ...more: the views by Cloudflare\'s days, the people still by the site\'s own, and the bots left out are Cloudflare\'s page views that were not a person\'s plus the site\'s own for its two days',
+    !diff(cj.more, moreCf).length, diff(cj.more, moreCf).join(' · '));
+  const wantCf = { views24h: 77, week: { from: dayOff(6), to: today, views: 400, visits: 250,
+    countries: [{ k: 'US', n: 200 }, { k: 'DE', n: 90 }, { k: 'GB', n: 40 }, { k: 'other', n: 70 }], devices: [{ k: 'desktop', n: 300 }, { k: 'mobile', n: 90 }, { k: 'tablet', n: 10 }],
+    browsers: [{ k: 'Chrome', n: 250 }, { k: 'MobileSafari', n: 100 }, { k: 'Firefox', n: 30 }, { k: 'other', n: 20 }], pages: [{ k: '/', n: 150 }, { k: '/market', n: 80 }, { k: '/wall', n: 30 }, { k: 'other', n: 140 }] } };
+  check('  ...and its past week, folded for everyone: each list adds up to the week\'s views; a country of 4 views, an unknown one and Tor are under "other", and so are a profile, a ticket, the hidden page and a headless browser — never named',
+    cj.cloudflare && typeof cj.cloudflare.asOf === 'number' && !diff(cj.cloudflare, wantCf).length && !/ns_ok_b|SID123|\/dex|"FR"|"XX"|"T1"|HeadlessChrome/.test(c.text) && !c.text.includes(CF_TOKEN)
+      && ['countries', 'devices', 'browsers', 'pages'].every((k) => cj.cloudflare.week[k].reduce((a, r) => a + r.n, 0) === 400), JSON.stringify(cj.cloudflare).slice(0, 500));
+  const kept = db.prepare('SELECT COUNT(*) n, SUM(people IS NOT NULL) p, MIN(day) first, MAX(day) last FROM cf_daily').get(), zero = db.prepare('SELECT rollup, pageviews, uniques, people FROM cf_daily WHERE day = ?').get(dayOff(CF_FIRST + 1));
+  check('  ...kept by day in cf_daily, so the count outlives Cloudflare\'s year: 130 days, the exact count on the 27 it still has the requests for, and the day of bots only kept as 0 people (and not where the views begin)',
+    kept.n === 130 && kept.p === 27 && kept.first === dayOff(CF_FIRST + 1) && kept.last === dayOff(CF_LAST) && zero && zero.rollup === 0 && zero.pageviews === 66 && zero.uniques === 30 && zero.people === null && !slog.includes(CF_TOKEN), JSON.stringify([kept, zero]));
+  SEED = { rows, views: cfTotal, since: dayOff(CF_FIRST), users: USERS, verified: VERIFIED, sid, history: CH, more: cj.more, peopleSince: dayOff(100) };
 } catch (e) {
   console.error('ERROR', e && e.stack);
   check('the server part ran to the end', false, e && e.message);
@@ -336,7 +497,7 @@ async function startChrome() {
   session = (await cdp('Target.attachToTarget', { targetId: t.targetId, flatten: true }, null)).sessionId;
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
 }
-const KEYS = { Tab: 9, Escape: 27, Enter: 13 };
+const KEYS = { Tab: 9, Escape: 27, Enter: 13, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
 async function press(k, mods = 0) {
   const base = { key: k, code: k, windowsVirtualKeyCode: KEYS[k], nativeVirtualKeyCode: KEYS[k], modifiers: mods };
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(k === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
@@ -350,7 +511,7 @@ async function open(w, who) {
   await cdp('Emulation.setTouchEmulationEnabled', w < 768 ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });   // a phone: pointer coarse, the 44px controls
   await cdp('Page.navigate', { url: B + '/wall' });
   await until('document.readyState === "complete" && !!document.getElementById("nav-live")');
-  const painted = await until('document.querySelector("#nav-live.is-live") && /\\d/.test(document.querySelector(".nav-live-vn").textContent)', 8000);
+  const painted = await until('document.querySelector("#nav-live.is-live") && /\\d/.test(document.querySelector(".nav-live-un").textContent)', 8000);
   if (who === 'in') await until('window.AUTH && AUTH.user && document.querySelector(".profile-link")', 6000);
   await sleep(500);   // the balances pill and the bell settle; nav.js re-fits on its own
   return !!painted;
@@ -370,7 +531,7 @@ const BAR = `(() => {
     entry: vis(document.querySelector('.nav-stats-open')) || null, text: l ? l.innerText.replace(/\\s+/g, ' ').trim() : '', label: l ? l.getAttribute('aria-label') : '',
     tag: l && l.tagName, type: l && l.getAttribute('type'), pop: l && l.getAttribute('aria-haspopup'), tip: l && l.getAttribute('data-tip'), title: l && l.getAttribute('title') };
 })()`;
-// the dialog as a reader meets it: its parts, its charts, the floor, the edges, the controls
+// the dialog as a reader meets it: its parts, its chart, the floor, the edges, the controls
 const POP = `(() => {
   const root = document.getElementById('full-view'), d = root && root.querySelector('.cf-dialog'), stage = root && root.querySelector('.cf-stage');
   const probe = document.createElement('span'); probe.style.fontSize = 'var(--text-floor)'; document.body.appendChild(probe);
@@ -384,20 +545,30 @@ const POP = `(() => {
     if ([...el.childNodes].some((x) => x.nodeType === 3 && x.textContent.trim()) && parseFloat(getComputedStyle(el).fontSize) < floor - 0.5) small.push((el.className || el.tagName) + ' ' + getComputedStyle(el).fontSize);
     if (el.matches('button, summary, a[href]') && (r.height < 43.5)) tiny.push((el.className || el.tagName) + ' ' + Math.round(r.height));
   }
-  const cards = [...root.querySelectorAll('.ss-card')].map((c) => {
-    const svg = c.querySelector('svg.ss-svg');
-    return { id: c.className, h3: (c.querySelector('h3') || {}).textContent, num: (c.querySelector('.ss-num') || {}).textContent, unit: (c.querySelector('.ss-unit') || {}).textContent, what: (c.querySelector('.ss-what') || {}).textContent,
-      meta: [...c.querySelectorAll('.ss-meta, .ss-undated')].map((m) => m.textContent).join(' | '), svgW: svg ? Math.round(svg.getBoundingClientRect().width) : 0, cardW: Math.round(c.getBoundingClientRect().width), label: svg && svg.getAttribute('aria-label'),
-      bars: svg ? svg.querySelectorAll('rect.ss-bar').length : 0, barsTitled: svg ? [...svg.querySelectorAll('rect.ss-bar')].every((b) => b.querySelector('title') && b.querySelector('title').textContent.length > 5) : false,
-      hits: svg ? [...svg.querySelectorAll('rect.ss-hit')].map((h) => h.querySelector('title') ? h.querySelector('title').textContent : '') : [], line: !!(svg && svg.querySelector('path.ss-line')),
-      todayBar: svg && svg.querySelector('rect.ss-bar.is-today') ? svg.querySelector('rect.ss-bar.is-today title').textContent : null, none: svg ? [...svg.querySelectorAll('rect.ss-bar.is-none title')].map((t) => t.textContent) : [],
-      y: [...c.querySelectorAll('.ss-y span')].map((s) => s.textContent), x: [...c.querySelectorAll('.ss-x > span')].map((s) => s.textContent), xRows: (() => { const t = [...c.querySelectorAll('.ss-x > span')].map((s) => Math.round(s.getBoundingClientRect().top)); return new Set(t).size; })(),
-      broken: [...c.querySelectorAll('.ss-nb')].filter((e) => e.getClientRects().length > 1).map((e) => e.textContent), metas: [...c.querySelectorAll('.ss-meta')].map((m) => m.textContent), colHead: (c.querySelector('thead th:last-child') || {}).textContent, summary: (c.querySelector('details > summary') || {}).textContent, sumTip: c.querySelector('details > summary') && c.querySelector('details > summary').getAttribute('data-tip') };
-  });
+  const q = (sel, from) => [...(from || root).querySelectorAll(sel)], tx = (e) => (e ? e.textContent.replace(/\\s+/g, ' ').trim() : null), one = (sel, from) => (from || root).querySelector(sel);
+  const chart = one('.ss-chart'), svg = one('.ss-svg'), card = one('.ss-trend'), KEYS = ['views', 'day', 'people', 'users', 'verified'];
   const lb = d.getAttribute('aria-labelledby');
   return { open: !root.hidden, role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), title: lb && document.getElementById(lb) ? document.getElementById(lb).textContent : null, inside: root.contains(document.activeElement),
-    xTip: (root.querySelector('.cf-x') || {}).getAttribute && root.querySelector('.cf-x').getAttribute('data-tip'), cards, wall: (root.querySelector('a.ss-wall') || {}).getAttribute && root.querySelector('a.ss-wall').getAttribute('href'),
-    note: (root.querySelector('.ss-note') || {}).textContent, doc: document.documentElement.scrollWidth, iw: innerWidth, stageSW: stage.scrollWidth, stageCW: stage.clientWidth, floor, cols: getComputedStyle(root.querySelector('.ss-cards')).gridTemplateColumns.split(' ').length, small: small.slice(0, 6), out: out.slice(0, 6), tiny: tiny.slice(0, 6) };
+    xTip: (root.querySelector('.cf-x') || {}).getAttribute && root.querySelector('.cf-x').getAttribute('data-tip'),
+    top: q('.ss-big').map((b) => [tx(one('.ss-num', b)), tx(one('.ss-unit', b))]), cards: q('.ss-card').map((c) => [c.className.replace('ss-card ', ''), tx(one('h3', c))]),
+    rows: q('.ss-row').map((r) => [tx(one('.ss-row-l', r)), tx(one('.ss-row-n', r))]), keys: q('.ss-row .ss-key').map((k) => getComputedStyle(k).backgroundColor),
+    strokes: KEYS.map((k) => { const l = one('.ss-l--' + k); return l ? getComputedStyle(l).stroke : null; }), lines: KEYS.map((k) => q('.ss-l--' + k).map((l) => l.getAttribute('points').trim().split(' ').length)),
+    chart: chart && { role: chart.getAttribute('role'), tab: chart.getAttribute('tabindex'), min: chart.getAttribute('aria-valuemin'), max: chart.getAttribute('aria-valuemax'), now: chart.getAttribute('aria-valuenow'), text: chart.getAttribute('aria-valuetext'),
+      tip: chart.getAttribute('data-tip'), label: chart.getAttribute('aria-label'), w: Math.round(svg.getBoundingClientRect().width), h: Math.round(svg.getBoundingClientRect().height), cardW: Math.round(card.getBoundingClientRect().width) },
+    x: q('.ss-x > span').map(tx), xRows: new Set(q('.ss-x > span').map((e) => Math.round(e.getBoundingClientRect().top))).size, broken: q('.ss-nb').filter((e) => e.getClientRects().length > 1).map(tx),
+    day: tx(one('.ss-day-d')), hint: one('.ss-day-hint') && !one('.ss-day-hint').hidden ? tx(one('.ss-day-hint')) : null, mark: !one('.ss-mark').classList.contains('is-off'),
+    summaries: q('details > summary').map((e) => [tx(e), (e.getAttribute('data-tip') || '').length]), notes: q('.ss-notes li').map(tx),
+    stats: q('.ss-group').map((g) => [tx(one('h4', g)), q('.ss-stat', g).map((st) => [tx(one('dt', st)), tx(one('dd b', st)), tx(one('dd span', st))])]),
+    cfWhat: tx(one('.ss-cf .ss-what')), cfMeta: tx(one('.ss-cf .ss-meta')),
+    shares: q('.ss-share').map((sh) => [tx(one('h4', sh)), q('li', sh).map((li) => [tx(one('.ss-share-k', li)), tx(one('.ss-share-n', li)), tx(one('.sr-only', li)), one('.ss-share-fg', li).getAttribute('width')])]),
+    wall: (root.querySelector('a.ss-wall') || {}).getAttribute && root.querySelector('a.ss-wall').getAttribute('href'), note: tx(one('.ss-note')),
+    doc: document.documentElement.scrollWidth, iw: innerWidth, stageSW: stage.scrollWidth, stageCW: stage.clientWidth, floor, small: small.slice(0, 6), out: out.slice(0, 6), tiny: tiny.slice(0, 6) };
+})()`;
+// the day the chart shows now: the rows, the line under it, the mark, what a screen reader is told
+const PICKED = `(() => {
+  const r = document.getElementById('full-view'), c = r.querySelector('.ss-chart');
+  return { day: r.querySelector('.ss-day-d').textContent, hint: !r.querySelector('.ss-day-hint').hidden, rows: [...r.querySelectorAll('.ss-row-n')].map((e) => e.textContent), now: Number(c.getAttribute('aria-valuenow')),
+    text: c.getAttribute('aria-valuetext'), mark: !r.querySelector('.ss-mark').classList.contains('is-off'), focus: document.activeElement === c };
 })()`;
 
 if (!SEED) notes.push('skipping the browser checks: the seeded server did not come up');
@@ -414,7 +585,9 @@ else if (!CHROME) {
   if (up) {
     try {
       const short = (n) => shortNum ? shortNum(n) : String(n);
-      const longDay = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+      const longDay = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });   // 'Oct 13, 2026'
+      const shortDay = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const whole = (n) => n.toLocaleString('en-US');
       /* — the bar, every width, signed out and in — */
       const bars = [];
       // up to 1440, and the wide screens where the open row of links has room for no count (the review found no way in at all
@@ -441,18 +614,18 @@ else if (!CHROME) {
         // one fewer); wherever it is seen, signed in or out, it is right
         icons.length >= 1 && !badIcon.length && bars.concat(probe).filter((b) => !b.icon && b.ico).length === 0, JSON.stringify(badIcon.concat(icons.length ? [] : bars.concat(probe).filter((b) => b.w >= 1600).map((b) => b.who + '@' + b.w + ' ' + b.cls))).slice(0, 400));
       const shown = bars.filter((b) => b.more), snug = bars.filter((b) => b.pill && !b.icon && !b.more && b.w > 700);
-      const badShown = shown.filter((b) => b.tiers.includes('is-snug') || !/· ✓ \d+ verified · [\d.]+[KMB]? views$/.test(b.text));
+      const badShown = shown.filter((b) => b.tiers.includes('is-snug') || !/Sending it · \d+ users · [\d.]+[KMB]? views$/.test(b.text) || /✓|verified/.test(b.text));
       const badSnug = snug.filter((b) => !b.tiers.includes('is-snug') || b.needed !== true);
-      check('  ...the new numbers are shown where there is room ("· ✓ 6 verified · 2.8K views"), and where there is not the bar is .is-snug — only when it is needed (without it the bar would not hold)',
+      check('  ...the totals are shown where there is room ("· 10 users · 5.1K views", no ✓ and no "verified"), and where there is not the bar is .is-snug — only when it is needed (without it the bar would not hold)',
         shown.length >= 4 && snug.length >= 1 && !badShown.length && !badSnug.length, 'shown ' + shown.map((b) => b.who + '@' + b.w).join(',') + ' snug ' + snug.map((b) => b.who + '@' + b.w + ':' + b.needed).join(',') + ' bad ' + JSON.stringify(badShown.concat(badSnug)).slice(0, 300));
       const order = bars.filter((b) => b.tiers.length && b.tiers[0] !== 'is-snug');
       check('  ....is-snug is always the first tier on: no later tier without it', !order.length, order.map((b) => b.who + '@' + b.w + ' ' + b.tiers.join(' ')).join(' | '));
       const noWay = bars.filter((b) => !b.pill && !b.entry);
       check('  ...always exactly one way in: wherever the pill is not in the bar, the menu holds 📊 Site numbers; where it is (whole or as 📊), the menu does not', !noWay.length && bars.filter((b) => b.pill && b.entry).length === 0, noWay.map((b) => b.who + '@' + b.w + ' ' + b.cls).join());
       const p = bars.find((b) => b.who === 'out' && b.w === 1280);
-      const wantLabel = new RegExp('^\\d+ (person|people) Sending it right now, 6 verified members, ' + SEED.viewsTotal.toLocaleString('en-US').replace(/,/g, ',') + ' page views since ' + longDay(SEED.first) + '$');
-      check('the pill is a button (type="button", aria-haspopup="dialog") with a description and no title, named by all three numbers in words; its words say ' + '"✓ 6 verified · ' + short(SEED.viewsTotal) + ' views"',
-        p && p.tag === 'BUTTON' && p.type === 'button' && p.pop === 'dialog' && p.tip && p.tip.length >= 8 && !p.title && wantLabel.test(p.label) && p.text.endsWith('✓ 6 verified · ' + short(SEED.viewsTotal) + ' views'), p && JSON.stringify({ label: p.label, text: p.text, tip: p.tip }));
+      const wantLabel = new RegExp('^\\d+ (person|people) Sending it right now, ' + SEED.users + ' users, ' + whole(SEED.views) + ' page views since ' + longDay(SEED.since) + '$');
+      check('the pill is a button (type="button", aria-haspopup="dialog") with a description and no title, named by all three numbers in words; its words say "' + SEED.users + ' users · ' + short(SEED.views) + ' views"',
+        p && p.tag === 'BUTTON' && p.type === 'button' && p.pop === 'dialog' && p.tip && p.tip.length >= 8 && !p.title && wantLabel.test(p.label) && p.text.endsWith('Sending it · ' + SEED.users + ' users · ' + short(SEED.views) + ' views'), p && JSON.stringify({ label: p.label, text: p.text, tip: p.tip }));
 
       /* — the first answer. Before it the numbers are "·", each in about the room its real number takes, so the new numbers
          show before it only where they still show after it. (With bare "·" the bar was measured ~12px narrower than it would
@@ -479,15 +652,15 @@ else if (!CHROME) {
         while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (await moreAt(mid)) hi = mid; else lo = mid; }
         return hi;
       };
-      const beforeLive = await ev('!document.querySelector("#nav-live.is-live") && document.querySelector(".nav-live-vn").textContent === "·"');
+      const beforeLive = await ev('!document.querySelector("#nav-live.is-live") && document.querySelector(".nav-live-un").textContent === "·"');
       const tBefore = await narrowest();
       fetchMode = 'pass';
       while (held.length) await cdp('Fetch.continueRequest', { requestId: held.shift() }).catch(() => {});
       await cdp('Fetch.disable');
-      const answered = await until('document.querySelector("#nav-live.is-live") && /\\d/.test(document.querySelector(".nav-live-vn").textContent)', 8000);
+      const answered = await until('document.querySelector("#nav-live.is-live") && /\\d/.test(document.querySelector(".nav-live-un").textContent)', 8000);
       await sleep(300);
       const tAfter = await narrowest();
-      check('the new numbers never show and then vanish when the first answer comes: before it they show from ' + tBefore + 'px, after it from ' + tAfter + 'px (signed in) — never from a narrower width before than after',
+      check('the totals never show and then vanish when the first answer comes: before it they show from ' + tBefore + 'px, after it from ' + tAfter + 'px (signed in) — never from a narrower width before than after',
         beforeLive && !!answered && tBefore !== null && tAfter !== null && tBefore >= tAfter - 1, JSON.stringify({ beforeLive, answered: !!answered, tBefore, tAfter }));
 
       /* — a re-fit (a resize) on a long page scrolled down: the bar is measured again and the page stays where it was — */
@@ -525,11 +698,14 @@ else if (!CHROME) {
       check('a fresh load of /about#og-rules (1024, 1280 and 1600 px; signed out and in) ends with that section at the top of the screen, under the bar — not stopped short by the bar\'s fitting',
         landed.every((l) => l.top !== null && l.top >= 0 && l.top <= 220 && l.y > 1000), JSON.stringify(landed));
 
-      /* — the pop-up: Enter on the pill at 1280, the menu's 📊 Site numbers at 390 (signed in) and 320 — */
-      const visDays = SEED.rows.filter((r) => r[0] >= new Date(Date.parse(today + 'T00:00:00Z') - 89 * 864e5).toISOString().slice(0, 10));
-      const maxPeople = Math.max(...visDays.map((r) => r[1])), maxViews = Math.max(...visDays.map((r) => r[2]));
-      // …and at 641 (the tablet width the cards once went two to a row, too narrow for their charts), and where the open row
-      // shows the pill as 📊 alone (Enter on it)
+      /* — the pop-up: Enter on the pill at 1280, the menu's 📊 Site numbers at 390 (signed in) and 320; at 641 (a tablet), and
+         where the open row shows the pill as 📊 alone (Enter on it). The server is the one with Cloudflare answering. — */
+      const HIST = SEED.history, M = SEED.more, LAST = HIST[HIST.length - 1];
+      const NONE = ['not counted yet', 'no record', 'no record', '—', '—'], SAID = ['views in all', 'views in the day', 'people in the day', 'users', 'verified members'];
+      const vals = (r) => [r.views, r.day, r.people, r.users, r.verified];
+      const cells = (r) => vals(r).map((v, n) => (v == null ? NONE[n] : whole(v)));
+      const whenOf = (r) => longDay(r.d) + (r.d === today ? ' (today so far)' : '');
+      const spoken = (r) => whenOf(r) + ': ' + vals(r).map((v, n) => (v == null ? SAID[n] + ' ' + NONE[n] : whole(v) + ' ' + SAID[n])).join(', ');
       const iconAt = bars.find((b) => b.icon && b.who === 'in') || bars.find((b) => b.icon);
       const WALK = [[1280, 'out', 'pill'], [390, 'in', 'menu'], [320, 'out', 'menu'], [641, 'out', 'pill']].concat(iconAt ? [[iconAt.w, iconAt.who, 'pill']] : []);
       for (const [w, who, how] of WALK) {
@@ -538,44 +714,79 @@ else if (!CHROME) {
         const asIcon = how === 'pill' && (await ev('document.querySelector("nav.nav").classList.contains("is-tight") && !!(document.querySelector("#nav-live .nav-live-ico") || { getClientRects: () => [] }).getClientRects().length'));
         if (how === 'pill') { await ev('document.getElementById("nav-live").focus(), true'); await press('Enter'); }
         else { await ev('document.getElementById("nav-toggle").click(), true'); await until('document.getElementById("nav-menu").classList.contains("open")', 3000); await ev('document.querySelector(".nav-stats-open").click(), true'); }
-        const ready = await until('document.querySelector("#full-view:not([hidden]) .ss-cards")', 8000);
+        const ready = await until('document.querySelector("#full-view:not([hidden]) .ss-chart")', 8000);
         const s = ready ? await ev(POP) : null;
         const tag = w + 'px' + (who === 'in' ? ', signed in' : '') + (how === 'pill' ? (asIcon ? ' (Enter on the pill, a 📊 alone in the open row)' : ' (Enter on the pill)') : ' (📊 Site numbers in the menu)');
         check('at ' + tag + ': it opens as a modal dialog labelled "Just Send It, in numbers", with focus inside it and a described ✕',
           s && s.open && s.role === 'dialog' && s.modal === 'true' && s.title === 'Just Send It, in numbers' && s.inside && s.xTip && s.xTip.length > 10, s && JSON.stringify({ role: s.role, modal: s.modal, title: s.title, inside: s.inside }));
         if (!s) continue;
-        const [c1, c2, c3] = s.cards;
-        check('  ...three cards in order — Sending it, Verified members, Views — each with its number now: the live count, 6, and every view', s.cards.length === 3 && c1.h3 === 'Sending it' && c2.h3 === 'Verified members' && c3.h3 === 'Views'
-          && /^\d+$/.test(c1.num) && c1.unit === 'right now' && c2.num === '6' && c2.unit === 'now' && c3.num === SEED.viewsTotal.toLocaleString('en-US') && c3.unit === 'since ' + longDay(SEED.first), JSON.stringify(s.cards.map((c) => [c.h3, c.num, c.unit])));
-        check('  ...the three charts drawn from the answer: 90 bars of people and of views (the missing day a marked stub, never a 0), the verified step line, every bar and every day titled; today says "today so far"',
-          c1.bars === 90 && c3.bars === 90 && c1.barsTitled && c3.barsTitled && c2.line && c1.hits.length === 90 && c2.hits.length === 90 && c3.hits.length === 90 && [c1, c2, c3].every((c) => c.hits.every((t) => t.length > 5))
-            && c1.none.length === 1 && /no record — the site counted nothing that day/.test(c1.none[0]) && /\(today so far\): \d+ (people|person)$/.test(c1.todayBar) && /\(today so far\): [\d,]+ views?$/.test(c3.todayBar)
-            && /\(today so far\): 5 of today’s verified members had last passed the check by then$/.test(c2.hits[89]), JSON.stringify({ b: [c1.bars, c3.bars], none: c1.none, today: [c1.todayBar, c3.todayBar, c2.hits[89]] }));
-        check('  ...the verified line never calls a day\'s step that day\'s count: every day "N of today\'s verified members had last passed the check by then", and its table\'s column says the same',
-          c2.hits.length === 90 && c2.hits.every((t) => /^\d{1,2} [A-Z][a-z]{2,3}( \(today so far\))?: \d+ of today’s verified members had last passed the check by then$/.test(t)) && c2.colHead === 'Of today’s verified members, passed by this day',
-          JSON.stringify({ some: c2.hits.slice(-2), col: c2.colHead }));
-        check('  ...every note is a sentence with a capital (the Views card\'s is "The last 90 days shown."), and the people are counted once per network and browser a day',
-          [c1, c2, c3].every((c) => c.metas.every((m) => /^[A-Z]/.test(m))) && c3.metas.join() === 'The last 90 days shown.' && c1.metas.some((m) => m.includes('once per network and browser a day (a phone that changes network counts twice), bots left out')),
-          JSON.stringify([c1.metas, c3.metas]));
-        check('  ...a date, or "today so far", is never broken inside, and each chart has room: ' + (s.cols === 1 ? 'one card a row' : s.cols + ' cards a row') + ', the charts ' + s.cards.map((c) => c.svgW).join('/') + 'px wide',
-          [c1, c2, c3].every((c) => !c.broken.length && c.svgW >= Math.min(280, w - 120)) && (w >= 900 || s.cols === 1 || s.cards.every((c) => c.svgW >= 280)) && (w !== 641 || (s.cols === 1 && [c1, c2, c3].every((c) => c.xRows === 1))),
-          JSON.stringify({ cols: s.cols, w: s.cards.map((c) => [c.svgW, c.cardW]), broken: s.cards.map((c) => c.broken), rows: s.cards.map((c) => c.xRows) }));
-        check('  ...each scale labelled from the same numbers: the highest day on the y side (0 at the baseline), the first and last days under it, the chart as wide as its card',
-          c1.y.join() === maxPeople + ',0' && c3.y.join() === maxViews + ',0' && c2.y.join() === '5,0' && /today so far$/.test(c1.x[c1.x.length - 1]) && c1.x.length === 2 && [c1, c2, c3].every((c) => c.svgW > c.cardW * 0.45 && c.svgW <= c.cardW),
-          JSON.stringify({ y: [c1.y, c2.y, c3.y], x: c1.x, w: s.cards.map((c) => [c.svgW, c.cardW]) }));
-        check('  ...what each counts, in a sentence: when counting began (from the data), that the last 90 days are shown, and that the verified line is each member from the day their wallet last passed — not the count on past days',
-          /^Right now counts the people with the site open in the last minute or so; the chart counts the different people who opened a page each day\.$/.test(c1.what) && c1.meta.includes('Since ' + longDay(SEED.first) + ', when the site began counting') && /the last 90 days shown/.test(c1.meta)
-            && /On the line, each is counted from the day their wallet last passed it\.$/.test(c2.what) && /it is not a record of the count on past days/.test(c2.meta) && /1 verified member has no recorded day and is not in the line\./.test(c2.meta)
-            && c3.what.startsWith('Pages opened by people since ' + longDay(SEED.first) + ', when the site began counting') && /summary|Show the numbers/.test(c1.summary) && c1.sumTip,
-          JSON.stringify([c1.what, c1.meta, c2.what, c2.meta, c3.what]).slice(0, 500));
-        check('  ...the foot: the way to the Wall, and how the numbers were counted', s.wall === '/wall' && /^Counted by this site from its own records — no tracker, no third party\./.test(s.note));
+        check('  ...first the pill\'s three numbers, large — on the site now, ' + SEED.users + ' users, every view since the day Cloudflare first served a person — then three cards: Day by day, More numbers, The past week',
+          s.top.length === 3 && /^\d+$/.test(s.top[0][0]) && s.top[0][1] === 'on the site now' && s.top[1].join() === SEED.users + ',users' && s.top[2][0] === whole(SEED.views) && s.top[2][1] === 'views since ' + longDay(SEED.since)
+            && JSON.stringify(s.cards) === JSON.stringify([['ss-trend', 'Day by day'], ['ss-more', 'More numbers'], ['ss-cf', 'The past week']]), JSON.stringify([s.top, s.cards]));
+        check('  ...the chart\'s rows read today so far: views in all, views in the day, people in the day, users, verified members — each beside the colour of its line, five different colours',
+          JSON.stringify(s.rows) === JSON.stringify(['Views, all time', 'Views in the day', 'People in the day', 'Users', 'Verified members'].map((l, n) => [l, cells(LAST)[n]])) && new Set(s.strokes).size === 5 && s.strokes.every((c, n) => c && c === s.keys[n])
+            && s.day === 'Today so far' && s.hint === '· each line on its own scale · pick a day' && !s.mark, JSON.stringify([s.rows, s.strokes, s.keys, s.day, s.hint]));
+        check('  ...five lines drawn from the answer, one point a day: 90 for the views, the day\'s views, the users and the verified; the people line broken at the day with no record (84 days, then 5), never drawn through a 0',
+          JSON.stringify(s.lines) === JSON.stringify([[90], [90], [84, 5], [90], [90]]), JSON.stringify(s.lines));
+        check('  ...the chart is a slider over its 90 days that says what it shows (today\'s numbers in words) and how to use it; it is as wide as its card, with the first and last day under it on one row and no date broken',
+          s.chart && s.chart.role === 'slider' && s.chart.tab === '0' && s.chart.min === '0' && s.chart.max === '89' && s.chart.now === '89' && s.chart.text === spoken(LAST) && s.chart.tip.length >= 8 && s.chart.label === 'The day the rows above show'
+            && s.chart.w >= Math.min(280, w - 120) && s.chart.w <= s.chart.cardW && s.chart.w > s.chart.cardW * 0.8 && s.chart.h >= 120 && s.x.join('|') === shortDay(HIST[0].d) + '|' + shortDay(today) && s.xRows === 1 && !s.broken.length,
+          JSON.stringify({ chart: s.chart, x: s.x, xRows: s.xRows, broken: s.broken, want: spoken(LAST) }));
+        check('  ...under it, two described ways to more: Show the numbers and What these count — which says who counted the views and from when (from the data), how people are counted, that the Users and Verified lines are not a record of past counts, and the member with no recorded day',
+          JSON.stringify(s.summaries.map((x) => x[0])) === JSON.stringify(['Show the numbers', 'What these count']) && s.summaries.every((x) => x[1] >= 8) && s.notes.every((n) => /^[A-Z0-9].*\.$/.test(n))
+            && s.notes.includes('On the site now counts people with a page open in the last minute or so. Users are all accounts, verified or not.')
+            && s.notes.includes('Views are pages opened by people since ' + longDay(SEED.since) + ', bots left out: Cloudflare’s count, the network that serves the site, and the site’s own for a day Cloudflare has none.')
+            && s.notes.includes('People are counted from ' + longDay(SEED.peopleSince) + ', once per network and browser a day (a phone that changes network counts twice).')
+            && s.notes.includes('The Users and Verified lines place today’s accounts on the day each joined or last passed the wallet check: they are not a record of past counts.')
+            && s.notes.includes('1 verified member has no recorded day and is not in the line.') && s.notes.includes('The last 90 days shown.'), JSON.stringify([s.summaries, s.notes]).slice(0, 700));
+        const wantStats = [['Views', [['Past 24 hours', '77', 'views'], ['Today', whole(M.viewsToday), 'so far'], ['Past 7 days', whole(M.views7d), 'views'], ['Past 30 days', whole(M.views30d), 'views'], ['Busiest day', whole(M.bestDay.n), 'on ' + longDay(M.bestDay.d)]]],
+          ['People', [['Today', whole(M.peopleToday), 'so far'], ['A day', whole(M.peopleAvg7), 'average of the last 6 counted days'], ['Most in a day', whole(M.busiestDay.n), 'on ' + longDay(M.busiestDay.d)], ['Pages each', M.pagesEach.toFixed(1), 'a person, past 7 days'], ['Signed in today', '1', 'member among them']]],
+          ['Users', [['Verified', String(SEED.verified), 'wallet passed the holder check'], ['New, past 7 days', '3', 'users'], ['New, past 30 days', '6', 'users'], ['Wall posts', '1', 'in all'], ['Comments', '1', 'in all'], ['Bots left out', whole(M.botsLeftOut), 'automated page requests, never counted']]]];
+        check('  ...More numbers, every one the answer\'s: views (the past 24 hours, today, 7 and 30 days, the busiest day), people (today, a day, the most in a day, pages each, signed in) and users (verified, new, posts, comments, bots left out)',
+          JSON.stringify(s.stats) === JSON.stringify(wantStats), JSON.stringify(s.stats).slice(0, 900));
+        const wantShares = [['Where from', [['United States', '50%', '(200 views)', '50'], ['Germany', '23%', '(90 views)', '23'], ['United Kingdom', '10%', '(40 views)', '10'], ['Elsewhere', '18%', '(70 views)', '18']]],
+          ['On what', [['Computer', '75%', '(300 views)', '75'], ['Phone', '23%', '(90 views)', '23'], ['Tablet', '3%', '(10 views)', '3']]],
+          ['With what', [['Chrome', '63%', '(250 views)', '63'], ['Safari on iPhone', '25%', '(100 views)', '25'], ['Firefox', '8%', '(30 views)', '8'], ['Other', '5%', '(20 views)', '5']]],
+          ['Which pages', [['Home', '38%', '(150 views)', '38'], ['/market', '20%', '(80 views)', '20'], ['/wall', '8%', '(30 views)', '8'], ['Other', '35%', '(140 views)', '35']]]];
+        check('  ...The past week, Cloudflare\'s count split four ways — where from (countries by name, the rest "Elsewhere"), on what, with what, which pages — each a name, a bar as long as its share and the share, the count read out; and it says whose count it is',
+          s.cfWhat === '400 views in 250 visits, ' + shortDay(dayOff(6)) + ' to ' + longDay(today) + ', split four ways.' && JSON.stringify(s.shares) === JSON.stringify(wantShares)
+            && s.cfMeta === 'Cloudflare’s count, totals only. A country with fewer than 5 views is under Elsewhere.', JSON.stringify([s.cfWhat, s.shares, s.cfMeta]).slice(0, 900));
+        check('  ...the foot: the way to the Wall, and who counted what', s.wall === '/wall' && /^Views are Cloudflare’s count; people and accounts are counted by this site from its own records\. Totals only, nobody’s row\. Days are UTC days;/.test(s.note), s.note);
         check('  ...no sideways scroll, nothing outside the dialog, no text under the floor (' + Math.round(s.floor * 10) / 10 + 'px here), every control at least 44px',
           s.doc <= s.iw && s.stageSW <= s.stageCW && !s.out.length && !s.small.length && !s.tiny.length, JSON.stringify({ doc: s.doc, iw: s.iw, stage: [s.stageSW, s.stageCW], out: s.out, small: s.small, tiny: s.tiny }));
+        /* picking a day. Keys first: ← is yesterday, End today, PageDown a week back, and from there → → the day the site has
+           no record of (Cloudflare's views, people "no record"), Home the first day shown. */
+        await ev('document.querySelector("#full-view .ss-chart").focus(), true');
+        const seen = [];
+        for (const [keys, idx] of [[['ArrowLeft'], 88], [['End', 'PageDown'], 82], [['ArrowRight', 'ArrowRight'], 84], [['Home'], 0], [['PageUp', 'ArrowUp'], 8], [['ArrowDown'], 7]]) {
+          for (const k of keys) await press(k);
+          seen.push({ keys: keys.join(' '), idx, ...(await ev(PICKED)) });
+        }
+        const badKey = seen.filter((x) => { const r = HIST[x.idx]; return x.now !== x.idx || x.day !== whenOf(r) || x.hint || !x.mark || !x.focus || x.text !== spoken(r) || JSON.stringify(x.rows) !== JSON.stringify(cells(r)); });
+        check('  ...the arrow keys pick a day (← → ↑ ↓ a day, PageUp and PageDown a week, Home and End the ends): the rows, the line under the chart and what a screen reader hears all read that day, a mark stands on it, and the day with no people count says "no record"',
+          seen.length === 6 && !badKey.length && seen[2].rows[2] === 'no record' && /people in the day no record/.test(seen[2].text) && seen[2].rows[1] === '55', JSON.stringify(badKey.length ? badKey : seen[2]).slice(0, 500));
+        // …then the pointer: a mouse over a quarter of the way along reads that day and, once it leaves, today again; a finger's tap stays
+        const box = await ev('(() => { const b = document.querySelector("#full-view .ss-svg").getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()');
+        const idxAt = (f) => Math.max(0, Math.min(89, Math.round((f * 300 - 5) / 290 * 89)));
+        if (w >= 768) {
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + box.w * 0.25, y: box.y + box.h / 2 });
+          const over = await ev(PICKED);
+          await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x + box.w * 0.25, y: Math.max(2, box.y - 60) });
+          const left = await ev(PICKED);
+          check('  ...a mouse over the chart reads the day under it (a quarter of the way along: ' + whenOf(HIST[idxAt(0.25)]) + '), and once it leaves the rows read today so far again',
+            over.now === idxAt(0.25) && over.day === whenOf(HIST[idxAt(0.25)]) && over.mark && JSON.stringify(over.rows) === JSON.stringify(cells(HIST[idxAt(0.25)])) && left.now === 89 && left.day === 'Today so far' && left.hint && !left.mark && JSON.stringify(left.rows) === JSON.stringify(cells(LAST)),
+            JSON.stringify({ over, left }).slice(0, 500));
+        } else {
+          await ev('document.querySelector("#full-view .ss-chart").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", clientX: ' + (box.x + box.w * 0.6) + ', clientY: ' + (box.y + box.h / 2) + ' })), document.querySelector("#full-view .ss-chart").dispatchEvent(new PointerEvent("pointerleave", { pointerType: "touch" })), true');
+          const tap = await ev(PICKED);
+          check('  ...a tap on the chart reads the day under the finger (' + whenOf(HIST[idxAt(0.6)]) + ') and it stays picked when the finger lifts',
+            tap.now === idxAt(0.6) && tap.day === whenOf(HIST[idxAt(0.6)]) && tap.mark && JSON.stringify(tap.rows) === JSON.stringify(cells(HIST[idxAt(0.6)])), JSON.stringify(tap).slice(0, 400));
+        }
         // the table: every day, newest first
-        await ev('document.querySelector("#full-view .ss-card--live details").open = true, true');
-        const t = await ev('(() => { const rows = [...document.querySelectorAll("#full-view .ss-card--live details tbody tr")]; return { n: rows.length, first: rows[0] && rows[0].innerText.replace(/\\s+/g, " "), none: rows.filter((r) => /no record/.test(r.innerText)).length, sw: document.documentElement.scrollWidth, iw: innerWidth }; })()');
-        check('  ..."Show the numbers" opens a table of every day, newest first (today so far at the top, the missing day "no record"), still with no sideways scroll',
-          t.n === 90 && new RegExp('^' + longDay(today) + ' \\(today so far\\) \\d+$').test(t.first) && t.none === 1 && t.sw <= t.iw, JSON.stringify(t));
+        await ev('document.querySelector("#full-view details.ss-table").open = true, true');
+        const t = await ev('(() => { const tx = (e) => e.innerText.replace(/\\s+/g, " ").trim(); const rows = [...document.querySelectorAll("#full-view .ss-table tbody tr")]; return { n: rows.length, head: [...document.querySelectorAll("#full-view .ss-table thead th")].map(tx), first: rows[0] && tx(rows[0]), last: rows[89] && tx(rows[89]), none: rows.filter((r) => /no record/.test(r.innerText)).length, sw: document.documentElement.scrollWidth, iw: innerWidth, region: document.querySelector("#full-view .ss-tbl").getAttribute("role") + " " + document.querySelector("#full-view .ss-tbl").getAttribute("tabindex") }; })()');
+        check('  ..."Show the numbers" opens a table of every day, newest first, a column for each line (today so far at the top, the day with no people count "no record"); wide tables scroll in their own box (one the keyboard can reach), never the page',
+          t.n === 90 && t.head.join('|') === 'Day (UTC)|All views|Views|People|Users|Verified' && t.first === [whenOf(LAST)].concat(cells(LAST)).join(' ') && t.last === [whenOf(HIST[0])].concat(cells(HIST[0])).join(' ') && t.none === 1 && t.sw <= t.iw && t.region === 'region 0', JSON.stringify(t));
         // Tab stays inside; Esc closes; focus goes back to what opened it
         const outs = [];
         for (let i = 0; i < 14; i++) { await press('Tab'); if (!(await ev('document.getElementById("full-view").contains(document.activeElement)'))) outs.push(i); }
@@ -594,16 +805,16 @@ else if (!CHROME) {
       /* — Esc straight after opening, the backdrop and the ✕, at 1280 — */
       await open(1280, 'out');
       await ev('document.getElementById("nav-live").focus(), true'); await press('Enter');
-      await until('document.querySelector("#full-view:not([hidden]) .ss-cards")', 8000);
+      await until('document.querySelector("#full-view:not([hidden]) .ss-chart")', 8000);
       await press('Escape');
       const oneEsc = await until('document.getElementById("full-view").hidden', 1500);
       check('opened and closed at once: one Esc closes it, and focus is back on the pill', !!oneEsc && (await ev('document.activeElement && document.activeElement.id')) === 'nav-live');
       await ev('document.getElementById("nav-live").click(), true');
-      await until('document.querySelector("#full-view:not([hidden]) .ss-cards")', 8000);
+      await until('document.querySelector("#full-view:not([hidden]) .ss-chart")', 8000);
       await ev('document.querySelector("#full-view .cf-backdrop").click(), true');
       const byEdge = await until('document.getElementById("full-view").hidden', 3000);
       await ev('document.getElementById("nav-live").click(), true');
-      await until('document.querySelector("#full-view:not([hidden]) .ss-cards")', 8000);
+      await until('document.querySelector("#full-view:not([hidden]) .ss-chart")', 8000);
       await ev('document.querySelector("#full-view .cf-x").click(), true');
       const byX = await until('document.getElementById("full-view").hidden', 3000);
       check('a press on the dimmed edge closes it, and so does ✕ Close (the second open reads the already-loaded code)', !!byEdge && !!byX && (await ev('document.querySelectorAll("script[src*=\\"sitestats.js\\"]").length')) === 1);
@@ -622,15 +833,15 @@ else if (!CHROME) {
       const f1 = await ev(where);
       fetchMode = 'pass';
       await press('Enter');   // on the new Try again: this time the numbers come
-      await until('document.querySelector("#full-view .ss-cards")', 8000); await sleep(150);
+      await until('document.querySelector("#full-view .ss-chart")', 8000); await sleep(150);
       const f2 = await ev(where);
       await cdp('Fetch.disable');
       check('after Try again (Enter), focus stays in the dialog: on the new Try again when it fails again, on the dialog itself once the numbers are drawn — never on the page under it',
         !!errShown && f1.inside && /^BUTTON\..*ss-retry/.test(f1.on) && f2.inside && /cf-dialog/.test(f2.on), JSON.stringify({ errShown: !!errShown, f1, f2 }));
       // the numbers now follow the bar's poll while it is open: all three, as the pill shows them
-      await ev('document.dispatchEvent(new CustomEvent("jsi:presence", { detail: { active: 2, verified: 7, views: 99999, viewsSince: "' + SEED.first + '" } })), true');
-      const follow = await ev('[".ss-live-num", ".ss-ver-num", ".ss-views-num"].map((s) => (document.querySelector("#full-view " + s) || {}).textContent)');
-      check('  ...and while it is open, the number now of all three cards follows the bar\'s own poll (the pill and the pop-up agree)', follow[0] === '2' && follow[1] === '7' && follow[2] === '99,999', JSON.stringify(follow));
+      await ev('document.dispatchEvent(new CustomEvent("jsi:presence", { detail: { active: 2, users: 12, verified: 7, views: 99999, viewsSince: "' + SEED.since + '" } })), true');
+      const follow = await ev('[".ss-live-num", ".ss-users-num", ".ss-views-num"].map((s) => (document.querySelector("#full-view " + s) || {}).textContent)');
+      check('  ...and while it is open, the three numbers at its top follow the bar\'s own poll (the pill and the pop-up agree)', follow[0] === '2' && follow[1] === '12' && follow[2] === '99,999', JSON.stringify(follow));
       await ev('FullView.close(), true');
     } catch (e) {
       console.error('ERROR', e && e.stack);
@@ -644,6 +855,8 @@ if (chromeProc) { try { chromeProc.kill('SIGKILL'); } catch {} await sleep(300);
 if (profile) { try { fs.rmSync(profile, { recursive: true, force: true }); } catch {} }
 try { if (db) db.close(); } catch {}
 await halt();
+try { cfSrv.closeAllConnections(); } catch {}
+await new Promise((ok) => cfSrv.close(ok));
 try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
 
 let pass = 0;

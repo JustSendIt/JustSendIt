@@ -231,38 +231,40 @@
       else footer.insertBefore(tax, footer.firstChild);
     }
 
-    /* The live "who's active" counter to the RIGHT of the 🔔 — how many people are Sending it right now — with, beside it
-       (owner, 2026-10-29: "also add the number of total verified users total lifetime site views"), the verified members
-       and the lifetime page views:   ● 3 Sending it · ✓ 6 verified · 2.8K views
-       All three come from /api/presence (the server reads them from its own records; see siteTotals in server.js). The new
-       two (.nav-live-more) are the first thing a short bar lets go of (.is-snug, in fit() above); the count goes with
+    /* The live "who's active" counter to the RIGHT of the 🔔 — how many people are Sending it right now — with, beside it,
+       the users and the lifetime page views:   ● 3 Sending it · 19 users · 18K views
+       (owner, 2026-12-22: "only show how many users are currently on the site and how many total Users and views there
+       have been. Show the rest of the data when users click on it": users are every account, verified or not; the
+       verified count moved into the pop-up.)
+       All three come from /api/presence (the server reads them; see siteTotals in server.js). The two totals
+       (.nav-live-more) are the first thing a short bar lets go of (.is-snug, in fit() above); the count goes with
        .is-tight, as before — in the open row of links the pill stays then as a 📊 button alone (.nav-live-ico), since the
        row has no menu to carry 📊 Site numbers (a 1920px screen signed in, 1620–1780 signed out, had no way in at all).
        Until the first answer the numbers are "·", in the room the real ones take (styles.css), so the bar is measured at
        about its real width and the new numbers do not show and then vanish; the first answer is measured again as a
-       whole, so a bar that has room for them after all shows them. A press opens the numbers pop-up — each one over time
-       (owner: "When users click on this section pull up a popup that shows a graph over time of all three of these stats")
-       — from public/sitestats.js, fetched on the first press so this file stays light. The pop-up links to the Wall, where
-       the pill used to go. */
+       whole, so a bar that has room for them after all shows them. A press opens the numbers pop-up — the chart by day and
+       every other number — from public/sitestats.js, fetched on the first press so this file stays light. The pop-up
+       links to the Wall, where the pill used to go. */
     var notif = document.getElementById('nav-notif');
     var host = notif || document.getElementById('nav-auth');
     if (host && host.parentNode && !document.getElementById('nav-live')) {
-      var STATS_TIP = 'Opens the site\'s numbers over time: people on the site, verified members and page views';
+      var STATS_TIP = 'Opens the site\'s numbers: a chart by day of views, people and users, and every other count';
       var live = document.createElement('button');
       live.type = 'button'; live.id = 'nav-live'; live.className = 'nav-live';
       live.setAttribute('aria-haspopup', 'dialog');
       live.setAttribute('data-tip', STATS_TIP);
-      live.setAttribute('aria-label', 'People Sending it right now, verified members and page views: the numbers are on their way');
+      live.setAttribute('aria-label', 'People Sending it right now, users and page views: the numbers are on their way');
       live.innerHTML = '<span class="nav-live-ico" aria-hidden="true">📊</span><span class="nav-live-dot" aria-hidden="true"></span><b class="nav-live-n">·</b><span class="nav-live-lbl">Sending&nbsp;it</span>' +
         '<span class="nav-live-more"><span class="nav-live-sep" aria-hidden="true">·</span>' +
-          '<span class="nav-live-part"><span class="nav-live-tick" aria-hidden="true">✓</span><b class="nav-live-vn">·</b><span class="nav-live-word">verified</span></span>' +
+          '<span class="nav-live-part"><b class="nav-live-un">·</b><span class="nav-live-word">users</span></span>' +
           '<span class="nav-live-sep" aria-hidden="true">·</span>' +
           '<span class="nav-live-part"><b class="nav-live-wn">·</b><span class="nav-live-word">views</span></span></span>';
       if (notif) notif.parentNode.insertBefore(live, notif.nextSibling); // just after (to the right of) the bell
       else host.parentNode.insertBefore(live, host);
       var pid = '';
       try { pid = localStorage.getItem('jsi_pid') || ''; if (!pid) { pid = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('jsi_pid', pid); } } catch (e) {}
-      var nEl = live.querySelector('.nav-live-n'), vEl = live.querySelector('.nav-live-vn'), wEl = live.querySelector('.nav-live-wn');
+      var nEl = live.querySelector('.nav-live-n'), uEl = live.querySelector('.nav-live-un'), wEl = live.querySelector('.nav-live-wn');
+      var uWord = uEl.nextSibling, wWord = wEl.nextSibling;   // "users" and "views": "user" and "view" for exactly one
       var known = function (n) { return typeof n === 'number' && isFinite(n) && n >= 0; };
       var whole = function (n) { return n.toLocaleString('en-US'); };
       /* 1,234 → 1.2K, 12,345 → 12K, 1,234,567 → 1.2M; under 1,000 whole. Cut, never rounded up: the bar never shows more than was
@@ -273,16 +275,16 @@
         var x = n < 10 * u[0] ? Math.floor(n / (u[0] / 10)) / 10 : Math.floor(n / u[0]);
         return x + u[1];
       }
-      // 'YYYY-MM-DD' → '13 Oct 2026' (a UTC day, which is what the server counts in)
-      function longDay(d) { try { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return d; } }
+      // 'YYYY-MM-DD' → 'Oct 13, 2026' (a UTC day, which is what the server counts in)
+      function longDay(d) { try { return new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return d; } }
       function paintPresence(j) {
         if (!j || !known(j.active)) return;
         nEl.textContent = whole(j.active);
-        if (known(j.verified)) vEl.textContent = shortNum(j.verified);
-        if (known(j.views)) wEl.textContent = shortNum(j.views);
+        if (known(j.users)) { uEl.textContent = shortNum(j.users); uWord.textContent = j.users === 1 ? 'user' : 'users'; }
+        if (known(j.views)) { wEl.textContent = shortNum(j.views); wWord.textContent = j.views === 1 ? 'view' : 'views'; }
         // the name reads all three in words (a number the server could not read says so, never a 0)
         live.setAttribute('aria-label', j.active + ' ' + (j.active === 1 ? 'person' : 'people') + ' Sending it right now, ' +
-          (known(j.verified) ? whole(j.verified) + ' verified member' + (j.verified === 1 ? '' : 's') : 'verified members not known just now') + ', ' +
+          (known(j.users) ? whole(j.users) + ' user' + (j.users === 1 ? '' : 's') : 'users not known just now') + ', ' +
           (known(j.views) ? whole(j.views) + ' page view' + (j.views === 1 ? '' : 's') + (j.viewsSince ? ' since ' + longDay(j.viewsSince) : '') : 'page views not known just now'));
         var first = !live.classList.contains('is-live');
         live.classList.add('is-live');
