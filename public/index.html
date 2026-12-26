@@ -140,7 +140,7 @@
     <span class="lp-og-chev" aria-hidden="true"></span>
   </button>
   <div class="lp-og-more" id="lp-og-more" hidden>
-    <p class="lp-og-line">A $SEND buy before this window closes earns a permanent badge and that multiplier: $100 bought (held 24 hours), $10 still held, checked on-chain.<span id="lp-og-beta"> A buy from during the beta counts as Silver too.</span> Sell out and it’s gone. Not a reason to buy.</p>
+    <p class="lp-og-line">A $SEND buy before this window closes earns a permanent badge and that multiplier: $100 bought (held 24 hours), $10 still held, checked on-chain.<span id="lp-og-beta"> A $SEND buy from before it opened counts as Silver too.</span> Sell out and it’s gone. Not a reason to buy.</p>
     <a class="btn btn-ghost btn-sm lp-og-go" href="/about#og-rules" data-tip="Opens the About page at the OG rules: the tiers, the windows, and how a badge is kept or lost">How OG works&nbsp;→</a>
   </div>
 </aside>
@@ -227,24 +227,6 @@
           <div class="dash-act">
             <div class="dash-foot">
               <a class="btn btn-ghost btn-sm dash-go" href="/guide" data-tip="Scrolls down to the five-step How To Buy guide with the real links">Open the guide&nbsp;↓</a>
-            </div>
-          </div>
-        </article>
-
-        <article class="dash-tile is-beta" id="dash-beta">
-          <div class="dash-head">
-            <span class="dash-ico" aria-hidden="true">🏁</span>
-            <h3 class="dash-name">The Beta <span class="dash-name-sub">90 days, then reset</span></h3>
-            <span class="dash-live"><i aria-hidden="true"></i><span>live</span></span>
-          </div>
-          <div class="dash-glance">
-            <span class="dash-k">Send Power resets in</span>
-            <span class="dash-big" id="dash-beta-count">—</span>
-            <span class="dash-sub" id="dash-beta-lead">reading the board…</span>
-          </div>
-          <div class="dash-act">
-            <div class="dash-foot">
-              <a class="btn btn-ghost btn-sm dash-go" href="/beta" data-tip="Scrolls down to the beta countdown and the live top ten">See the board&nbsp;↓</a>
             </div>
           </div>
         </article>
@@ -400,46 +382,6 @@
       <!-- Our own chart, drawn from the pair's own Swap logs with its trade tape under it (chart.js). No third-party frame;
            the Dexscreener link above is there for its drawing tools. data-poll="5000": a page people read, not one they watch tick. -->
       <div class="onchain-chart" data-pair="0xf30bb531d0255969be155533abac34b22bd63414" data-token="0xa40a9c0e2e9bf7a3b9deb9ebed2b59e77d01e105" data-tf="1h" data-poll="5000" data-cf-title="$SEND price chart"></div>
-    </div>
-  </div>
-</section>
-
-<!-- ===== BETA ===== -->
-<section id="beta" class="alt-bg">
-  <div class="wrap">
-    <h2 class="section-title display green" data-k="BOARD · LIVE">The 90-Day Beta</h2>
-    <p class="section-sub">An open beta. When it ends, <b>every Send Power balance goes back to zero</b>, and the top 10 keep a reward for good.</p>
-
-    <div class="card reveal beta-card">
-      <div class="beta-head">
-        <div>
-          <div class="beta-k">Beta ends · Send Power resets</div>
-          <div class="beta-when" id="beta-when">—</div>
-        </div>
-        <div class="beta-count" id="beta-count">—</div>
-      </div>
-
-      <div class="beta-cols">
-        <div>
-          <h3 class="beta-h">🏆 The top 10 keep</h3>
-          <ul class="ab-mini-list">
-            <li><b>A permanent badge</b> with the place they finished, #1 to #10.</li>
-            <li><b>2× on everything</b> they earn afterwards, added to their other boosts, never multiplied.</li>
-            <li>Their final score, <b>kept on the record</b>.</li>
-          </ul>
-        </div>
-        <div>
-          <h3 class="beta-h">🧹 Why it resets</h3>
-          <ul class="ab-mini-list">
-            <li>The beta is where the numbers get <b>tuned</b>. Carrying its balances over would lock in rules that no longer exist.</li>
-          </ul>
-        </div>
-      </div>
-
-      <h3 class="beta-h lp-board-h">Standing right now <span class="beta-live" id="beta-live"></span></h3>
-      <ol class="beta-board" id="beta-board"><li class="beta-empty">Loading the board…</li></ol>
-      <p class="ab-fine" id="beta-me"></p>
-      <p class="ab-fine">Ranked on Send Power when the beta ends. Entertainment only: a badge has no monetary value and can’t be sold or transferred.</p>
     </div>
   </div>
 </section>

@@ -1,7 +1,6 @@
 /* Every leaderboard of PEOPLE on the site: a person's @name on it is a link to their Send Wall (/u/<name>). One check
    per board, on the line that draws the name, plus the APIs that feed the boards — they must send the username the
-   link is built from. Boards whose rows are communities, squads or bare wallets show no person and are not listed;
-   the Rocket Run card shows no names by design (counts only, never who flew). Throwaway rows only, deleted at the end. */
+   link is built from. Boards whose rows are communities, squads or bare wallets show no person and are not listed; Throwaway rows only, deleted at the end. */
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -18,19 +17,19 @@ const linked = (code, who) => new RegExp('<a class="[a-z-]+" href="/u/\' \\+ enc
 
 try {
   /* ═══ 1. every board draws the name as a link to the Send Wall ═══ */
-  // (the Arcade's competitions hub, compete.js, left the Arcade on 2026-11-29: every board it drew is drawn below, where it always was)
-  const gamify = src('gamify.js'), home = src('home.js'), upage = src('upage.js'), community = src('community.js'), squad = src('squad.js'), sendcall = src('sendcall.js');
+  // (the Arcade's Leaderboards tab, compete.js, back since 2026-12-26: its podiums, its lists and the beta's final board all draw a name with nameLink)
+  const gamify = src('gamify.js'), compete = src('compete.js'), upage = src('upage.js'), community = src('community.js'), squad = src('squad.js'), sendcall = src('sendcall.js');
   check('Dashboard Arena: the all-time and Biggest Sender boards link each name', (gamify.match(/<a class="gb-name" href="\/u\/' \+ encodeURIComponent\(u\.username\)/g) || []).length >= 2);
   check('  ...and so does "pts to overtake @name" under the all-time board', linked(gamify, 'ahead.username') && /pts to overtake <a class="lb-inline-name"/.test(gamify));
-  check('Home page: the beta standings link each name', linked(home, 't.username') && /<a class="beta-nm" href="\/u\//.test(home) && !/<span class="beta-nm">/.test(home));
+  check('Arcade: every name on the Leaderboards tab (podiums, lists, last time\'s top three, the beta\'s final board) is a link', linked(compete, 'u.username') && (compete.match(/nameLink\((?:u|w)\)/g) || []).length === 3 && (compete.match(/>@' \+ esc\(/g) || []).length === 1);
   check('Send Wall: the Send Callers leaderboard tab links each name', linked(upage, 't.username') && /<a class="lb-name" href="\/u\//.test(upage));
   check('Community page: the members board (ranked by conviction) links each name', linked(community, 'm.username') && /<a class="cm-name" href="\/u\//.test(community));
   check('Send Squad page: most-convicted members, the members list and the holders on the conviction table link each name',
     (squad.match(/<a class="cm-name" href="\/u\/' \+ encodeURIComponent\(m\.username\)/g) || []).length >= 2 && /<a class="sqd-holder" href="\/u\/' \+ encodeURIComponent\(u\)/.test(squad));
   check('Every Send Call card: the "who Sent It" list (ranked by $ put in) links each sender', /<a class="sc-sender-who" href="\/u\/' \+ encodeURIComponent\(s\.username\)/.test(sendcall));
-  const css = readFileSync(ROOT + '/public/styles.css', 'utf8'), resp = readFileSync(ROOT + '/public/responsive.css', 'utf8');
+  const css = readFileSync(ROOT + '/public/styles.css', 'utf8'), ccss = readFileSync(ROOT + '/public/compete.css', 'utf8'), resp = readFileSync(ROOT + '/public/responsive.css', 'utf8');
   check('  ...the new links look like the board names around them: no underline until hover, a focus ring, a finger-sized target on phones',
-    /\.beta-nm \{[^}]*text-decoration: none;/.test(css) && /\.beta-nm:focus-visible/.test(css) && /\.lb-inline-name:focus-visible/.test(css) && /\.gb-name, \.cmp-name, \.beta-nm \{ padding-block/.test(resp));
+    /\.cmp-name \{[^}]*text-decoration: none;/.test(ccss) && /\.cmp-name:focus-visible/.test(ccss) && /\.lb-inline-name:focus-visible/.test(css) && /\.gb-name, \.cmp-name \{ padding-block/.test(resp));
 
   /* ═══ 2. the APIs behind those boards send the username the link is built from ═══ */
   const tag = randomBytes(3).toString('hex');
@@ -60,7 +59,7 @@ try {
     beta = await get('/api/beta', me.sid);
   }
   const brow = beta.j && (beta.j.top || []).find(r => r.username === '__bl_Top_' + tag);
-  check('/api/beta (home page standings, or the final board once the beta is settled) sends each row\'s username', !!brow, beta.status + ' ' + JSON.stringify(beta.j && { settled: beta.j.settled, top: (beta.j.top || []).slice(0, 2) }));
+  check('/api/beta (the final board once the beta is settled) sends each row\'s username', !!brow, beta.status + ' ' + JSON.stringify(beta.j && { settled: beta.j.settled, top: (beta.j.top || []).slice(0, 2) }));
   const wall = await get('/api/users/' + encodeURIComponent('__bl_Top_' + tag), me.sid);
   check('  ...and the link it makes, /u/<that name>, opens that person\'s wall', wall.status === 200 && wall.j && wall.j.user && wall.j.user.username === '__bl_Top_' + tag, wall.status);
 } catch (e) {

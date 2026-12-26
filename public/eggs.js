@@ -319,7 +319,7 @@
     [21, "index.html", "taps('#swap .section-title', 2, 600)", "Two taps on the swap's title. The signal flickered, then held."],
     [22, "index.html", "bottom()", "You scrolled all the way down. Down here it's all cobwebs."],
     [23, "index.html", "taps('#emblem-SEND', 3, 2000)", "Emblem tapped thrice. That's how you summon it."],
-    [24, "index.html", "dwell('.beta-k', 3000)", "Staring at the clock won't slow it. The witching hour comes anyway."],
+    [24, "arcade.html", "dwell('.cmp-clock', 3000)", "Staring at the clock won't slow it. The witching hour comes anyway."],
     [25, "index.html", "taps('#guide .step-num', 4, 2000)", "Step one, four times. The spell needed exactly four."],
     [26, "index.html", "hash('tothemoon')", "#tothemoon. The broomsticks are fuelled."],
     [27, "index.html", "typed('wagmi')", "wagmi. We're all gonna haunt it."],
@@ -403,7 +403,7 @@
   // which catalogue page is this?
   function pageKey() {
     const p = location.pathname.replace(/\/+$/, '') || '/';   // pages are /about now (2026-10-15); an old /about.html reads the same
-    if (p === '/' || /^\/(index(\.html)?|guide|swap|tokens|beta|rocketize)$/.test(p)) return 'index.html';   // the home page's sections are the home page
+    if (p === '/' || /^\/(index(\.html)?|guide|swap|tokens|rocketize)$/.test(p)) return 'index.html';   // the home page's sections are the home page
     if (/^\/u\//.test(p)) return 'u.html';
     const m = /\/([a-z-]+\.html)$/.exec(p);
     return m ? m[1] : p.replace(/^\//, '') + '.html';

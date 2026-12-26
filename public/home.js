@@ -346,69 +346,6 @@ document.getElementById('add-chain-btn').addEventListener('click', addRobinhoodC
   const iv = setInterval(() => { if (++ticks > 8) return clearInterval(iv); const s = sig(); if (s !== last) { last = s; render(); } }, 400);   // only when the announced set changed, so a redraw never takes the focus
 })();
 
-/* ===== The 90-day beta campaign banner ==================================================
-   Countdown to the reset plus the live top ten. Everything comes from /api/beta so the page
-   can never disagree with what the server will actually do at settlement. */
-(function () {
-  const when = document.getElementById('beta-when');
-  const count = document.getElementById('beta-count');
-  const board = document.getElementById('beta-board');
-  if (!when || !board) return;
-  // the dashboard tile's clock and leader: the same reading written twice, never a second request
-  const dashCount = document.getElementById('dash-beta-count'), dashLead = document.getElementById('dash-beta-lead');
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const DAY = 86400000;
-  let endsAt = null, settled = false;
-
-  function tick() {
-    if (endsAt == null) return;
-    const left = endsAt - Date.now();
-    const d = Math.floor(left / DAY), h = Math.floor((left % DAY) / 3600000), m = Math.floor((left % 3600000) / 60000);
-    const text = left <= 0 ? (settled ? 'Reset complete' : 'Resetting…') : d + 'd ' + h + 'h ' + m + 'm';
-    count.textContent = text;
-    if (dashCount) dashCount.textContent = text;
-    // the tile's label stops saying "resets in" once the moment has passed
-    const k = document.querySelector('#dash-beta .dash-k'); if (k) k.textContent = left <= 0 ? 'Beta ended · final board' : 'Send Power resets in';
-  }
-
-  async function load() {
-    try {
-      const r = await fetch('/api/beta', { credentials: 'same-origin' });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || 'failed');
-      endsAt = j.endsAt; settled = !!j.settled;
-      when.textContent = endsAt ? new Date(endsAt).toUTCString().replace(' GMT', ' UTC') : '—';
-      document.getElementById('beta-live').textContent = settled ? 'final' : 'live';
-      // the tile's chip says the same word as the section's, and goes quiet once the board is final
-      const tile = document.getElementById('dash-beta');
-      if (tile) { tile.classList.toggle('is-over', settled); const chip = tile.querySelector('.dash-live > span'); if (chip) chip.textContent = settled ? 'final' : 'live'; }
-      tick();
-      board.innerHTML = (j.top || []).length
-        ? j.top.map(t => '<li class="beta-row' + (t.rank <= 3 ? ' is-top' : '') + '">' +
-            '<span class="beta-pl">' + (['🥇', '🥈', '🥉'][t.rank - 1] || ('#' + t.rank)) + '</span>' +
-            '<span class="beta-av" aria-hidden="true">' + esc(t.avatar || '🚀') + '</span>' +
-            '<a class="beta-nm" href="/u/' + encodeURIComponent(t.username) + '">@' + esc(t.username) + '</a>' +   // every name on a board opens that person's Send Wall
-            '<span class="beta-pt">' + Number(t.points || 0).toLocaleString('en-US') + '</span></li>').join('')
-        : '<li class="beta-empty">Nobody on the board yet — every point counts from here.</li>';
-      // the dashboard tile: who leads, from the same top list (the name opens that person's wall, as it does on the board)
-      if (dashLead) dashLead.innerHTML = (j.top || []).length
-        ? '🥇 <a href="/u/' + encodeURIComponent(j.top[0].username) + '">@' + esc(j.top[0].username) + '</a> leads with ' + Number(j.top[0].points || 0).toLocaleString('en-US') + ' Send Power'
-        : 'Nobody on the board yet — every point counts from here.';
-      const meEl = document.getElementById('beta-me');
-      if (j.me && meEl) {
-        meEl.innerHTML = j.me.rank
-          ? '🏅 You finished <b>#' + j.me.rank + '</b> — your badge pays <b>' + j.badgeMult + '×</b> on everything from here.'
-          : 'You have <b>' + Number(j.me.points || 0).toLocaleString('en-US') + '</b> Send Power. Top ' + j.topN + ' at the reset keeps a badge and a permanent ' + j.badgeMult + '×.';
-      }
-    } catch {
-      board.innerHTML = '<li class="beta-empty">Board unavailable right now.</li>';
-      if (dashLead) dashLead.textContent = 'Board unavailable right now.';
-    }
-  }
-  load();
-  setInterval(tick, 30000);
-})();
-
 /* ---------- the OG banner: the window open now, while it needs $SEND alone ----------
    Owner, 2026-11-17, the day the beta ended: "make a banner promoting the Silver OG like the Gold OG". Gold's strip stood at
    the top of this page until the page went $SEND-only (that badge needed two coins); since the beta ended Silver and Bronze
@@ -438,7 +375,7 @@ document.getElementById('add-chain-btn').addEventListener('click', addRobinhoodC
     $('lp-og-medal').textContent = w.medal;
     $('lp-og-name').textContent = name;
     $('lp-og-mult').textContent = mult + '×';
-    $('lp-og-beta').hidden = w.t !== 2;   // on $SEND alone a buy from during the beta is Silver (never Gold): said only while Silver is the open window
+    $('lp-og-beta').hidden = w.t !== 2;   // on $SEND alone a buy from before Silver opened is Silver too (never Gold): said only while Silver is the open window
     const left = w.to - now, d = Math.floor(left / DAY), h = Math.floor((left % DAY) / 3600000), m = Math.floor((left % 3600000) / 60000);
     $('lp-og-left').textContent = d > 0 ? d + 'd ' + h + 'h ' + m + 'm' : h > 0 ? h + 'h ' + m + 'm' : Math.max(1, m) + 'm';
     box.hidden = false;
@@ -458,9 +395,10 @@ document.getElementById('add-chain-btn').addEventListener('click', addRobinhoodC
   }
 })();
 
-/* ===== The home page's sections have addresses of their own: /guide, /swap, /tokens, /beta, /rocketize =====
+/* ===== The home page's sections have addresses of their own: /guide, /swap, /tokens, /rocketize =====
    Owner, 2026-10-15: "make sure every page is just their name and not the . file name or a # [symbol] in front of it". How
-   to Buy, Swap, Tokens and the Beta board were /#guide, /#swap…; they are /guide, /swap, /tokens, /beta now. Owner, 2026-10-21:
+   to Buy, Swap and Tokens were /#guide, /#swap…; they are /guide, /swap, /tokens now (the Beta board was /beta until it moved to
+   the Arcade's Leaderboards tab, 2026-12-26: /beta redirects there, and an old /#beta is sent on below). Owner, 2026-10-21:
    "Create a route to the rocketize section … sendrh.com/rocketize": Rocketize your pic is /rocketize the same way. The server
    serves this page at each (lib/routes.js); here:
    - arriving at /swap scrolls to the Swap section (again once the token panels above it have filled in and moved it,
@@ -468,8 +406,8 @@ document.getElementById('add-chain-btn').addEventListener('click', addRobinhoodC
    - on this page, a link to a section scrolls there and the address follows, with no reload; Back and Forward go along;
    - an old /#swap link still lands (the browser scrolls) and its address becomes /swap. */
 (function homeSections() {
-  const SECTIONS = ['guide', 'swap', 'tokens', 'beta', 'rocketize'];
-  const at = () => { const m = /^\/(guide|swap|tokens|beta|rocketize)\/?$/.exec(location.pathname); return m ? m[1] : null; };
+  const SECTIONS = ['guide', 'swap', 'tokens', 'rocketize'];
+  const at = () => { const m = /^\/(guide|swap|tokens|rocketize)\/?$/.exec(location.pathname); return m ? m[1] : null; };
   const smooth = () => !(window.prefersReduced && prefersReduced()) && !document.documentElement.classList.contains('motion-off');
   function go(name, glide, focus) {
     const el = document.getElementById(name); if (!el) return;
@@ -477,9 +415,10 @@ document.getElementById('add-chain-btn').addEventListener('click', addRobinhoodC
     // where a keyboard or screen reader goes next, as a jump to an anchor would: the section, not the link pressed
     if (focus) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); try { el.focus({ preventScroll: true }); } catch {} }
   }
-  if (location.pathname === '/' && /^#(guide|swap|tokens|beta|rocketize)$/.test(location.hash)) {
+  if (location.pathname === '/' && /^#(guide|swap|tokens|rocketize)$/.test(location.hash)) {
     try { history.replaceState(history.state, '', '/' + location.hash.slice(1) + location.search); } catch {}
   }
+  if (location.pathname === '/' && location.hash === '#beta') { location.replace('/arcade#cmp-beta'); return; }
   // the address last shown: Back within the same address (a chart or picture closed full screen) is not a section change
   let shownPath = location.pathname;
   const first = at();
@@ -498,7 +437,7 @@ document.getElementById('add-chain-btn').addEventListener('click', addRobinhoodC
   document.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest && e.target.closest('a[href]'); if (!a || (a.target && a.target !== '_self')) return;
-    const m = /^\/(guide|swap|tokens|beta|rocketize)$/.exec(a.getAttribute('href') || ''); if (!m || !SECTIONS.includes(m[1])) return;
+    const m = /^\/(guide|swap|tokens|rocketize)$/.exec(a.getAttribute('href') || ''); if (!m || !SECTIONS.includes(m[1])) return;
     e.preventDefault();
     if (location.pathname !== '/' + m[1]) { try { history.pushState(history.state, '', '/' + m[1]); } catch {} }
     shownPath = location.pathname;

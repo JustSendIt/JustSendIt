@@ -49,19 +49,19 @@ try {
     /fetch\('\/api\/og\/campaign', \{ credentials: 'same-origin' \}\)/.test(HOME) && /\$\('lp-og-name'\)\.textContent = name;/.test(HOME) && /\$\('lp-og-mult'\)\.textContent = mult \+ '×';/.test(HOME)
     && /if \(!w \|\| !sendAlone\(w\.t\) \|\| !name \|\| !mult\) \{ box\.hidden = true; return; \}/.test(HOME) && /\$\('lp-og-beta'\)\.hidden = w\.t !== 2;/.test(HOME));
 
-  /* ═══ 2. Mission Control: the $SEND reading, then nine tiles ═══ */
-  const ORDER = ['dash-send', 'dash-swap', 'dash-guide', 'dash-beta', 'dash-rocketize', 'dash-watch', 'dash-wall', 'dash-tracker', 'dash-scanner', 'dash-communities'];
-  check('the hero holds Mission Control, labelled by its own heading: the $SEND reading, then the swap, the guide, the beta, Rocketize, the video, the Wall, the tracker, the Scanner and the communities',
+  /* ═══ 2. Mission Control: the $SEND reading, then eight tiles ═══ */
+  const ORDER = ['dash-send', 'dash-swap', 'dash-guide', 'dash-rocketize', 'dash-watch', 'dash-wall', 'dash-tracker', 'dash-scanner', 'dash-communities'];
+  check('the hero holds Mission Control, labelled by its own heading: the $SEND reading, then the swap, the guide, Rocketize, the video, the Wall, the tracker, the Scanner and the communities',
     /<section class="dash" aria-labelledby="dash-title">\s*<h2 class="dash-title" id="dash-title">/.test(dash) && tiles.map((t) => t.id).join() === ORDER.join(), tiles.map((t) => t.id).join());
   const bad = tiles.filter((t) => !((t.body.match(/class="btn btn-ghost btn-sm dash-go"/g) || []).length === 1 && !/<details/.test(t.body)
     && /<div class="dash-head">\s*<span class="dash-ico" aria-hidden="true">/.test(t.body) && /<h3 class="dash-name">[^<]+<span class="dash-name-sub">[^<]+<\/span><\/h3>/.test(t.body) && /<div class="dash-glance">/.test(t.body)
     && /<div class="dash-act">\s*<div class="dash-foot">/.test(t.body))).map((t) => t.id);
-  check('  ...each tile: a head (icon, a name with a one-line sub), a glance, and one way in — no drop-down: the long read is the section itself, so nothing is said twice', tiles.length === 10 && !bad.length, bad.join());
-  const WAY = { 'dash-send': ['a', '/tokens'], 'dash-swap': ['a', '/swap'], 'dash-guide': ['a', '/guide'], 'dash-beta': ['a', '/beta'], 'dash-rocketize': ['a', '/rocketize'], 'dash-watch': ['button', 'watch'], 'dash-wall': ['a', '/wall'], 'dash-tracker': ['a', '/tracker'], 'dash-scanner': ['a', '/newpairs'], 'dash-communities': ['a', '/communities'] };
+  check('  ...each tile: a head (icon, a name with a one-line sub), a glance, and one way in — no drop-down: the long read is the section itself, so nothing is said twice', tiles.length === 9 && !bad.length, bad.join());
+  const WAY = { 'dash-send': ['a', '/tokens'], 'dash-swap': ['a', '/swap'], 'dash-guide': ['a', '/guide'], 'dash-rocketize': ['a', '/rocketize'], 'dash-watch': ['button', 'watch'], 'dash-wall': ['a', '/wall'], 'dash-tracker': ['a', '/tracker'], 'dash-scanner': ['a', '/newpairs'], 'dash-communities': ['a', '/communities'] };
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const wrongWay = tiles.filter((t) => { const [tag, to] = WAY[t.id] || []; if (!tag) return true; const re = tag === 'a' ? new RegExp('<a class="btn btn-ghost btn-sm dash-go" href="' + esc(to) + '" data-tip="[^"]+">') : new RegExp('<button class="btn btn-ghost btn-sm dash-go" type="button" data-jump="' + to + '" data-tip="[^"]+">'); return !re.test(t.body); }).map((t) => t.id);
-  check('  ...the way in is the section\'s own address where it has one (/tokens, /swap, /guide, /beta, /rocketize), the page for the Wall, the tracker, the Scanner and the communities, and a jump button for the video', !wrongWay.length, wrongWay.join());
-  check('  ...every arrow is tied to its label (a no-break space), ↓ for a section below and → for another page', (dash.match(/&nbsp;[↓→]<\/(a|button)>/g) || []).length === 10 && !/ [↓→]<\/(a|button)>/.test(dash));
+  check('  ...the way in is the section\'s own address where it has one (/tokens, /swap, /guide, /rocketize), the page for the Wall, the tracker, the Scanner and the communities, and a jump button for the video', !wrongWay.length, wrongWay.join());
+  check('  ...every arrow is tied to its label (a no-break space), ↓ for a section below and → for another page', (dash.match(/&nbsp;[↓→]<\/(a|button)>/g) || []).length === 9 && !/ [↓→]<\/(a|button)>/.test(dash));
   check('  ...the jump lands on an id the page has, and the video tile is marked data-needs-video (app.js hides it with the video\'s section on a deploy without the file)',
     /<section class="alt-bg" id="watch">/.test(I) && /<article class="dash-tile is-watch" id="dash-watch" data-needs-video>/.test(I)
     && /if \(media\.video === false\) \{[^\n]*document\.querySelectorAll\('\[data-needs-video\]'\)\.forEach\(el => \{ el\.hidden = true; \}\);/.test(APP));
@@ -77,14 +77,10 @@ try {
   check('the swap tile shows the ETH price the swap\'s quotes are priced in, from the same pair reading (ETH/USD = priceUsd ÷ priceNative), hidden until read; "right now" only on a pass that read one',
     /<span class="dash-sub" id="dash-eth" hidden><\/span>/.test(I) && /const ethEl = document\.getElementById\('dash-eth'\);\s*if \(ethEl && lastEthUsd\) \{ ethEl\.textContent = '1 ETH ≈ ' \+ fmtUsd\(Math\.round\(lastEthUsd\)\) \+ \(ethFresh \? ' right now' : ' · last reading'\); ethEl\.hidden = false; \}/.test(HOME)
     && /let ethFresh = false;/.test(HOME) && /if \(ethEl && !ethEl\.hidden\) ethEl\.textContent = ethEl\.textContent\.replace\(' right now', ' · last reading'\);/.test(HOME));
-  check('the beta tile\'s clock and leader are written by the beta code from its one /api/beta reading (the clock text is the section\'s; the leader is the top of the same list, a link to their wall)',
-    /<span class="dash-big" id="dash-beta-count">—<\/span>/.test(I) && /<span class="dash-sub" id="dash-beta-lead">reading the board…<\/span>/.test(I)
-    && /const dashCount = document\.getElementById\('dash-beta-count'\), dashLead = document\.getElementById\('dash-beta-lead'\);/.test(HOME) && /count\.textContent = text;\s*if \(dashCount\) dashCount\.textContent = text;/.test(HOME)
-    && /if \(dashLead\) dashLead\.innerHTML = \(j\.top \|\| \[\]\)\.length\s*\? '🥇 <a href="\/u\/' \+ encodeURIComponent\(j\.top\[0\]\.username\) \+ '">@' \+ esc\(j\.top\[0\]\.username\) \+ '<\/a> leads with ' \+ Number\(j\.top\[0\]\.points \|\| 0\)\.toLocaleString\('en-US'\) \+ ' Send Power'/.test(HOME)
-    && /if \(dashLead\) dashLead\.textContent = 'Board unavailable right now\.';/.test(HOME));
-  check('  ...its label says "resets in" until the moment passes, and its chip says final (and goes quiet) once the board is settled, like the section\'s',
-    /const k = document\.querySelector\('#dash-beta \.dash-k'\); if \(k\) k\.textContent = left <= 0 \? 'Beta ended · final board' : 'Send Power resets in';/.test(HOME) && /<span class="dash-k">Send Power resets in<\/span>/.test(I)
-    && /const tile = document\.getElementById\('dash-beta'\);\s*if \(tile\) \{ tile\.classList\.toggle\('is-over', settled\); const chip = tile\.querySelector\('\.dash-live > span'\); if \(chip\) chip\.textContent = settled \? 'final' : 'live'; \}/.test(HOME));
+  /* owner, 2026-12-26: "remove the 90-day beta info from the landing page and just keep it on the leaderboard section … on the arcade page" */
+  check('the 90-day beta is not on the landing page: no tile, no section, no word of it, and home.js neither reads its board nor has a section for it (an old /#beta goes to the Arcade\'s)',
+    !/id="beta"|dash-beta|href="\/beta"|beta-(?:card|board|count)/.test(I) && !/\bbeta\b/i.test(text(I)) && !/\/api\/beta|beta-board|dash-beta/.test(HOME)
+    && /location\.hash === '#beta'\) \{ location\.replace\('\/arcade#cmp-beta'\); return; \}/.test(HOME) && !/\.beta-|is-beta/.test(CSS + LP + RESP));
   check('the tour\'s re-measure timers cannot throw after the tour has been ended (positionAll guards the spot and the tip, not only the target)', /function positionAll\(target\) \{\s*if \(!target \|\| !spot \|\| !tip\) return;/.test(TOUR));
 
   /* ═══ 4. the identity band keeps every hook the scripts, the eggs and the tour reach for ═══ */
@@ -151,17 +147,17 @@ try {
   check('  ...every rule in it is scoped to body.lp (About and the White Paper share .hero, .ticker, .card, .step, .reassure and .section-title)', lpSel.length > 40 && !loose.length, loose.slice(0, 4).join(' | '));
   check('  ...every font-size in it is floored, and it brings no font of its own (Plex Mono, Rubik and the wordmark\'s face are the site\'s)',
     !(LP.match(/font-size:(?!\s*max\(var\(--text-floor\))/g) || []).length && (LP.match(/font-size:/g) || []).length >= 12 && !/@font-face|url\(/.test(LP));
-  check('  ...the grid: one column on a phone, two from 560px, three from 1000px; the $SEND reading spans every column, and a ninth tile closes its row (with the video tile hidden, the last of eight does)',
+  check('  ...the grid: one column on a phone, two from 560px, three from 1000px; the $SEND reading spans every column, and the last of the eight tiles closes its row (with the video tile hidden, the last of seven does)',
     /\.dash-grid \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/.test(CSS) && /@media \(max-width: 559px\) \{ \.dash-grid \{ grid-template-columns: minmax\(0, 1fr\); \}/.test(CSS)
     && /body\.lp \.dash-grid > \.dash-tile\.is-send \{ grid-column: 1 \/ -1; \}/.test(LP)
-    && /@media \(min-width: 560px\) and \(max-width: 999\.98px\) \{[\s\S]*?body\.lp \.dash-grid:not\(:has\(> \.dash-tile\[hidden\]\)\) > \.dash-tile:last-child \{ grid-column: 1 \/ -1; \}\s*\}/.test(LP)
-    && /@media \(min-width: 1000px\) \{\s*body\.lp \.dash-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}\s*body\.lp \.dash-grid:has\(> \.dash-tile\[hidden\]\) > \.dash-tile:last-child \{ grid-column: span 2; \}\s*\}/.test(LP)
+    && /@media \(min-width: 560px\) and \(max-width: 999\.98px\) \{[\s\S]*?body\.lp \.dash-grid:has\(> \.dash-tile\[hidden\]\) > \.dash-tile:last-child \{ grid-column: 1 \/ -1; \}\s*\}/.test(LP)
+    && /@media \(min-width: 1000px\) \{\s*body\.lp \.dash-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \}\s*body\.lp \.dash-grid > \.dash-tile:last-child \{ grid-column: span 2; \}[^\n]*\s*body\.lp \.dash-grid:has\(> \.dash-tile\[hidden\]\) > \.dash-tile:last-child \{ grid-column: 1 \/ -1; \}\s*\}/.test(LP)
     && /\.hero-dash \.dash-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); gap: 1rem; \}/.test(RESP) && !/repeat\(4, minmax\(0, 1fr\)\)/.test(RESP.slice(RESP.indexOf('/* ─── Home (index.html) ─── */'), RESP.indexOf('/* ─── The Wall, Support'))));
   check('  ...each tile is a container: the big readings are sized by the tile (cqi), floored, with a floored fallback first for an engine without cqi',
     /\.dash-tile \{[\s\S]*?container-type: inline-size;/.test(CSS) && /\.dash-big \{[^}]*font-size: max\(var\(--text-floor\), 2rem\); font-size: max\(var\(--text-floor\), clamp\(1\.1rem, 11cqi, 2\.4rem\)\)/.test(CSS)
     && /body\.lp \.dash-tile\.is-send \.mcap-value \{ font-size: max\(var\(--text-floor\), 2\.2rem\); font-size: max\(var\(--text-floor\), clamp\(1\.6rem, 7cqi, 3\.4rem\)\); \}/.test(LP));
   check('  ...the readings are telemetry (Plex Mono, tabular figures), the live pills square LEDs that keep their word, the tiles instrument panels with corner ticks',
-    /body\.lp :is\(\.dash-big, \.dash-tile \.mcap-value, \.beta-count, \.price-big\) \{\s*font-family: var\(--font-mono\); font-weight: 600; font-variant-numeric: tabular-nums slashed-zero;/.test(LP)
+    /body\.lp :is\(\.dash-big, \.dash-tile \.mcap-value, \.price-big\) \{\s*font-family: var\(--font-mono\); font-weight: 600; font-variant-numeric: tabular-nums slashed-zero;/.test(LP)
     && /<span class="dash-live"><i aria-hidden="true"><\/i><span>live<\/span><\/span>/.test(dash) && /body\.lp \.dash-tile::before \{\s*content: ''; position: absolute; inset: 5px; z-index: 1; pointer-events: none;/.test(LP));
   check('  ...the radar around the logo turns on transform alone, and stops under ⏸ (html.motion-off), under reduced motion and in forced colours',
     /@keyframes lp-turn \{ to \{ transform: rotate\(360deg\); \} \}/.test(LP) && /html\.motion-off body\.lp \.hero-logo-btn::after \{ animation: none; \}/.test(LP) && /html\.motion-off body\.lp \.hero-logo-btn::before \{ animation: none; background: none; \}/.test(LP)

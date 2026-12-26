@@ -7,7 +7,7 @@
        least 44px, no text cut with "…", and the dashboard a grid with no hole (the $SEND reading across the top, every row
        full: one column on a phone, two on a tablet, three from 1000px);
      · no $GWC or Generational Wealth Coin anywhere in the page once its scripts have run (the head, the tape, the body);
-     · the section addresses (/swap, /guide, /tokens, /beta, /rocketize) scroll to their sections;
+     · the section addresses (/swap, /guide, /tokens, /rocketize) scroll to their sections;
      · the swap quotes $SEND without a coin picker, and the page throws no script error;
      · the radar around the logo stops under ⏸ (html.motion-off) and under the OS reduced-motion setting.
    LANDING_SHOTS=<dir> saves a full-page screenshot per width there (for a person to look at; never in a normal run).
@@ -134,7 +134,7 @@ if (!CHROME) {
         check(w + 'px: nothing past the screen\'s edge, every word at the text floor (' + L.floor + 'px), every control 44px, nothing cut with "…"',
           !L.out.length && !L.small.length && !L.tiny.length && !L.cut.length, JSON.stringify({ out: L.out, small: L.small, tiny: L.tiny, cut: L.cut }));
         check('  ...the dashboard: ' + COLS[w] + ' column(s), the $SEND reading across the top, every row full (' + L.tiles + ' tiles in ' + L.rows + ' rows' + (L.videoHidden ? ', the video tile hidden: no video file here' : '') + ')',
-          L.cols === COLS[w] && L.sendFull && !L.holes.length && L.tiles === (L.videoHidden ? 9 : 10), JSON.stringify({ cols: L.cols, sendFull: L.sendFull, holes: L.holes, tiles: L.tiles, videoHidden: L.videoHidden }));
+          L.cols === COLS[w] && L.sendFull && !L.holes.length && L.tiles === (L.videoHidden ? 8 : 9), JSON.stringify({ cols: L.cols, sendFull: L.sendFull, holes: L.holes, tiles: L.tiles, videoHidden: L.videoHidden }));
         if (SHOTS) {
           await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: Math.min(L.docH, 16000), deviceScaleFactor: 1, mobile: w < 768 });
           await sleep(400);
@@ -166,7 +166,7 @@ if (!CHROME) {
       check('  ...and under the OS reduced-motion setting', reduced === 'none,none', reduced);
     } catch (e) { check('the page walk ran to the end', false, e && e.message); }
 
-    for (const s of ['swap', 'guide', 'tokens', 'beta', 'rocketize']) {
+    for (const s of ['swap', 'guide', 'tokens', 'rocketize']) {
       try {
         await open('/' + s, 1280, true);
         const at = await until(`(() => { const r = document.getElementById(${JSON.stringify(s)}).getBoundingClientRect(); return scrollY > 200 && r.top > -2 && r.top < 260 ? Math.round(r.top) : null; })()`, 6000);

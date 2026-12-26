@@ -81,7 +81,10 @@ try {
     const r = await raw('GET', '/' + s);
     if (r.status !== 200 || !/<link rel="canonical" href="[^"]*\/">/.test(r.text) || !r.text.includes('id="' + s + '"')) secs.push('/' + s + ' → ' + r.status);
   }
-  check('/guide, /swap, /tokens, /beta and /rocketize serve the home page (its canonical stays /), which has each section', ROUTES.HOME_SECTIONS.join() === 'guide,swap,tokens,beta,rocketize' && !secs.length, secs.join(' | '));
+  check('/guide, /swap, /tokens and /rocketize serve the home page (its canonical stays /), which has each section', ROUTES.HOME_SECTIONS.join() === 'guide,swap,tokens,rocketize' && !secs.length, secs.join(' | '));
+  // owner, 2026-12-26: the beta's board left the home page for the Arcade's Leaderboards tab; its old address goes there, the query before the #
+  const bt = []; for (const [p, to] of [['/beta', '/arcade#cmp-beta'], ['/beta/', '/arcade#cmp-beta'], ['/BETA', '/arcade#cmp-beta'], ['/beta.html', '/arcade#cmp-beta'], ['/beta?a=1', '/arcade?a=1#cmp-beta']]) { const q = await raw('GET', p); if (q.status !== 301 || q.location !== to) bt.push(p + ' → ' + q.status + ' ' + q.location); }
+  check('  ...and /beta, in every spelling, is a 301 to the final board on the Arcade\'s Leaderboards tab', !bt.length, bt.join(' | '));
   const sx = await raw('GET', '/swap.html'), ss = await raw('GET', '/swap/');
   check('  ...a section is not a file: /swap.html is a 404, /swap/ a 301 to /swap', sx.status === 404 && ss.status === 301 && ss.location === '/swap', sx.status + ' ' + ss.status + ' ' + ss.location);
   // owner, 2026-10-21: sendrh.com/rocketize goes to Rocketize your pic. The section shares its name with its script and styles,
@@ -119,21 +122,21 @@ try {
   check('the dashboard no longer writes #tab-… into the address (a refresh restores the tab from this device); a #tab- link it follows is tidied away',
     !/replaceState\(null, '', '#tab-' \+ name\)/.test(DT) && /if \(\/\^#tab-\/\.test\(location\.hash\)\) \{ try \{ history\.replaceState\(history\.state, '', location\.pathname \+ location\.search\); \} catch \{\} \}/.test(DT));
   check('the home page scrolls to a section at its address, moves between them with no reload (Back too), and turns an old /#swap into /swap',
-    /const at = \(\) => \{ const m = \/\^\\\/\(guide\|swap\|tokens\|beta\|rocketize\)\\\/\?\$\/\.exec\(location\.pathname\);/.test(HJ)
-    && /const SECTIONS = \['guide', 'swap', 'tokens', 'beta', 'rocketize'\];/.test(HJ) && /\/\^#\(guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(location\.hash\)/.test(HJ)
-    && /\/\^\\\/\(guide\|swap\|tokens\|beta\|rocketize\)\$\/\.exec\(a\.getAttribute\('href'\) \|\| ''\)/.test(HJ) && /history\.pushState\(history\.state, '', '\/' \+ m\[1\]\)/.test(HJ)
+    /const at = \(\) => \{ const m = \/\^\\\/\(guide\|swap\|tokens\|rocketize\)\\\/\?\$\/\.exec\(location\.pathname\);/.test(HJ)
+    && /const SECTIONS = \['guide', 'swap', 'tokens', 'rocketize'\];/.test(HJ) && /\/\^#\(guide\|swap\|tokens\|rocketize\)\$\/\.test\(location\.hash\)/.test(HJ)
+    && /\/\^\\\/\(guide\|swap\|tokens\|rocketize\)\$\/\.exec\(a\.getAttribute\('href'\) \|\| ''\)/.test(HJ) && /history\.pushState\(history\.state, '', '\/' \+ m\[1\]\)/.test(HJ)
     && /history\.replaceState\(history\.state, '', '\/' \+ location\.hash\.slice\(1\) \+ location\.search\)/.test(HJ) && /if \(location\.pathname === shownPath\) return;/.test(HJ));
   check('Sendy knows the page by its name (and its sections as the home page), and turns a page name in an answer into a link; the eggs find their page the same way',
-    /'\/dex': \{ tips:/.test(SY) && /return \/\^\\\/\(index\|guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(p\) \? '\/' : p;/.test(SY) && /\|whitepaper\|guide\|swap\|tokens\|beta\|rocketize\)\(\?:/.test(SY) && /\(\?<!\[\\w\/\.\]\)\\\/\(\?:about\|arcade\|communities/.test(SY)
-    && /\/\^\\\/\(index\(\\\.html\)\?\|guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(p\)\) return 'index\.html';/.test(EG)
-    && /if \(\/\^\\\/\(guide\|swap\|tokens\|beta\|rocketize\)\$\/\.test\(href\) && document\.getElementById\(href\.slice\(1\)\)\) return sound\('select'\);/.test(read('sfx.js')));
+    /'\/dex': \{ tips:/.test(SY) && /return \/\^\\\/\(index\|guide\|swap\|tokens\|rocketize\)\$\/\.test\(p\) \? '\/' : p;/.test(SY) && /\|whitepaper\|guide\|swap\|tokens\|rocketize\)\(\?:/.test(SY) && /\(\?<!\[\\w\/\.\]\)\\\/\(\?:about\|arcade\|communities/.test(SY)
+    && /\/\^\\\/\(index\(\\\.html\)\?\|guide\|swap\|tokens\|rocketize\)\$\/\.test\(p\)\) return 'index\.html';/.test(EG)
+    && /if \(\/\^\\\/\(guide\|swap\|tokens\|rocketize\)\$\/\.test\(href\) && document\.getElementById\(href\.slice\(1\)\)\) return sound\('select'\);/.test(read('sfx.js')));
   check('sign-in and two-factor still know when they are on the dashboard (/profile, or an old /profile.html on its way there)', /const onProfile = \/\^\\\/profile\(\\\.html\)\?\\\/\?\$\/\.test\(location\.pathname\);/.test(AU));
   const SQ = read('squad.js'), SRV = readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   check('the squad page keeps its tab out of the address too (remembered for this browser tab; a #calls link opens Calls, then is tidied)',
     !/history\.replaceState\(null, '', location\.pathname \+ location\.search \+ '#' \+ which\)/.test(SQ) && /sessionStorage\.setItem\('sqd:tab:' \+ id, which\);/.test(SQ)
     && /if \(TABS\.indexOf\(h\) >= 0\) \{ tab = h; try \{ history\.replaceState\(history\.state, '', location\.pathname \+ location\.search\); \} catch \{\} return; \}/.test(SQ));
   check('Sendy is told the pages and sections by their names (no .html, no /#): its site map and the heading over each page\'s text',
-    /the How to Buy guide \(\/guide\), the swap \(\/swap: ETH to \$SEND\), the \$SEND card and its live chart \(\/tokens\), the beta board \(\/beta\), Rocketize your pic \(\/rocketize:/.test(SRV) && !/\(\/#(guide|swap|tokens)\)/.test(SRV) && /'=== the page ' \+ ROUTES\.cleanPath\(f \+ '\.html'\)/.test(SRV));
+    /the How to Buy guide \(\/guide\), the swap \(\/swap: ETH to \$SEND\), the \$SEND card and its live chart \(\/tokens\), Rocketize your pic \(\/rocketize:/.test(SRV) && !/\(\/#(guide|swap|tokens)\)/.test(SRV) && /'=== the page ' \+ ROUTES\.cleanPath\(f \+ '\.html'\)/.test(SRV));
   check('scripts/check.mjs fails a page link by file name, a relative page link in a script, and a link to a page the server does not answer',
     /links a page by its file name/.test(CHK) && /links a page relatively/.test(CHK) && /links to a page the server does not answer/.test(CHK) && /const ROUTES = createRequire\(import\.meta\.url\)\(path\.join\(ROOT, 'lib', 'routes\.js'\)\);/.test(CHK));
 } catch (e) {

@@ -356,7 +356,7 @@ try {
   const members = sdb.prepare('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL').get().n;
   const countsAns = await Q('"how many members are there?" — the site\'s own count (no deleted account, no site account)', 'how many members are there?', (a) => new RegExp('^Right now the site has ' + members + ' members, 2 public Send Calls, 3 public posts, 1 Support question, 2 live communities').test(a));
   // (Rocket Run and the Arcade's hub of competitions left the Arcade on 2026-11-29: the boards are on the dashboard and every Send Wall)
-  await Q('"who is winning this week\'s competition?" — Biggest Sender as it stands, the prize, and where the boards are', "who is winning this week's competition?", (a) => /#1 @zqalice \(about 500 Send Power\), #2 @zqbob \(about 300 Send Power\)/.test(a) && /The top 10 win/.test(a) && !/Rocket Run/.test(a) && /\/profile/.test(a) && !/\/arcade/.test(a));
+  await Q('"who is winning this week\'s competition?" — Biggest Sender as it stands, the prize, and where the boards are', "who is winning this week's competition?", (a) => /#1 @zqalice \(about 500 Send Power\), #2 @zqbob \(about 300 Send Power\)/.test(a) && /The top 10 win/.test(a) && !/Rocket Run/.test(a) && /\/arcade#leaderboards/.test(a));
   await Q('"how do I make a Send Call" — the built-in note, with the page', 'how do I make a Send Call?', (a) => /Scan a token on the Scanner \(\/newpairs\)/.test(a));
   const trackerAns = await Q('"where is the wallet tracker?" — the page', 'where is the wallet tracker?', (a) => /\/tracker/.test(a));
   for (const q of ['Is this site affiliated with Robinhood?', 'is this run by Robinhood?', 'does Robinhood own this site?'])

@@ -268,8 +268,8 @@ if (!CHROME) {
           check('  ...a strip, not a billboard: closed it is one button ' + (w >= 760 ? 'at most 64px tall' : 'at most 110px tall') + ' (name, "on $SEND alone", countdown), the details hidden; its head (a 44px target with a tip) opens them',
             H.closed.more && H.closed.exp === 'false' && H.closed.h <= (w >= 760 ? 64 : 110) && H.closed.hh >= 44 && H.closed.tip.length >= 8 && /OG Silver is open · \d+× Send Power/.test(H.closed.text.replace(/\s+/g, ' ')) && /on \$SEND alone/.test(H.closed.text) && /closes in \d/i.test(H.closed.text.replace(/\s+/g, ' ')) && !/Not a reason to buy/.test(H.closed.text) && H.opened.more && H.opened.exp === 'true',
             JSON.stringify({ closed: H.closed, opened: H.opened }));
-          check('  ...on $SEND alone (no other coin named), with the beta line (a $SEND buy from during the beta counts as Silver) and "Not a reason to buy"',
-            H.beta && /on \$SEND alone/.test(H.text) && /during the beta counts as Silver too/.test(H.text) && /Not a reason to buy\./.test(H.text) && !/gwc|generational/i.test(H.text), H.text);
+          check('  ...on $SEND alone (no other coin named), with the early-buy line (a $SEND buy from before Silver opened counts as Silver) and "Not a reason to buy"',
+            H.beta && /on \$SEND alone/.test(H.text) && /from before it opened counts as Silver too/.test(H.text) && /Not a reason to buy\./.test(H.text) && !/gwc|generational/i.test(H.text), H.text);
           check('  ...its one way on is the OG rules, a 44px target with a tip', H.go.href === '/about#og-rules' && H.go.h >= 44 && H.go.w >= 44 && H.go.tip.length >= 8, JSON.stringify(H.go));
           check('  ...every word at the text floor (' + H.floor + 'px), nothing past the screen\'s edge, no sideways scroll', !H.out.length && !H.small.length && H.doc <= H.iw, JSON.stringify({ out: H.out, small: H.small, doc: H.doc, iw: H.iw }));
         } catch (e) { check('the home banner at ' + w + 'px ran to the end', false, e && e.message); }

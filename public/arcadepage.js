@@ -14,7 +14,9 @@
   });
   /* The game hub's tabs (owner, 2026-12-02: "have Sendy Universe games be a tab on the Send Arcade, make that the main game hub that
      shows all the games available to Send users"): All games (the hub, with no mark in the address), Send Arcade (#arcade, the frame)
-     and Sendy Universe (#universe). A Send Arcade game on the hub opens in the Send Arcade tab, in the frame. */
+     and Sendy Universe (#universe). A Send Arcade game on the hub opens in the Send Arcade tab, in the frame. Leaderboards
+     (#leaderboards; owner, 2026-12-26) is every board on SendRH: compete.js reads them when 'arcade:tab' says the tab is up, and
+     #cmp-<board> (what /beta redirects to: #cmp-beta) opens the tab at that board. */
   const tabs = [...document.querySelectorAll('#arc-tabs [role="tab"]')];
   function show(name, focus) {
     const t = tabs.find((x) => x.dataset.tab === name) || tabs[0];
@@ -24,6 +26,7 @@
       if (panel) panel.hidden = !on;
     }
     if (focus) t.focus();
+    document.dispatchEvent(new CustomEvent('arcade:tab', { detail: t.dataset.tab }));
     return t.dataset.tab;
   }
   const mark = (name) => history.replaceState(history.state, '', name === 'all' ? location.pathname + location.search : '#' + name);
@@ -42,7 +45,11 @@
     try { frame.contentWindow.location.hash = want; } catch { frame.src = '/arcade/play' + want; }
     frame.scrollIntoView({ block: 'start' });
   }));
-  const fromAddress = () => { const n = location.hash.slice(1); if (!n || tabs.some((t) => t.dataset.tab === n)) show(n || 'all'); };
+  const fromAddress = () => {
+    const n = location.hash.slice(1);
+    if (/^cmp-[a-z]+$/.test(n)) { show('leaderboards'); const el = document.getElementById(n); if (el) el.scrollIntoView({ behavior: 'instant', block: 'start' }); }   // on arrival the boards are not drawn yet: compete.js scrolls then
+    else if (!n || tabs.some((t) => t.dataset.tab === n)) show(n || 'all');
+  };
   fromAddress();
   window.addEventListener('hashchange', fromAddress);
 

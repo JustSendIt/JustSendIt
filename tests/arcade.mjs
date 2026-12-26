@@ -21,6 +21,7 @@ import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
@@ -213,8 +214,8 @@ try {
   check('/arcade frames this origin (frame-src \'self\') and may not itself be framed', page.status === 200 && /frame-src 'self' https:\/\/dexscreener\.com/.test(cspOf(page)) && /frame-ancestors 'none'/.test(cspOf(page)) && page.headers.get('x-frame-options') === 'DENY', cspOf(page));
   check('  .../arcade/play (the games) may be framed by this origin only, and is never a search result', frame.status === 200 && /frame-ancestors 'self'/.test(cspOf(frame)) && !/frame-ancestors 'none'/.test(cspOf(frame)) && frame.headers.get('x-frame-options') === 'SAMEORIGIN' && /noindex/.test(frame.headers.get('x-robots-tag') || ''), cspOf(frame));
   check('  ...and every other page still frames nothing of ours and may not be framed', !/frame-src 'self'/.test(cspOf(other)) && /frame-ancestors 'none'/.test(cspOf(other)) && other.headers.get('x-frame-options') === 'DENY');
-  check('the Arcade page is the frame (described, fullscreen allowed) and its sign-in glue, with Rocket Run, the slot machine and the competitions gone', /<iframe class="arc-frame" id="arc-frame" src="\/arcade\/play" title="[^"]{20,}" allow="fullscreen" allowfullscreen><\/iframe>/.test(ARC)
-    && /<script src="arcadepage\.js"><\/script>/.test(ARC) && !/arcade\.js"|slots\.js|compete\.js|slots\.css|compete\.css|id="arc-game"|id="slots"|id="cmp"/.test(ARC) && ['arcade.js', 'slots.js', 'compete.js', 'slots.css', 'compete.css'].every((f) => !existsSync(path.join(ROOT, 'public', f))));
+  check('the Arcade page is the frame (described, fullscreen allowed) and its sign-in glue, with Rocket Run and the slot machine gone', /<iframe class="arc-frame" id="arc-frame" src="\/arcade\/play" title="[^"]{20,}" allow="fullscreen" allowfullscreen><\/iframe>/.test(ARC)
+    && /<script src="arcadepage\.js"><\/script>/.test(ARC) && !/arcade\.js"|slots\.js|slots\.css|id="arc-game"|id="slots"/.test(ARC) && ['arcade.js', 'slots.js', 'slots.css'].every((f) => !existsSync(path.join(ROOT, 'public', f))));
   check('  ...and it says what is played: Send Power only, no monetary value, no coin, wallet or money, 18+', /Send Power only/.test(ARC) && /no monetary value/.test(ARC) && /no coin, wallet or money is involved in any play/.test(ARC) && /18\+/.test(ARC) && /1% of every play stays with the Arcade/.test(ARC));
   const PAGEJS = read('arcadepage.js'), MAIN = read('arcade/js/main.js'), SFXA = read('arcade/js/sfx.js'), PLAY = read('arcade/play.html');
   check('the frame asks the page to sign in, and the page takes that only from its own frame on this origin, then reloads it as the new member', /postMessage\(\{ type: "arcade:signin" \}, location\.origin\)/.test(MAIN) && /e\.origin !== location\.origin \|\| e\.source !== frame\.contentWindow/.test(PAGEJS) && /AUTH\.open\(\)/.test(PAGEJS) && /'auth:change'/.test(PAGEJS));
@@ -241,10 +242,41 @@ try {
   const IDX = read('arcade/js/games/index.js'), keys = [...IDX.matchAll(/^import (\w+) from/gm)].map((m) => m[1]);
   const hubArc = [...hub.matchAll(/data-game="(\w+)"/g)].map((m) => m[1]), hubUni = [...hub.matchAll(/href="https:\/\/sendy\.gg\/(\w*)"/g)].map((m) => m[1]);
   const PJ = read('arcadepage.js');
-  check('the Arcade is the game hub: three tabs (All games, Send Arcade, Sendy Universe), All games first and shown, listing every Send Arcade game (each opening in the frame) and Sendy Universe with every sendy.gg game',
-    /aria-controls="arc-hub" aria-selected="true"[^>]*>🎮 All games/.test(tabsHtml) && /aria-controls="arc-play"[^>]*>🕹️ Send Arcade/.test(tabsHtml) && /aria-controls="arc-universe"[^>]*>💎 Sendy Universe/.test(tabsHtml)
+  check('the Arcade is the game hub: its tabs (All games, Send Arcade, Sendy Universe, Leaderboards), All games first and shown, listing every Send Arcade game (each opening in the frame) and Sendy Universe with every sendy.gg game',
+    /aria-controls="arc-hub" aria-selected="true"[^>]*>🎮 All games/.test(tabsHtml) && /aria-controls="arc-play"[^>]*>🕹️ Send Arcade/.test(tabsHtml) && /aria-controls="arc-universe"[^>]*>💎 Sendy Universe/.test(tabsHtml) && /aria-controls="cmp"[^>]*data-tab="leaderboards"[^>]*>🏆 Leaderboards<\/button>\s*<\/div>/.test(tabsHtml)
     && hubArc.join() === keys.join() && hubUni.join() === ',' + links.join() && /<section class="arc-play arc-panel" id="arc-play" role="tabpanel"[^>]*hidden>/.test(ARC) && /id="arc-universe" role="tabpanel"[^>]*hidden>/.test(ARC)
     && /frame\.contentWindow\.location\.hash = want/.test(PJ) && /e\.key === 'ArrowRight'/.test(PJ), JSON.stringify([hubArc, keys, hubUni]));
+  /* owner, 2026-12-26: "add the SendRH leaderboards back to the arcade page as a tab … show all the opportunities to leaderboards on SendRH
+     to participate in and show the results of the 90-day Beta as the last option". compete.js itself is run here, on the server's own
+     answers with sample rows put on the boards, signed out and signed in. */
+  const COMP = read('compete.js'), drawn = {};
+  const real = {}; for (const p of ['/api/competitions', '/api/beta']) real[p] = await (await fetch(BASE + p, { headers: { Cookie: 'jsi_age=18' } })).json();
+  const row = (n, i, x) => ({ rank: i + 1, username: n, avatar: '🧪', points: 900 - i, og: 0, ...x }), folk = ['Ann', 'Bob', 'Cat', 'Dee', 'Eve'];
+  for (const as of [null, 'Bob']) {
+    const asked = [], els = {}, on = {};
+    const el = (id) => (els[id] ||= { id, hidden: false, innerHTML: '', textContent: '', contains: () => false, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, addEventListener() {} });
+    ['cmp', 'cmp-grid', 'cmp-jump', 'cmp-live'].forEach(el); els.cmp.hidden = true;
+    const answer = (p) => p === '/api/squads/weekly' ? { week: real['/api/competitions'].communities.week, board: [{ id: 7, name: 'Night Crew', xpWeek: 40, memberCount: 3, level: 2, rank: 1 }] }
+      : p === '/api/beta' ? { ...real[p], over: true, settled: true, top: folk.map((n, i) => row(n, i, {})), me: as ? { rank: 2, points: 899 } : null }
+      : ((j) => ({ ...j, biggestSender: { ...j.biggestSender, top: folk.map((n, i) => row(n, i)), me: as ? { rank: 2, points: 899 } : null, last: { winners: [row('Ann', 0, { boost: 5 })] } },
+        sendCalls: { ...j.sendCalls, top: folk.map((n, i) => row(n, i, { totalX: 3 - i / 2, calls: i + 1, bestGrade: null })) }, allTime: { top: folk.map((n, i) => row(n, i, { level: 9 })), me: as ? { rank: 2, points: 899, level: 9 } : null } }))(real[p]);
+    const ctx = { document: { getElementById: (id) => els[id] || null, hidden: false, activeElement: null, documentElement: { classList: { contains: () => false } }, querySelector: () => null, addEventListener: (t, f) => { (on[t] ||= []).push(f); } },
+      AUTH: { user: as ? { username: as } : null, ready: Promise.resolve() }, location: { hash: '' }, localStorage: { getItem: () => null, setItem() {} }, setInterval() {}, setTimeout() {},
+      fetch: async (p) => { asked.push(p); return { ok: true, json: async () => JSON.parse(JSON.stringify(answer(p))) }; }, encodeURIComponent, Date, JSON, Math, Number, String, Promise, isFinite, console };
+    ctx.window = ctx; vm.createContext(ctx); vm.runInContext(COMP, ctx);
+    await new Promise((ok) => setTimeout(ok, 30)); const before = asked.length;
+    els.cmp.hidden = false; (on['arcade:tab'] || []).forEach((f) => f({ detail: 'leaderboards' })); await new Promise((ok) => setTimeout(ok, 60));
+    drawn[as ? 'member' : 'guest'] = { before, asked, html: els['cmp-grid'].innerHTML, chips: els['cmp-jump'].innerHTML };
+  }
+  const G = drawn.guest, M = drawn.member, order = (h) => [...h.matchAll(/<article class="card cmp-card cmp-card--(\w+)"/g)].map((m) => m[1]).join();
+  check('🏆 Leaderboards: every SendRH board on one tab, the 90-day beta\'s results last, each with a chip that jumps to it; no Rocket Run',
+    order(G.html) === 'bs,calls,comm,squads,og,all,beta' && order(M.html) === order(G.html) && [...G.chips.matchAll(/href="#cmp-(\w+)"/g)].map((m) => m[1]).join() === order(G.html) && !/rocket run/i.test(G.html + M.html)
+    && /<section class="arc-panel cmp" id="cmp" role="tabpanel" aria-labelledby="tab-leaderboards"[^>]*hidden>/.test(ARC) && /<link rel="stylesheet" href="compete\.css">/.test(ARC) && /<script src="arcadepage\.js"><\/script>\s*<script src="compete\.js"><\/script>/.test(ARC), order(G.html));
+  check('  ...nothing is read until the tab is opened, and the squads (private) only for a member; a guest is told so', G.before === 0 && M.before === 0 && G.asked.join() === '/api/competitions,/api/beta' && M.asked.join() === '/api/competitions,/api/squads/weekly,/api/beta'
+    && /shown to members only/.test(G.html) && /href="\/squad\?id=7">Night Crew</.test(M.html), JSON.stringify([G.asked, M.asked]));
+  check('  ...the beta card is the final board: "Final", when it ended, the top ten\'s places, and a member\'s own finish', /id="cmp-beta"[\s\S]*?>Final<[\s\S]*?Ended [A-Z][a-z]{2} \d{1,2}, 20\d\d\.[\s\S]*?@Ann[\s\S]*?#5/.test(G.html) && /You finished <b>#2<\/b>/.test(M.html) && !/You finished/.test(G.html));
+  check('  ...a member sees where they stand on each board, a guest a way to sign in', /You are <b>#2<\/b> with <b>899<\/b> points, in line for <b>4\.5×<\/b>/.test(M.html) && !/data-cmp-signin/.test(M.html) && (G.html.match(/data-cmp-signin/g) || []).length === 6);
+  check('  ...and #cmp-<board> in the address (where /beta sends people) opens the tab', /if \(\/\^cmp-\[a-z\]\+\$\/\.test\(n\)\) \{ show\('leaderboards'\);/.test(PJ) && /new CustomEvent\('arcade:tab'/.test(PJ));
   const MAINJS = read('arcade/js/main.js');
   check('  ...and every game in the Arcade says it is in beta testing: the page\'s hero (with a feedback link to Support) and how-it-works, the frame\'s header, lede and footer, every card and every game\'s head',
     /<p class="arc-beta" id="arc-beta">🧪 <b>Every game in the Arcade is in beta testing<\/b>[\s\S]*?href="\/support#feedback"/.test(ARC) && /<li><b>Everything here is in beta\.<\/b>/.test(ARC)
@@ -255,7 +287,7 @@ try {
   const GAMBLE = /\b(?:stakes?|staked|bets?|betting|wager\w*|gambl\w*|odds|payouts?|pays|paid|jackpots?|cash[- ]?outs?|cashing|cashed|casino|house edge|rtp|chips?|profit|loss(?:es)?|winnings|prizes?|wins?|won|lose|lost)\b/i;
   const visible = (h) => h.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, ' ').replace(/<head>[\s\S]*?<\/head>/, ' ').replace(/<[^>]*>/g, ' ');
   const shown = [];
-  for (const [n, t] of [['arcade.html', visible(ARC)], ['arcade/play.html', visible(PLAY)]]) for (const m of t.split(/(?<=[.!?])\s+/)) if (GAMBLE.test(m)) shown.push(n + ': ' + m.trim().slice(0, 90));
+  for (const [n, t] of [['arcade.html', visible(ARC)], ['arcade/play.html', visible(PLAY)], ['Leaderboards, signed out', visible(G.html)], ['Leaderboards, signed in', visible(M.html)]]) for (const m of t.split(/(?<=[.!?])\s+/)) if (GAMBLE.test(m)) shown.push(n + ': ' + m.trim().slice(0, 90));
   const SHOWNJS = ['coinflip', 'dice', 'slots', 'plinko', 'rocket', 'keno', 'roulette', 'mines', 'blackjack', 'poker', 'chess'].map((g) => 'games/' + g).concat(['shell', 'fx', 'main']).map((f) => read('arcade/js/' + f + '.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:"'`\\])\/\/[^\n]*/g, '$1')).join('\n');
   for (const m of SHOWNJS.matchAll(/(["'`])((?:(?!\1)[^\n\\]|\\.){0,240}?)\1/g)) {
     // (code inside a template is not words: a variable tested or read — won ?, profit !== hits, fl.won — is left out)

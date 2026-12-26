@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Arcade: Every $Send Game in One Hub — Just Send It</title>
-<meta name="description" content="Every Just Send It game in one hub: eleven Send Arcade games played with Send Power only, plus sports on sendy.gg to play each other. No money involved.">
+<meta name="description" content="Every Just Send It game in one hub: eleven Send Arcade games played with Send Power only, sports on sendy.gg and every SendRH leaderboard. No money involved.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="theme-color" content="#c6f000">
 <link rel="canonical" href="https://sendrh.com/arcade">
@@ -26,7 +26,7 @@
 <meta name="twitter:description" content="Eleven Send Arcade games played with Send Power (points with no monetary value), plus sports on sendy.gg to play each other.">
 <meta name="twitter:image" content="https://sendrh.com/assets/logo-og.png">
 <meta name="twitter:image:alt" content="$Send — Just Send It logo">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://sendrh.com/arcade#webpage","url":"https://sendrh.com/arcade","name":"Arcade: Every $Send Game in One Hub — Just Send It","description":"Every Just Send It game in one hub: eleven Send Arcade games played with Send Power only, plus sports on sendy.gg to play each other. No money involved.","inLanguage":"en","isPartOf":{"@type":"WebSite","@id":"https://sendrh.com/#website","name":"Just Send It","url":"https://sendrh.com/"},"breadcrumb":{"@id":"https://sendrh.com/arcade#breadcrumb"}},{"@type":"BreadcrumbList","@id":"https://sendrh.com/arcade#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sendrh.com/"},{"@type":"ListItem","position":2,"name":"Arcade","item":"https://sendrh.com/arcade"}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://sendrh.com/arcade#webpage","url":"https://sendrh.com/arcade","name":"Arcade: Every $Send Game in One Hub — Just Send It","description":"Every Just Send It game in one hub: eleven Send Arcade games played with Send Power only, sports on sendy.gg and every SendRH leaderboard. No money involved.","inLanguage":"en","isPartOf":{"@type":"WebSite","@id":"https://sendrh.com/#website","name":"Just Send It","url":"https://sendrh.com/"},"breadcrumb":{"@id":"https://sendrh.com/arcade#breadcrumb"}},{"@type":"BreadcrumbList","@id":"https://sendrh.com/arcade#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://sendrh.com/"},{"@type":"ListItem","position":2,"name":"Arcade","item":"https://sendrh.com/arcade"}]}]}</script>
 <link rel="icon" href="assets/logo-128.png">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/logo-180.png">
 <link rel="stylesheet" href="fonts/fonts.css">
@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="moderation.css">
 <link rel="stylesheet" href="tokentext.css">
 <link rel="stylesheet" href="arcade.css">
+<link rel="stylesheet" href="compete.css">
 <link rel="stylesheet" href="responsive.css">
 <script src="/ga.js" defer></script>
 </head>
@@ -70,7 +71,7 @@
 
 <header class="np-hero">
   <h1 class="section-title display green">Arcade 🕹️</h1>
-  <p class="section-sub"><b>Every game in one place.</b> Eleven <b>Send Arcade</b> games played with your <b>Send&nbsp;Power</b>, and the <b>Sendy Universe</b>’s sports on sendy.gg, where you <b>play each other</b> right now. Not signed in? <b>Play free</b> with 1,000 free Send Power.</p>
+  <p class="section-sub"><b>Every game in one place.</b> Eleven <b>Send Arcade</b> games played with your <b>Send&nbsp;Power</b>, and the <b>Sendy Universe</b>’s sports on sendy.gg, where you <b>play each other</b> right now. Every <b>leaderboard</b> on SendRH is here too. Not signed in? <b>Play free</b> with 1,000 free Send Power.</p>
   <p class="arc-beta" id="arc-beta">🧪 <b>Every game in the Arcade is in beta testing</b>: things may change, and something may break. <a href="/support#feedback" data-tip="Opens the Support page to tell us what worked and what broke">Send feedback</a></p>
   <p class="np-hero-warn">🎮 <b>Send Power only.</b> Send Power is this site’s points: it has no monetary value, it can’t be bought, sold or turned into money, and no coin, wallet or money is involved in any play. The sports on sendy.gg can also use <b>practice $SEND and ETH</b>: play money, worth nothing. 18+. Entertainment only.</p>
 </header>
@@ -79,13 +80,15 @@
   <div class="wrap arc-wrap">
 
     <!-- The game hub (owner, 2026-12-02: "have Sendy Universe games be a tab on the Send Arcade, make that the main game hub that shows all
-         the games available to Send users"): three tabs (arcadepage.js; #arcade and #universe in the address, none for All games).
+         the games available to Send users"): the tabs (arcadepage.js; #arcade, #universe and #leaderboards in the address, none for All games).
          All games is the hub, every game on the site in one place: the Send Arcade's eleven, each opening in the Send Arcade tab, and
-         Sendy Universe with its sports, each opening on sendy.gg. tests/arcade.mjs keeps both lists to the games that exist. -->
-    <div class="arc-tabs" id="arc-tabs" role="tablist" aria-label="Games">
+         Sendy Universe with its sports, each opening on sendy.gg. tests/arcade.mjs keeps both lists to the games that exist.
+         Leaderboards (owner, 2026-12-26: "add the SendRH leaderboards back to the arcade page as a tab") is every board on this site. -->
+    <div class="arc-tabs" id="arc-tabs" role="tablist" aria-label="Games and leaderboards">
       <button class="arc-tab" type="button" role="tab" id="tab-all" aria-controls="arc-hub" aria-selected="true" data-tab="all" data-tip="Shows every game on the site in one place">🎮 All games</button>
       <button class="arc-tab" type="button" role="tab" id="tab-arcade" aria-controls="arc-play" aria-selected="false" tabindex="-1" data-tab="arcade" data-tip="Shows the Send Arcade: eleven games played with your Send Power">🕹️ Send Arcade</button>
       <button class="arc-tab" type="button" role="tab" id="tab-universe" aria-controls="arc-universe" aria-selected="false" tabindex="-1" data-tab="universe" data-tip="Shows Sendy Universe and its sports games on sendy.gg">💎 Sendy Universe</button>
+      <button class="arc-tab" type="button" role="tab" id="tab-leaderboards" aria-controls="cmp" aria-selected="false" tabindex="-1" data-tab="leaderboards" data-tip="Shows every SendRH leaderboard you can climb, and how the beta finished">🏆 Leaderboards</button>
     </div>
 
     <section class="arc-panel arc-hub" id="arc-hub" role="tabpanel" aria-labelledby="tab-all">
@@ -164,6 +167,18 @@
       </section>
     </section>
 
+    <!-- every leaderboard on SendRH, the 90-day beta's final board last (compete.js; the numbers are GET /api/competitions,
+         /api/squads/weekly and /api/beta). /beta lands on the last one. -->
+    <section class="arc-panel cmp" id="cmp" role="tabpanel" aria-labelledby="tab-leaderboards" aria-busy="true" hidden>
+      <div class="cmp-head">
+        <h2 class="arc-h cmp-h" id="cmp-h">🏆 SendRH leaderboards</h2>
+        <p class="cmp-sub">Every board you can climb on SendRH. Tap a name to see their Send&nbsp;Wall.</p>
+      </div>
+      <nav class="cmp-jump" id="cmp-jump" aria-label="Jump to a board"></nav>
+      <div class="cmp-grid" id="cmp-grid"><p class="cmp-loading">Loading the boards…</p></div>
+      <p class="sr-only" id="cmp-live" role="status" aria-live="polite"></p>
+    </section>
+
     <section class="card arc-how" id="arc-how" aria-labelledby="arc-how-h">
       <h2 class="arc-h" id="arc-how-h">📖 How the Arcade works</h2>
       <ul>
@@ -173,7 +188,7 @@
         <li><b>The games are SendArcade’s.</b> 1% of every play stays with the Arcade, so over many plays a little less comes back than you put in. Each game’s card shows how much comes back on average.</li>
         <li><b>Play each other in every sport.</b> In a sendy.gg party, the host picks what you play with: nothing at all, your Send Power (10 to 1,000 each), or practice $SEND or ETH, which is play money worth nothing. Everyone locks in the same, and whoever takes the match gets it all, less the Arcade’s 1% of the Send Power. A tie sends yours back. The first time, connect your account there and tick “Play other members with your Send Power”.</li>
         <li><b>Each result is drawn fresh</b> from the server’s cryptographic random number generator, and kept with the play.</li>
-        <li><b>It moves your level.</b> Your Send Power, your level and your place on the leaderboard rise and fall with your plays.</li>
+        <li><b>It moves your level.</b> Your Send Power, your level and your place in the Hall of Fame rise and fall with your plays. The weekly boards leave Arcade plays out.</li>
         <li><b>Send Poker is a live table.</b> Hold’em against other members, a test version: sit down with 100 to 1,000 Send Power (blinds 5 and 10), 25 seconds a turn. 1% of a hand that sees a flop stays with the Arcade.</li>
         <li><b>Send Chess is player against player.</b> Open a game or join one: both players put in the same Send Power (10 to 1,000) and pick a clock. Checkmate, a resignation or a clock that runs out sends both amounts, less the Arcade’s 1%, to the player who takes the game. A draw sends each player their own back.</li>
         <li><b>A round left open is settled for you</b> when you start a new one: a Mines board locks in, a Blackjack hand stands.</li>
@@ -233,6 +248,7 @@
 <script src="sendcrypt.js"></script>
 <script src="rocket.js"></script>
 <script src="arcadepage.js"></script>
+<script src="compete.js"></script>
 <script src="sendy.js"></script>
 <script src="onboard.js"></script>
 </body>

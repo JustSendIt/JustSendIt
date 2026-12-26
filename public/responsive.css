@@ -61,8 +61,8 @@ body { padding-bottom: var(--fab-reserve); }   /* player and FAB both stand ~70p
 .ll-info { width: 24px; height: 24px; }   /* was 20×20 — under the AA floor even with a mouse */
 
 /* The ones that ellipsis-truncate: padding, because a phantom box would be clipped away. */
-.gb-name, .cmp-name, .beta-nm { padding-block: 0.25rem; }
-@media (pointer: coarse) { .gb-name, .cmp-name, .beta-nm { padding-block: 0.8rem; } }
+.gb-name, .cmp-name { padding-block: 0.25rem; }
+@media (pointer: coarse) { .gb-name, .cmp-name { padding-block: 0.8rem; } }
 
 /* The 📋 copy-contract button lives INSIDE the token name, which truncates — same reason. */
 .np-tickcopy { min-width: 24px; min-height: 24px; padding: 0.2rem 0.3rem;
@@ -107,8 +107,10 @@ html .cmp-sandbox { white-space: normal; max-width: calc(100% - 0.4rem); border-
 
 /* A leaderboard row's score column kept its level line ("Lv 23 · Rocket Rider 🚀") on one line and refused
    to shrink, so on a 320 px phone it squeezed the member's name to zero width and ran past the card. The
-   score stays on one line, the level line under it wraps, and the column takes at most a little over half the row. */
-html .cmp-val { flex-shrink: 1; min-width: 0; max-width: 55%; }
+   score stays whole, on a line of its own when the name leaves it no room (compete.css wraps the row), and the level
+   line under it wraps. */
+html .cmp-val { flex: 0 1 auto; min-width: max-content; max-width: 100%; }
+html .cmp-val:has(small) { min-width: min-content; }
 html .cmp-val small { white-space: normal; }
 
 /* On a 320 px phone the how-to-buy steps kept their number beside the text, which left the text a column
@@ -458,7 +460,7 @@ h1, h2, h3, h4, .section-title { text-wrap: balance; }
 p, li, dd, blockquote, .section-sub { text-wrap: pretty; }
 .section-sub { font-family: var(--font-serif); font-weight: 400; line-height: 1.42; letter-spacing: 0.002em; }
 .section-sub b, .section-sub strong { font-weight: 600; }
-.dash-k, .tkd-kicker, .bp-kicker, .age-kicker, .beta-k, .rec-k, .sc-hit-k, .tkd-stat dt, .tkd-mini dt, .tkd-price-l, .mcap-label,
+.dash-k, .tkd-kicker, .bp-kicker, .age-kicker, .rec-k, .sc-hit-k, .tkd-stat dt, .tkd-mini dt, .tkd-price-l, .mcap-label,
 .hstat .lbl, .wall-stat .l, .np-stat-lbl, .np-liq-lbl, .np-stats .lbl, .np-fgroup-h, .search-sec, .kpi-sub, .cmb-l, .wk-xp-l, .trk-chips-lbl,
 .arc-table thead th, .snap-table thead th, .sqd-table thead th, .trk-table th, .ab-decay-table thead th, .oc-tape th, .gxp-table caption {
   font-family: var(--font-mono); font-weight: 600; letter-spacing: 0.06em; font-variant-numeric: tabular-nums slashed-zero;
@@ -497,7 +499,7 @@ p, li, dd, blockquote, .section-sub { text-wrap: pretty; }
 /* ═══ Home (/) — wide screens. Load after base.css. Every rule sits at 1280px and up; nothing narrower changes. ═══
    Two section forms share one geometry — the title column is base.css's rail (--rail), the content line is the rail plus
    --rail-gap — so every left edge on the page lines up:
-     · the masthead (the token, beta, guide, swap, $SEND elsewhere): the title and its introduction side by side under one
+     · the masthead (the token, guide, swap, $SEND elsewhere): the title and its introduction side by side under one
        rule, the content across the whole column underneath — for sections whose content is wide or many-part;
      · the rail (the video, Rocketize — base.css as it is): title and introduction stacked at the left, one object beside. */
 @media (min-width: 1280px) {
@@ -518,41 +520,27 @@ p, li, dd, blockquote, .section-sub { text-wrap: pretty; }
   .hero-dash .dash-title { justify-content: flex-start; align-items: baseline; gap: 0.2rem 1rem; transform: none; margin-bottom: 1rem; }
   .hero-dash .dash-title::after { content: ''; flex: 1 1 4rem; align-self: center; height: 2px; background: var(--house-rule); }
   .hero-dash .dash-title-sub { font-family: var(--font-serif); font-style: italic; font-weight: 400; letter-spacing: 0.005em; }
-  /* three across: the $SEND reading over three rows of the nine tiles (landing.css) */
+  /* three across: the $SEND reading over three rows of the eight tiles, the last one wide (landing.css) */
   .hero-dash .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-  /* a deploy with no video file drops the video tile (app.js): the last tile then closes its row instead of leaving a hole */
-  .hero-dash .dash-grid:has(> .dash-tile[hidden]) > .dash-tile:last-child { grid-column: span 2; }
+  /* a deploy with no video file drops the video tile (app.js): the last tile then takes its row instead of leaving a hole */
+  .hero-dash .dash-grid > .dash-tile:last-child { grid-column: span 2; }
+  .hero-dash .dash-grid:has(> .dash-tile[hidden]) > .dash-tile:last-child { grid-column: 1 / -1; }
   /* the way in on its own line and the More pill under it, in every tile: at these widths the pair fits one line in some
      tiles and not in others, and a row of tiles reads best when its buttons sit on one line and its pills on the next */
   .hero-dash .dash-foot { float: none; margin: 0 0 0.45rem; }
 
   /* ---------- the masthead ---------- */
-  #tokens > .wrap, #beta > .wrap, #guide > .wrap, #swap > .wrap, #send-links > .wrap {
+  #tokens > .wrap, #guide > .wrap, #swap > .wrap, #send-links > .wrap {
     display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); column-gap: var(--rail-gap); align-items: start;
   }
-  :is(#tokens, #beta, #guide, #swap, #send-links) > .wrap > .section-title { grid-column: 1; grid-row: 1; float: none; width: auto; margin-bottom: 0; text-align: left; }
+  :is(#tokens, #guide, #swap, #send-links) > .wrap > .section-title { grid-column: 1; grid-row: 1; float: none; width: auto; margin-bottom: 0; text-align: left; }
   /* the introduction continues the title's rule, so the two read as one head */
-  :is(#tokens, #beta, #guide, #swap, #send-links) > .wrap > .section-title + .section-sub {
+  :is(#tokens, #guide, #swap, #send-links) > .wrap > .section-title + .section-sub {
     grid-column: 2; grid-row: 1; float: none; width: auto; max-width: none; margin: 0; padding: 1.05rem max(0px, calc(100% - 58ch)) 0 0; text-align: left;
     border-top: 2px solid var(--house-rule);
   }
-  :is(#tokens, #beta, #guide, #swap, #send-links) > .wrap > :where(:not(.section-title, .section-title + .section-sub)) { grid-column: 1 / -1; margin-left: 0; margin-right: 0; }
-  :is(#tokens, #beta, #guide, #swap, #send-links) > .wrap > :nth-child(3) { margin-top: 2.2rem; }
-
-
-  /* the beta: the card across the column — what the top ten keep | why it resets, and the board under them in two
-     columns (1–5, then 6–10: read down, then across); the small print at a reading measure */
-  #beta .beta-card { max-width: none; }
-  #beta .beta-cols { gap: 1.2rem 2.4rem; }
-  #beta .beta-board { display: block; columns: 2; column-gap: 2.4rem; }
-  #beta .beta-board > li { break-inside: avoid; margin-bottom: 0.35rem; }
-  @media (min-width: 1280px) and (max-width: 1599.98px) {
-    #beta .beta-board { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 2.4rem; }
-    #beta .beta-board > li { margin-bottom: 0; }
-    #beta .beta-row { flex-wrap: wrap; }
-  }
-  #beta .beta-card > .ab-fine { max-width: 75ch; }
-  #beta .beta-live { font-family: var(--font-mono); font-weight: 600; letter-spacing: 0.08em; }
+  :is(#tokens, #guide, #swap, #send-links) > .wrap > :where(:not(.section-title, .section-title + .section-sub)) { grid-column: 1 / -1; margin-left: 0; margin-right: 0; }
+  :is(#tokens, #guide, #swap, #send-links) > .wrap > :nth-child(3) { margin-top: 2.2rem; }
 
   /* the guide: step 1 (the wallet) across the column, then the other five in two newspaper columns — read down the first
      and then the second, in their own order. In step 1 the words keep a reading measure, the wallets run three across and
