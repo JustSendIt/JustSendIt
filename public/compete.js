@@ -1,17 +1,19 @@
 /* ===== compete.js — the Arcade's Leaderboards tab ==================================================
    Owner, 2026-12-26: "add the SendRH leaderboards back to the arcade page as a tab … show all the opportunities to
-   leaderboards on SendRH to participate in and show the results of the 90-day Beta as the last option". (The hub stood on
-   the Arcade until 2026-11-29; Rocket Run, which has left the site, is not on it any more, and the squads are new.)
-   Every board on the site in one place: this week's Biggest Sender, the Send Calls of the last 7 days, the community race,
-   the squad race (members only: read with a session, never without), the OG windows, the all-time Hall of Fame and, last,
-   the beta's final board. GET /api/competitions feeds the public ones, /api/squads/weekly the squads and /api/beta the
-   beta; every number, window and date is the server's. The boards are read when the tab is first shown, then every 45 s
-   while it is on screen. Words here follow the Arcade's rule (tests/arcade.mjs): play and send, nothing else.
-   buildHTML(data, ctx) is a pure function of the data. CSP-safe: addEventListener only. */
+   leaderboards on SendRH to participate in and show the results of the 90-day Beta as the last option"; then, the same day:
+   "simple and intuitive to understand … show them as little icons like you do with the other games that then take the user
+   to the leaderboard in the leaderboard tab". So the tab is a menu of tiles (written in arcade.html, like the games'), each
+   with who leads and where you stand; a tile opens its one board in the menu's place (#cmp-<board>, so Back, a bookmark and
+   /beta all work), and "All leaderboards" (#leaderboards) brings the menu back. The hub's tiles open the same boards.
+   GET /api/competitions feeds the public ones, /api/squads/weekly the squads (read with a session, never without) and
+   /api/beta the beta; every number, window and date is the server's. They are read when the tab is first shown, then every
+   45 s while it is on screen. Words here follow the Arcade's rule (tests/arcade.mjs): play and send, nothing else.
+   CSP-safe: addEventListener only. */
 (function () {
   'use strict';
-  const root = document.getElementById('cmp'), grid = document.getElementById('cmp-grid'), jump = document.getElementById('cmp-jump'), live = document.getElementById('cmp-live');
-  if (!root || !grid || !jump) return;
+  const $ = (id) => document.getElementById(id);
+  const root = $('cmp'), menu = $('cmp-menu'), board = $('cmp-board'), slot = $('cmp-slot'), note = $('cmp-note'), live = $('cmp-live');
+  if (!root || !menu || !board || !slot) return;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nf = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const plural = (n, one) => nf(n) + ' ' + one + (Number(n) === 1 ? '' : 's');
@@ -24,7 +26,6 @@
   }
   const day = (ms, year) => { try { return new Date(ms).toLocaleDateString('en-US', year ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' }); } catch { return ''; } };
   const medal = ['🥇', '🥈', '🥉'];
-  const reduced = () => !!(window.prefersReduced && window.prefersReduced()) || document.documentElement.classList.contains('motion-off');
 
   /* ---------- clock: the server's now, carried forward on this device ---------- */
   let offset = 0;
@@ -63,33 +64,37 @@
     return '<ol class="cmp-list" aria-label="Places ' + rest[0].rank + ' to ' + rest[rest.length - 1].rank + '">' + rest.map((u) =>
       '<li' + (u.me ? ' class="is-me"' : '') + '><span class="cmp-rank">#' + u.rank + '</span>' + ava(u, 'cmp-ava cmp-ava--sm') + nameLink(u) + ogb(u) + move(prev, u) + '<span class="cmp-val">' + label(u) + '</span></li>').join('') + '</ol>';
   }
+  // one board: what it is and its clock, the standings, then where you stand and what to do (compete.css sets them side by side on a wide screen)
   function card(id, o) {
     const t = serverNow();
     return '<article class="card cmp-card cmp-card--' + id + '" id="cmp-' + id + '" tabindex="-1" aria-labelledby="cmp-' + id + '-h">' +
       '<header class="cmp-card-head">' +
-        '<h3 class="cmp-card-h" id="cmp-' + id + '-h"><span class="cmp-card-ico" aria-hidden="true">' + o.emoji + '</span>' + esc(o.title) + '</h3>' +
-        '<span class="cmp-head-tools">' + (o.live ? '<span class="cmp-live-pill' + (o.over ? ' is-over' : '') + '"><i aria-hidden="true"></i>' + esc(o.live) + '</span>' : '') +
-          '<button class="cmp-info" id="cmp-' + id + '-info" type="button" data-tip="Opens a note on how this board works" aria-expanded="false" aria-controls="cmp-' + id + '-tip" aria-describedby="cmp-' + id + '-tip" aria-label="How ' + esc(o.title) + ' works">ⓘ</button></span>' +
-        '<div class="cmp-tip" role="tooltip" id="cmp-' + id + '-tip">' + o.how + '</div>' +
+        '<h2 class="cmp-card-h" id="cmp-' + id + '-h"><span class="cmp-card-ico" aria-hidden="true">' + o.emoji + '</span>' + esc(o.title) + '</h2>' +
+        (o.live ? '<span class="cmp-live-pill' + (o.over ? ' is-over' : '') + '"><i aria-hidden="true"></i>' + esc(o.live) + '</span>' : '') +
       '</header>' +
-      (o.clock ? '<p class="cmp-clock">' + esc(o.clock.label) + ' <b class="cmp-count" data-ends="' + o.clock.endsAt + '">' + fmtLeft(o.clock.endsAt - t) + '</b>' +
-        (o.clock.startsAt ? '<span class="cmp-prog" aria-hidden="true"><span style="width:' + Math.max(0, Math.min(100, Math.round((t - o.clock.startsAt) / (o.clock.endsAt - o.clock.startsAt) * 100))) + '%"></span></span>' : '') + '</p>' : '') +
-      '<p class="cmp-lede">' + o.lede + '</p>' +
+      '<div class="cmp-about"><p class="cmp-lede">' + o.lede + '</p>' +
+        (o.clock ? '<p class="cmp-clock">' + esc(o.clock.label) + ' <b class="cmp-count" data-ends="' + o.clock.endsAt + '">' + fmtLeft(o.clock.endsAt - t) + '</b>' +
+          (o.clock.startsAt ? '<span class="cmp-prog" aria-hidden="true"><span style="width:' + Math.max(0, Math.min(100, Math.round((t - o.clock.startsAt) / (o.clock.endsAt - o.clock.startsAt) * 100))) + '%"></span></span>' : '') + '</p>' : '') +
+      '</div>' +
       '<div class="cmp-body">' + o.body + '</div>' +
-      (o.me ? '<p class="cmp-me">' + o.me + '</p>' : '') + (o.after || '') +
-      (o.cta ? '<div class="cmp-actions">' + o.cta + '</div>' : '') +
+      '<div class="cmp-do">' + (o.me ? '<p class="cmp-me">' + o.me + '</p>' : '') + (o.after || '') +
+        (o.cta ? '<div class="cmp-actions">' + o.cta + '</div>' : '') +
+        '<details class="cmp-how"><summary id="cmp-' + id + '-how" data-tip="Shows how this board is counted">How it works</summary><p>' + o.how + '</p></details>' +
+      '</div>' +
     '</article>';
   }
   const empty = (t) => '<p class="cmp-empty">' + t + '</p>';
   const go = (href, label, tip, ghost) => '<a class="btn btn-sm ' + (ghost ? 'btn-ghost' : 'btn-primary') + '" href="' + href + '" data-tip="' + esc(tip) + '">' + label + '</a>';
-  const signIn = (label) => ' <button class="btn btn-sm btn-ghost" type="button" data-tip="Opens the sign-in panel so you can take part" data-cmp-signin>' + esc(label) + '</button>';
+  const signIn = (label) => '<button class="btn btn-sm btn-primary" type="button" data-tip="Opens the sign-in panel so you can take part" data-cmp-signin>' + esc(label) + '</button>';
+  // someone signed out gets one thing to do, signing in, beside a page worth reading without an account
+  const act = (ctx, label, more) => (ctx.signedIn ? '' : signIn(label)) + more;
 
-  /* ---------- the boards, in the order they are shown: the beta's results last ---------- */
+  /* ---------- the boards ---------- */
   function senderCard(d, ctx) {
     const bs = d.biggestSender, n = bs.prize.winners, ladder = bs.prize.ladder || [], rows = mark(bs.top, ctx.username), mine = bs.me;
     const pts = (u) => nf(u.points) + ' pts';
     let me = '';
-    if (!ctx.signedIn) me = 'Posts, reactions and calls all count.' + signIn('Sign in to join');
+    if (!ctx.signedIn) me = 'Posts, reactions and calls all count.';
     else if (mine && mine.rank) {
       const edge = rows[n - 1];
       me = 'You are <b>#' + mine.rank + '</b> with <b>' + nf(mine.points) + '</b> points' + (mine.rank <= n && ladder[mine.rank - 1] ? ', in line for <b>' + ladder[mine.rank - 1] + '×</b>.'
@@ -99,21 +104,21 @@
     const last = bs.last && bs.last.winners && bs.last.winners.length
       ? '<p class="cmp-last">Last time: ' + bs.last.winners.slice(0, 3).map((w) => (medal[w.rank - 1] || '#' + w.rank) + ' ' + nameLink(w) + ' <span class="cmp-boost">' + w.boost + '×</span>').join(' · ') + '</p>' : '';
     return card('bs', { emoji: '🏆', title: 'Biggest Sender', live: 'Weekly', clock: { label: 'Starts over in', endsAt: bs.week.endsAt, startsAt: bs.week.startsAt },
-      lede: 'The top <b>' + n + '</b> get a Send Power boost for the next ' + bs.prize.lastsDays + ' days: <b>' + ladder[0] + '×</b> for #1, down to ' + ladder[ladder.length - 1] + '× for #' + ladder.length + '.',
+      lede: 'The most points this week. The top <b>' + n + '</b> get a Send Power boost for the next ' + bs.prize.lastsDays + ' days: <b>' + ladder[0] + '×</b> for #1, down to ' + ladder[ladder.length - 1] + '× for #' + ladder.length + '.',
       body: rows.length ? podium(rows, ctx.prev.bs, (u) => u.points, pts) + list(rows, ctx.prev.bs, pts) : empty('Nobody has scored yet this week. The first post takes the lead. 🚀'),
-      me, after: last, cta: go('/wall', 'Post on the Send Wall', 'Opens the Send Wall feed, where you post'),
+      me, after: last, cta: ctx.signedIn ? go('/wall', 'Post on the Send Wall', 'Opens the Send Wall feed, where you post') : signIn('Sign in to join'),
       how: '<b>From zero every Monday, 00:00 UTC.</b> It counts what you did this week, with every boost taken out and Arcade plays left out, so nobody starts ahead. Equal scores share a place; if the last place is tied, whoever joined first takes it.' });
   }
   function callsCard(d, ctx) {
     const sc = d.sendCalls, rows = mark(sc.top, ctx.username), mine = sc.me;
     const val = (u) => '<b>' + xf(u.totalX) + '</b> <small>' + plural(u.calls, 'call') + (u.bestGrade ? ' · best ' + esc(u.bestGrade.emoji) : '') + '</small>';
-    const me = !ctx.signedIn ? 'Call a token in public and see how it does.' + signIn('Sign in to call')
+    const me = !ctx.signedIn ? 'Call a token in public and see how it does.'
       : mine && mine.rank ? 'You are <b>#' + mine.rank + '</b> at <b>' + xf(mine.totalX) + '</b> across ' + plural(mine.calls, 'call') + '.'
       : 'None of your calls are on the 7-day board.';
     return card('calls', { emoji: '📣', title: 'Send Calls', live: 'Last 7 days',
       lede: 'Total peak gain on the calls you made in the last 7 days, each counted up to ' + sc.cap + 'x.',
       body: rows.length ? podium(rows, ctx.prev.calls, (u) => Math.max(0, u.totalX), val) + list(rows, ctx.prev.calls, val) : empty('No call on the board in the last 7 days. 📣'),
-      me, cta: go('/wall', 'Make a Send Call', 'Opens the Send Wall, where calls are posted'),
+      me, cta: ctx.signedIn ? go('/wall', 'Make a Send Call', 'Opens the Send Wall, where calls are posted') : signIn('Sign in to call'),
       how: '<b>A Send Call is a public call on a token</b>, tracked from its entry price to its peak. Tokens need at least $' + nf(sc.minLiq) + ' of liquidity. A call leaves this board after 7 days and stays on your Send Wall for good. A call is an opinion, not advice.' });
   }
   function communitiesCard(d, ctx) {
@@ -131,8 +136,8 @@
       : empty('No community has scored yet this week. 🏘️');
     return card('comm', { emoji: '🏘️', title: 'Community Race', live: 'Weekly', clock: { label: 'Starts over in', endsAt: cm.week.endsAt, startsAt: cm.week.startsAt },
       lede: 'The communities whose members earned the most <b>community XP</b> this week.', body,
-      me: !ctx.signedIn ? 'Join a token’s community and post there.' + signIn('Sign in to join') : joined.length ? 'You are in <b>' + joined.map((c) => '$' + esc(c.symbol)).join(', ') + '</b>. Every post there counts.' : 'Join a community and post there to move it up.',
-      cta: go('/communities', 'Browse communities', 'Opens the directory of token communities'),
+      me: !ctx.signedIn ? 'Join a token’s community and post there.' : joined.length ? 'You are in <b>' + joined.map((c) => '$' + esc(c.symbol)).join(', ') + '</b>. Every post there counts.' : 'Join a community and post there to move it up.',
+      cta: act(ctx, 'Sign in to join', go('/communities', 'Browse communities', 'Opens the directory of token communities', !ctx.signedIn)),
       how: '<b>Posts, reactions and comments on a community’s wall earn it XP</b>, capped per member each day. The week starts over on Monday, 00:00 UTC. All-time XP and the level it builds stay.' });
   }
   function squadsCard(d, ctx) {
@@ -147,8 +152,8 @@
     const wk = (sq && sq.week) || d.communities.week;   // both races run on the site's one week (weekWindow)
     return card('squads', { emoji: '🛡️', title: 'Squad Race', live: 'Weekly', clock: { label: 'Starts over in', endsAt: wk.endsAt, startsAt: wk.startsAt },
       lede: 'The Send Squads that earned the most <b>squad XP</b> this week.', body,
-      me: ctx.signedIn ? '' : 'Start a squad with friends, or join one.' + signIn('Sign in to see it'),
-      cta: go('/communities?tab=squads', 'Open Send Squads', 'Opens the Send Squads tab on the Communities page'),
+      me: ctx.signedIn ? '' : 'Start a squad with friends, or join one.',
+      cta: ctx.signedIn ? go('/communities?tab=squads', 'Open Send Squads', 'Opens the Send Squads tab on the Communities page') : signIn('Sign in to see it'),
       how: '<b>A squad is a private group with its own wall and calls.</b> What its members do inside it earns squad XP, and so do pinned tokens they still hold. The week starts over on Monday, 00:00 UTC; the level stays.' });
   }
   function ogCard(d, ctx) {
@@ -159,7 +164,7 @@
       return row(state, medal[3 - n], o.name[n], o.mult[n], state === 'closed' ? 'closed ' + esc(day(closes)) : state === 'open' ? '<b>open</b> until ' + esc(day(closes, true)) : 'opens ' + esc(day(o.closes[tiers[i - 1][0]], true)));
     }).join('');
     // a badge being re-checked, paused or removed: the profile says exactly what happened and what to do (gamify.js)
-    const me = !ctx.signedIn ? 'The badge follows your wallet.' + signIn('Sign in to link one')
+    const me = !ctx.signedIn ? 'The badge follows your wallet.'
       : mine && (mine.requal || mine.paused > (mine.tier || 0) || (mine.revoked && !mine.og)) ? 'Your OG badge has changed. Your profile has the details.'
       : mine && mine.og && mine.tier ? 'You hold <b>OG ' + esc(mine.name) + '</b>: a <b>' + o.mult[mine.tier] + '×</b> boost.'
       : o.open ? 'No badge on this account. Link a wallet on your profile to be checked.' : 'No badge on this account, and every window has closed.';
@@ -167,7 +172,7 @@
       clock: cur && o.open ? { label: o.name[cur[1]] + ' closes in', endsAt: o.closes[cur[0]] } : null,
       lede: 'A badge and a Send Power boost for early $SEND holders, read from the chain.',
       body: '<ol class="cmp-og" aria-label="OG windows">' + rows + '</ol>', me,
-      cta: go('/about#og-rules', 'The OG rules', 'Opens the OG badge rules on the About page') + (ctx.signedIn ? go('/profile', 'My profile', 'Opens your profile, where wallets are linked', true) : ''),
+      cta: (ctx.signedIn ? go('/profile', 'My profile', 'Opens your profile, where wallets are linked') : signIn('Sign in to link one')) + go('/about#og-rules', 'The OG rules', 'Opens the OG badge rules on the About page', true),
       how: '<b>Checked on-chain:</b> $100 of $SEND bought while a window is open and held 24 hours, $10 still held. An earlier $SEND buy counts as Silver. Selling out of $SEND ends the badge. Not a reason to buy.' });
   }
   function hallCard(d, ctx) {
@@ -176,8 +181,8 @@
     return card('all', { emoji: '👑', title: 'Hall of Fame', live: 'All time',
       lede: 'Total <b>Send Power</b>, every boost counted.',
       body: rows.length ? podium(rows, ctx.prev.all, (u) => u.points, val) + list(rows, ctx.prev.all, val) : empty('Nobody has scored yet.'),
-      me: !ctx.signedIn ? 'Everything you do here adds up.' + signIn('Sign in to join') : mine && mine.rank ? 'You are <b>#' + nf(mine.rank) + '</b> with <b>' + nf(mine.points) + '</b> Send Power, level ' + mine.level + '.' : 'No Send Power yet. Your first post starts the count.',
-      cta: ctx.signedIn ? go('/profile', 'My Send Power', 'Opens your profile with your Send Power total', true) : go('/about', 'How Send Power works', 'Opens the About page: what earns Send Power and how levels work', true),
+      me: !ctx.signedIn ? 'Everything you do here adds up.' : mine && mine.rank ? 'You are <b>#' + nf(mine.rank) + '</b> with <b>' + nf(mine.points) + '</b> Send Power, level ' + mine.level + '.' : 'No Send Power yet. Your first post starts the count.',
+      cta: ctx.signedIn ? go('/profile', 'My Send Power', 'Opens your profile with your Send Power total') : signIn('Sign in to join') + go('/about', 'How Send Power works', 'Opens the About page: what earns Send Power and how levels work', true),
       how: '<b>The long game.</b> Posts, reactions, calls and check-ins add Send Power, your boosts add to each one, and Arcade plays move it up or down. Everyone began again from zero when the beta ended.' });
   }
   function betaCard(d, ctx) {
@@ -192,12 +197,24 @@
       body: rows.length ? podium(rows, null, (u) => u.points, pts) + list(rows, null, pts) : empty('Nobody finished on the board.'), me,
       how: '<b>The beta is where the numbers got tuned</b>, so its balances did not carry over. Final scores stay on the record here. A badge has no monetary value and can’t be sold or transferred.' });
   }
-  const BOARDS = [['bs', '🏆', 'Biggest Sender', senderCard], ['calls', '📣', 'Send Calls', callsCard], ['comm', '🏘️', 'Community Race', communitiesCard], ['squads', '🛡️', 'Squad Race', squadsCard],
-    ['og', '🏅', 'OG Badges', ogCard], ['all', '👑', 'Hall of Fame', hallCard], ['beta', '🏁', '90-Day Beta', betaCard]];
-  function buildHTML(d, ctx) {
-    return { cards: BOARDS.map((b) => b[3](d, ctx)).join(''),
-      links: BOARDS.map(([id, e, l]) => '<a class="cmp-chip" id="cmp-go-' + id + '" href="#cmp-' + id + '" data-tip="Jumps to the ' + esc(l) + ' board"><span aria-hidden="true">' + e + '</span>' + esc(l) + '</a>').join('') };
-  }
+  const BOARDS = { bs: senderCard, calls: callsCard, comm: communitiesCard, squads: squadsCard, og: ogCard, all: hallCard, beta: betaCard };
+
+  /* ---------- the tiles' last line: who leads, and your own place ---------- */
+  const leads = (rows, name, none, me) => {
+    if (!rows || !rows.length) return none;
+    const tie = rows[1] && rows[1].rank === rows[0].rank, mine = me && me.rank;
+    return mine === 1 && !tie ? 'You lead' : (tie ? 'A tie for the lead' : name(rows[0]) + ' leads') + yours(me);
+  };
+  const at = (u) => '@' + u.username, yours = (m) => (m && m.rank ? ' · you’re #' + nf(m.rank) : '');
+  const nowLine = {
+    bs: (d) => leads(d.biggestSender.top, at, 'No points yet', d.biggestSender.me),
+    calls: (d) => leads(d.sendCalls.top, at, 'No call yet', d.sendCalls.me),
+    comm: (d) => leads(d.communities.board, (c) => '$' + c.symbol, 'No points yet'),
+    squads: (d, ctx) => !ctx.signedIn ? '🔒 Members only' : !d.squads ? '' : leads(d.squads.board, (s) => s.name, 'No points yet'),
+    og: (d) => { const o = d.og, k = { 3: 'gold', 2: 'silver', 1: 'bronze' }[o.tierNow]; return o.mine && o.mine.og && o.mine.tier ? 'You hold ' + o.mine.name : k && o.open ? o.name[o.tierNow] + ' is open until ' + day(o.closes[k]) : 'Every window has closed'; },
+    all: (d) => leads(d.allTime.top, at, 'No points yet', d.allTime.me),
+    beta: (d) => { const b = d.beta; return !b || !b.top.length ? '' : b.settled ? (b.me && b.me.rank ? 'You finished #' + b.me.rank : at(b.top[0]) + ' finished first') : leads(b.top, at, ''); },
+  };
 
   /* ---------- the last visit's ranks (movement marks) ---------- */
   const SNAP = 'sendit_cmp_ranks';
@@ -208,33 +225,50 @@
   }
 
   /* ---------- state ---------- */
-  let data = null, painted = null, pending = false, lastJSON = '', readAt = 0, refetchAt = 0, seq = 0, beta = null, landed = false;
+  let data = null, painted = null, pending = false, lastJSON = '', readAt = 0, refetchAt = 0, seq = 0, beta = null, open = null;
   const shown = () => !root.hidden && !document.hidden;
   const who = () => ((window.AUTH && AUTH.user) ? String(AUTH.user.username || '') : null);
-  /* A repaint replaces the boards wholesale, so it never happens under someone's hands: not while an ⓘ note is open and not while the
-     keyboard is on a control with no id of its own. The update waits (pending) and lands the moment they leave. */
-  const focusInside = () => { const a = document.activeElement; return a && a !== root && root.contains(a) ? a : null; };
-  const busy = () => { const a = focusInside(); return !!root.querySelector('.cmp-card-head.is-open') || !!(a && !a.id); };
+  const inAddress = () => { const m = /^#cmp-([a-z]+)$/.exec(location.hash); return m && Object.hasOwn(BOARDS, m[1]) ? m[1] : null; };
+  /* A repaint replaces the open board wholesale, so it never happens while the keyboard is on something in it that has no id of its own:
+     the update waits (pending) and lands the moment the focus leaves. */
+  const focusInside = () => { const a = document.activeElement; return a && a !== slot && slot.contains(a) ? a : null; };
+  const busy = () => { const a = focusInside(); return !!(a && !a.id); };
+  function draw() {
+    const ctx = { signedIn: who() !== null, username: who(), prev };
+    menu.hidden = !!open; board.hidden = !open;
+    if (data) for (const id of Object.keys(BOARDS)) { const el = $('cmp-now-' + id), s = nowLine[id](data, ctx); if (el && el.textContent !== s) el.textContent = s; }
+    if (!open) { slot.innerHTML = ''; return; }
+    const keep = focusInside(), was = slot.querySelector('.cmp-card'), how = slot.querySelector('.cmp-how'), openHow = !!(was && was.id === 'cmp-' + open && how && how.open);
+    slot.innerHTML = data ? BOARDS[open](data, ctx) : '<p class="cmp-loading">Loading the board…</p>';
+    if (openHow) { const h = slot.querySelector('.cmp-how'); if (h) h.open = true; }
+    if (keep) { const el = $(keep.id); if (el) el.focus({ preventScroll: true }); }
+  }
   function render() {
     if (!data) return;
-    if (painted && busy()) { pending = true; return; }
-    const keep = focusInside(), keepId = keep ? keep.id : null;
-    const parked = [...root.querySelectorAll('.cmp-card-head.is-dismissed')].map((h) => h.closest('.cmp-card').id);   // a note closed with Esc stays closed across the repaint
-    const { cards, links } = buildHTML(data, { signedIn: who() !== null, username: who(), prev });
-    grid.innerHTML = cards; jump.innerHTML = links;
-    root.setAttribute('aria-busy', 'false');
-    parked.forEach((id) => { const h = document.querySelector('#' + id + ' .cmp-card-head'); if (h) h.classList.add('is-dismissed'); });
-    if (keepId) { const el = document.getElementById(keepId); if (el) el.focus({ preventScroll: true }); }
-    pending = false;
-    if (painted) {
+    if (busy()) { pending = true; return; }
+    draw(); pending = false; root.setAttribute('aria-busy', 'false');
+    if (painted && data !== painted) {
       const lead = (d) => (d.biggestSender.top[0] || {}).username;
       if (lead(painted) !== lead(data) && lead(data)) live.textContent = lead(data) + ' now leads Biggest Sender.';
     }
-    painted = data; writeSnap(data);
-    // a link straight to one board (/beta is /arcade#cmp-beta): the boards arrive after the browser looked for it
-    if (!landed) { landed = true; const el = /^#cmp-[a-z]+$/.test(location.hash) && document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
+    if (data !== painted) writeSnap(data);
+    painted = data;
   }
   const flush = () => { if (pending && !busy()) render(); };
+
+  /* ---------- the menu or one board: the address says which ---------- */
+  function sync(arrived) {
+    if (root.hidden) { if (open) { open = null; draw(); } return; }
+    const was = open, inside = root.contains(document.activeElement);
+    open = inAddress();
+    if (open !== was || arrived) {
+      draw();
+      const tabs = $('arc-tabs');   // the tabs, then the board: opening one never leaves it below the fold
+      if (tabs && (open || arrived || tabs.getBoundingClientRect().top < 0)) tabs.scrollIntoView({ behavior: 'instant', block: 'start' });
+      if (!arrived) { const el = open ? $('cmp-' + open) || $('cmp-back') : was && inside ? $('cmp-go-' + was) : null; if (el) el.focus({ preventScroll: true }); }
+    }
+    fresh();
+  }
   async function read(path) {
     const r = await fetch(path, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -250,11 +284,12 @@
       const next = { ...j, squads: sq, beta: b };
       const txt = asked + JSON.stringify(next, (k, v) => (k === 'serverNow' || k === 'msLeft' ? undefined : v));
       if (txt === lastJSON) return;   // nothing moved: leave the page (and the focus) alone
-      lastJSON = txt; data = next; render();
+      lastJSON = txt; data = next; note.hidden = true; render();
     } catch {
       if (mine !== seq || data) return;   // a failed re-read keeps the last boards
-      grid.innerHTML = '<p class="cmp-empty cmp-err" role="alert">The boards could not be reached. <button class="btn btn-sm btn-ghost" type="button" data-tip="Asks the server for the boards again" data-cmp-retry>Try again</button></p>';
-      root.setAttribute('aria-busy', 'false');
+      note.innerHTML = 'The boards could not be reached. <button class="btn btn-sm btn-ghost" type="button" data-tip="Asks the server for the boards again" data-cmp-retry>Try again</button>';
+      note.hidden = false; root.setAttribute('aria-busy', 'false');
+      const wait = slot.querySelector('.cmp-loading'); if (wait) wait.remove();
     }
   }
   function tick() {
@@ -268,43 +303,21 @@
     if (due && t > refetchAt) { refetchAt = t + 15000; load(); }   // a clock ran out: the board has started over
   }
 
-  /* ---------- interaction ---------- */
-  function closeTips() {
-    root.querySelectorAll('.cmp-card-head.is-open').forEach((h) => { h.classList.remove('is-open'); const b = h.querySelector('.cmp-info'); if (b) b.setAttribute('aria-expanded', 'false'); });
-    setTimeout(flush, 0);
-  }
-  // Esc closes a note however it was shown (WCAG 1.4.13): one shown by hover or focus is CSS's, so it is parked until the pointer or focus leaves
-  const unpark = (e) => { const h = e.target.closest('.cmp-card-head'); if (h && !h.contains(e.relatedTarget)) h.classList.remove('is-dismissed'); };
-  root.addEventListener('mouseout', unpark);
-  root.addEventListener('focusout', (e) => { unpark(e); setTimeout(flush, 0); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && shown()) { closeTips(); root.querySelectorAll('.cmp-card-head').forEach((h) => h.classList.add('is-dismissed')); } });
+  /* ---------- interaction (the tiles and "All leaderboards" are plain links: arcadepage.js follows the address) ---------- */
+  root.addEventListener('focusout', () => setTimeout(flush, 0));
   root.addEventListener('click', (e) => {
-    const info = e.target.closest('.cmp-info');
-    if (info) {
-      const h = info.closest('.cmp-card-head'), open = !h.classList.contains('is-open');
-      closeTips(); h.classList.remove('is-dismissed');
-      if (open) { h.classList.add('is-open'); info.setAttribute('aria-expanded', 'true'); } else info.blur();
-      return;
-    }
-    const to = e.target.closest('.cmp-chip');
-    if (to) {   // a jump inside the tab: scroll and move the focus, the address left at the tab's
-      const el = document.getElementById(to.getAttribute('href').slice(1)); if (!el) return;
-      e.preventDefault(); el.scrollIntoView({ behavior: reduced() ? 'instant' : 'smooth', block: 'start' });
-      el.focus({ preventScroll: true });   // each card takes the focus (tabindex -1), so a repaint can hand it back
-      return;
-    }
-    if (!e.target.closest('.cmp-tip')) closeTips();
     if (e.target.closest('[data-cmp-signin]')) { if (window.AUTH && AUTH.open) AUTH.open(); return; }
-    if (e.target.closest('[data-cmp-retry]')) { grid.innerHTML = '<p class="cmp-loading">Loading the boards…</p>'; load(); }
+    if (e.target.closest('[data-cmp-retry]')) { note.hidden = true; draw(); load(); }
   });
 
   /* ---------- when to read: the tab shown for the first time, every 45 s while it is, and when someone signs in or out ---------- */
   const fresh = () => { if (shown() && Date.now() - readAt >= 45000) load(); };
-  document.addEventListener('arcade:tab', fresh);
+  document.addEventListener('arcade:tab', () => sync());
   document.addEventListener('visibilitychange', fresh);
   setInterval(tick, 1000); setInterval(fresh, 5000);
   let asWho;
   const boot = () => { const u = who(); if (asWho !== undefined && u === asWho) return; asWho = u; lastJSON = ''; readAt = 0; beta = null; fresh(); };
   document.addEventListener('auth:change', boot);
+  if (!root.hidden) sync(true);   // someone arrived at a board, or at the tab
   if (window.AUTH && AUTH.ready && AUTH.ready.then) AUTH.ready.then(boot, boot); else boot();
 })();

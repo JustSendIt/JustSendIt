@@ -17291,7 +17291,7 @@ const betaEndsAt = () => BETA_END_MS;
 const betaOver = () => { const e = betaEndsAt(); return e != null && now() >= e; };
 
 function betaStandings(n) {
-  return db.prepare(`SELECT id, username, avatar, points FROM users
+  return db.prepare(`SELECT id, username, avatar, avatar_img, accent, points FROM users
                      WHERE system = 0 AND points > 0 ORDER BY points DESC, id ASC LIMIT ?`).all(n || BETA_TOP_N);
 }
 
@@ -19156,11 +19156,11 @@ const server = http.createServer(async (req, res) => {
         const over = betaOver();
         const settled = betaSettledAt() != null;
         const rows = settled
-          ? db.prepare('SELECT id, username, avatar, beta_points AS points, beta_rank FROM users WHERE beta_rank > 0 ORDER BY beta_rank').all()
+          ? db.prepare('SELECT id, username, avatar, avatar_img, accent, beta_points AS points, beta_rank FROM users WHERE beta_rank > 0 ORDER BY beta_rank').all()
           : betaStandings(BETA_TOP_N).map((u, i) => ({ ...u, beta_rank: i + 1 }));
         return send(res, 200, {
           endsAt: betaEndsAt(), over, settled, topN: BETA_TOP_N, badgeMult: BETA_BADGE_MULT,
-          top: rows.map(r => ({ rank: r.beta_rank, username: r.username, avatar: r.avatar, points: r.points })),
+          top: rows.map(r => ({ rank: r.beta_rank, username: r.username, avatar: r.avatar, avatar_img: r.avatar_img ? '/uploads/' + r.avatar_img : null, accent: r.accent || '', points: r.points })),
           me: me ? { rank: me.beta_rank || null, points: settled ? (me.beta_points || 0) : me.points } : null,
         });
       }

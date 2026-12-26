@@ -247,36 +247,49 @@ try {
     && hubArc.join() === keys.join() && hubUni.join() === ',' + links.join() && /<section class="arc-play arc-panel" id="arc-play" role="tabpanel"[^>]*hidden>/.test(ARC) && /id="arc-universe" role="tabpanel"[^>]*hidden>/.test(ARC)
     && /frame\.contentWindow\.location\.hash = want/.test(PJ) && /e\.key === 'ArrowRight'/.test(PJ), JSON.stringify([hubArc, keys, hubUni]));
   /* owner, 2026-12-26: "add the SendRH leaderboards back to the arcade page as a tab … show all the opportunities to leaderboards on SendRH
-     to participate in and show the results of the 90-day Beta as the last option". compete.js itself is run here, on the server's own
-     answers with sample rows put on the boards, signed out and signed in. */
-  const COMP = read('compete.js'), drawn = {};
+     to participate in and show the results of the 90-day Beta as the last option"; then "show them as little icons like you do with the
+     other games that then take the user to the leaderboard in the leaderboard tab". compete.js itself is run here, on the server's own
+     answers with sample rows put on the boards, signed out and signed in: the menu, then each board opened from the address. */
+  const COMP = read('compete.js'), drawn = {}, IDS = ['bs', 'calls', 'comm', 'squads', 'og', 'all', 'beta'];
   const real = {}; for (const p of ['/api/competitions', '/api/beta']) real[p] = await (await fetch(BASE + p, { headers: { Cookie: 'jsi_age=18' } })).json();
   const row = (n, i, x) => ({ rank: i + 1, username: n, avatar: '🧪', points: 900 - i, og: 0, ...x }), folk = ['Ann', 'Bob', 'Cat', 'Dee', 'Eve'];
   for (const as of [null, 'Bob']) {
-    const asked = [], els = {}, on = {};
-    const el = (id) => (els[id] ||= { id, hidden: false, innerHTML: '', textContent: '', contains: () => false, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, addEventListener() {} });
-    ['cmp', 'cmp-grid', 'cmp-jump', 'cmp-live'].forEach(el); els.cmp.hidden = true;
+    const asked = [], els = {}, on = {}; let moved = 0, focused = null;
+    const el = (id) => (els[id] ||= { id, hidden: false, innerHTML: '', textContent: '', contains: () => false, getBoundingClientRect: () => ({ top: 0 }), scrollIntoView() { moved++; }, focus() { focused = id; }, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, addEventListener() {} });
+    ['cmp', 'cmp-menu', 'cmp-board', 'cmp-slot', 'cmp-note', 'cmp-live', 'cmp-back', 'arc-tabs', ...IDS.map((b) => 'cmp-now-' + b)].forEach(el); els.cmp.hidden = true;
     const answer = (p) => p === '/api/squads/weekly' ? { week: real['/api/competitions'].communities.week, board: [{ id: 7, name: 'Night Crew', xpWeek: 40, memberCount: 3, level: 2, rank: 1 }] }
-      : p === '/api/beta' ? { ...real[p], over: true, settled: true, top: folk.map((n, i) => row(n, i, {})), me: as ? { rank: 2, points: 899 } : null }
+      : p === '/api/beta' ? { ...real[p], over: true, settled: true, top: folk.map((n, i) => row(n, i, { avatar_img: '/uploads/' + n + '.webp' })), me: as ? { rank: 2, points: 899 } : null }
       : ((j) => ({ ...j, biggestSender: { ...j.biggestSender, top: folk.map((n, i) => row(n, i)), me: as ? { rank: 2, points: 899 } : null, last: { winners: [row('Ann', 0, { boost: 5 })] } },
         sendCalls: { ...j.sendCalls, top: folk.map((n, i) => row(n, i, { totalX: 3 - i / 2, calls: i + 1, bestGrade: null })) }, allTime: { top: folk.map((n, i) => row(n, i, { level: 9 })), me: as ? { rank: 2, points: 899, level: 9 } : null } }))(real[p]);
     const ctx = { document: { getElementById: (id) => els[id] || null, hidden: false, activeElement: null, documentElement: { classList: { contains: () => false } }, querySelector: () => null, addEventListener: (t, f) => { (on[t] ||= []).push(f); } },
       AUTH: { user: as ? { username: as } : null, ready: Promise.resolve() }, location: { hash: '' }, localStorage: { getItem: () => null, setItem() {} }, setInterval() {}, setTimeout() {},
       fetch: async (p) => { asked.push(p); return { ok: true, json: async () => JSON.parse(JSON.stringify(answer(p))) }; }, encodeURIComponent, Date, JSON, Math, Number, String, Promise, isFinite, console };
-    ctx.window = ctx; vm.createContext(ctx); vm.runInContext(COMP, ctx);
+    ctx.avatarHTML = (src, cls) => '<img class="' + cls + '" src="' + src + '" alt="">'; ctx.window = ctx; vm.createContext(ctx); vm.runInContext(COMP, ctx);
     await new Promise((ok) => setTimeout(ok, 30)); const before = asked.length;
-    els.cmp.hidden = false; (on['arcade:tab'] || []).forEach((f) => f({ detail: 'leaderboards' })); await new Promise((ok) => setTimeout(ok, 60));
-    drawn[as ? 'member' : 'guest'] = { before, asked, html: els['cmp-grid'].innerHTML, chips: els['cmp-jump'].innerHTML };
+    const to = (hash) => { ctx.location.hash = hash; (on['arcade:tab'] || []).forEach((f) => f({ detail: 'leaderboards' })); }, menu = () => !els['cmp-menu'].hidden && els['cmp-board'].hidden && !els['cmp-slot'].innerHTML;
+    els.cmp.hidden = false; to('#leaderboards'); await new Promise((ok) => setTimeout(ok, 60));
+    const steps = [menu()], html = [];
+    for (const b of IDS) { moved = 0; to('#cmp-' + b); html.push(els['cmp-slot'].innerHTML); steps.push(els['cmp-menu'].hidden && !els['cmp-board'].hidden && moved === 1 && focused === 'cmp-back'); to('#leaderboards'); steps.push(menu()); }
+    to('#cmp-nosuch'); steps.push(menu());
+    drawn[as ? 'member' : 'guest'] = { before, asked, steps, boards: html, html: html.join('\n'), now: IDS.map((b) => els['cmp-now-' + b].textContent) };
   }
   const G = drawn.guest, M = drawn.member, order = (h) => [...h.matchAll(/<article class="card cmp-card cmp-card--(\w+)"/g)].map((m) => m[1]).join();
-  check('🏆 Leaderboards: every SendRH board on one tab, the 90-day beta\'s results last, each with a chip that jumps to it; no Rocket Run',
-    order(G.html) === 'bs,calls,comm,squads,og,all,beta' && order(M.html) === order(G.html) && [...G.chips.matchAll(/href="#cmp-(\w+)"/g)].map((m) => m[1]).join() === order(G.html) && !/rocket run/i.test(G.html + M.html)
-    && /<section class="arc-panel cmp" id="cmp" role="tabpanel" aria-labelledby="tab-leaderboards"[^>]*hidden>/.test(ARC) && /<link rel="stylesheet" href="compete\.css">/.test(ARC) && /<script src="arcadepage\.js"><\/script>\s*<script src="compete\.js"><\/script>/.test(ARC), order(G.html));
+  const tilesOf = (id) => [...((new RegExp('<ul class="cmp-tiles" id="' + id + '">[\\s\\S]*?</ul>').exec(ARC) || [''])[0]).matchAll(/<li><a class="sgg-game arc-game cmp-tile"[^>]* href="#cmp-(\w+)" data-tip="[^"]{8,}"><span class="sgg-game-ico" aria-hidden="true">[^<]+<\/span><span class="sgg-game-t"><b>[^<]+<\/b><span>[^<]+<\/span>/g)].map((m) => m[1]).join();
+  check('🏆 Leaderboards: a tile for every SendRH board, like the games\' own, on its tab and on the All games hub, the 90-day beta\'s results last; no Rocket Run',
+    tilesOf('cmp-tiles') === IDS.join() && tilesOf('hub-boards') === IDS.join() && IDS.at(-1) === 'beta' && hub.includes('id="hub-boards"') && IDS.every((b) => ARC.includes('id="cmp-go-' + b + '"') && ARC.includes('id="cmp-now-' + b + '"')) && !/rocket run/i.test(G.html + M.html)
+    && /<section class="arc-panel cmp" id="cmp" role="tabpanel" aria-labelledby="tab-leaderboards"[^>]*hidden>/.test(ARC) && /<link rel="stylesheet" href="compete\.css">/.test(ARC) && /<script src="arcadepage\.js"><\/script>\s*<script src="compete\.js"><\/script>/.test(ARC), tilesOf('cmp-tiles') + ' / ' + tilesOf('hub-boards'));
+  check('  ...a tile opens its one board in the menu\'s place, brought into view, and "All leaderboards" brings the menu back; an address with no such board is the menu',
+    [G, M].every((x) => x.steps.every(Boolean) && x.boards.every((h, i) => order(h) === IDS[i] && h.includes('id="cmp-' + IDS[i] + '"'))) && /id="cmp-back" href="#leaderboards"[^>]*>← All leaderboards</.test(ARC), JSON.stringify([G.steps, M.steps, G.boards.map(order)]));
+  check('  ...each tile says who leads and, signed in, your own place', G.now.join(' | ') === '@Ann leads | @Ann leads | ' + G.now[2] + ' | 🔒 Members only | ' + G.now[4] + ' | @Ann leads | @Ann finished first' && /^(No points yet|\$.+ leads)$/.test(G.now[2]) && /(is open until [A-Z][a-z]{2} \d|Every window has closed)/.test(G.now[4])
+    && M.now[0] === '@Ann leads · you’re #2' && M.now[3] === 'Night Crew leads' && M.now[6] === 'You finished #2', JSON.stringify([G.now, M.now]));
+  check('  ...the beta\'s board shows members\' own pictures; how the games work is put away on this tab; the menu leaves no gap in its last row at any width',
+    /class="cmp-ava" src="\/uploads\/Ann\.webp"/.test(G.boards[6]) && /if \(how\) how\.hidden = t\.dataset\.tab === 'leaderboards';/.test(PJ)
+    && /\.cmp-tiles \{[^}]*repeat\(2, minmax\(0, 1fr\)\)[^}]*\}\s*\.cmp-tiles > li:last-child \{ grid-column: 1 \/ -1; \}/.test(read('compete.css')) && /repeat\(4, minmax\(0, 1fr\)\); \} \.cmp-tiles > li:last-child \{ grid-column: span 2; \}/.test(read('compete.css')));
   check('  ...nothing is read until the tab is opened, and the squads (private) only for a member; a guest is told so', G.before === 0 && M.before === 0 && G.asked.join() === '/api/competitions,/api/beta' && M.asked.join() === '/api/competitions,/api/squads/weekly,/api/beta'
     && /shown to members only/.test(G.html) && /href="\/squad\?id=7">Night Crew</.test(M.html), JSON.stringify([G.asked, M.asked]));
   check('  ...the beta card is the final board: "Final", when it ended, the top ten\'s places, and a member\'s own finish', /id="cmp-beta"[\s\S]*?>Final<[\s\S]*?Ended [A-Z][a-z]{2} \d{1,2}, 20\d\d\.[\s\S]*?@Ann[\s\S]*?#5/.test(G.html) && /You finished <b>#2<\/b>/.test(M.html) && !/You finished/.test(G.html));
   check('  ...a member sees where they stand on each board, a guest a way to sign in', /You are <b>#2<\/b> with <b>899<\/b> points, in line for <b>4\.5×<\/b>/.test(M.html) && !/data-cmp-signin/.test(M.html) && (G.html.match(/data-cmp-signin/g) || []).length === 6);
-  check('  ...and #cmp-<board> in the address (where /beta sends people) opens the tab', /if \(\/\^cmp-\[a-z\]\+\$\/\.test\(n\)\) \{ show\('leaderboards'\);/.test(PJ) && /new CustomEvent\('arcade:tab'/.test(PJ));
+  check('  ...and #cmp-<board> in the address (where /beta sends people) opens the tab', /if \(\/\^cmp-\[a-z\]\+\$\/\.test\(n\)\) show\('leaderboards'\);/.test(PJ) && /new CustomEvent\('arcade:tab'/.test(PJ));
   const MAINJS = read('arcade/js/main.js');
   check('  ...and every game in the Arcade says it is in beta testing: the page\'s hero (with a feedback link to Support) and how-it-works, the frame\'s header, lede and footer, every card and every game\'s head',
     /<p class="arc-beta" id="arc-beta">🧪 <b>Every game in the Arcade is in beta testing<\/b>[\s\S]*?href="\/support#feedback"/.test(ARC) && /<li><b>Everything here is in beta\.<\/b>/.test(ARC)

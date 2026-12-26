@@ -16,8 +16,9 @@
      shows all the games available to Send users"): All games (the hub, with no mark in the address), Send Arcade (#arcade, the frame)
      and Sendy Universe (#universe). A Send Arcade game on the hub opens in the Send Arcade tab, in the frame. Leaderboards
      (#leaderboards; owner, 2026-12-26) is every board on SendRH: compete.js reads them when 'arcade:tab' says the tab is up, and
-     #cmp-<board> (what /beta redirects to: #cmp-beta) opens the tab at that board. */
+     #cmp-<board> (a board's tile, and what /beta redirects to: #cmp-beta) opens that one board in the tab. */
   const tabs = [...document.querySelectorAll('#arc-tabs [role="tab"]')];
+  const how = document.getElementById('arc-how');
   function show(name, focus) {
     const t = tabs.find((x) => x.dataset.tab === name) || tabs[0];
     for (const x of tabs) {
@@ -25,29 +26,30 @@
       x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1;
       if (panel) panel.hidden = !on;
     }
+    if (how) how.hidden = t.dataset.tab === 'leaderboards';   // it is about the games
     if (focus) t.focus();
     document.dispatchEvent(new CustomEvent('arcade:tab', { detail: t.dataset.tab }));
     return t.dataset.tab;
   }
   const mark = (name) => history.replaceState(history.state, '', name === 'all' ? location.pathname + location.search : '#' + name);
   tabs.forEach((t, i) => {
-    t.addEventListener('click', () => mark(show(t.dataset.tab)));
+    t.addEventListener('click', () => { mark(t.dataset.tab); show(t.dataset.tab); });   // the address first: a board left open closes
     t.addEventListener('keydown', (e) => {
       const j = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
       if (j < 0) return;
-      e.preventDefault(); mark(show(tabs[j].dataset.tab, true));
+      e.preventDefault(); mark(tabs[j].dataset.tab); show(tabs[j].dataset.tab, true);
     });
   });
   document.querySelectorAll('#arc-hub [data-game]').forEach((a) => a.addEventListener('click', (e) => {
     e.preventDefault();
-    mark(show('arcade'));
+    mark('arcade'); show('arcade');
     const want = '#/play/' + a.dataset.game;
     try { frame.contentWindow.location.hash = want; } catch { frame.src = '/arcade/play' + want; }
     frame.scrollIntoView({ block: 'start' });
   }));
   const fromAddress = () => {
     const n = location.hash.slice(1);
-    if (/^cmp-[a-z]+$/.test(n)) { show('leaderboards'); const el = document.getElementById(n); if (el) el.scrollIntoView({ behavior: 'instant', block: 'start' }); }   // on arrival the boards are not drawn yet: compete.js scrolls then
+    if (/^cmp-[a-z]+$/.test(n)) show('leaderboards');
     else if (!n || tabs.some((t) => t.dataset.tab === n)) show(n || 'all');
   };
   fromAddress();

@@ -59,7 +59,7 @@ try {
     beta = await get('/api/beta', me.sid);
   }
   const brow = beta.j && (beta.j.top || []).find(r => r.username === '__bl_Top_' + tag);
-  check('/api/beta (the final board once the beta is settled) sends each row\'s username', !!brow, beta.status + ' ' + JSON.stringify(beta.j && { settled: beta.j.settled, top: (beta.j.top || []).slice(0, 2) }));
+  check('/api/beta (the final board once the beta is settled) sends each row\'s username, and its picture and color like the other boards', !!brow && 'avatar_img' in brow && 'accent' in brow, beta.status + ' ' + JSON.stringify(beta.j && { settled: beta.j.settled, top: (beta.j.top || []).slice(0, 2) }));
   const wall = await get('/api/users/' + encodeURIComponent('__bl_Top_' + tag), me.sid);
   check('  ...and the link it makes, /u/<that name>, opens that person\'s wall', wall.status === 200 && wall.j && wall.j.user && wall.j.user.username === '__bl_Top_' + tag, wall.status);
 } catch (e) {
