@@ -29,6 +29,9 @@
 /* --- a. Nothing is stranded under the two fixed bottom buttons ------------------------- */
 :root { --fab-reserve: calc(4.75rem + env(safe-area-inset-bottom, 0px)); }
 body { padding-bottom: var(--fab-reserve); }   /* player and FAB both stand ~70px off the bottom */
+/* A page with a footer ends where its footer ends (owner, 2026-12-28): the lane is for a page that has none. What keeps
+   the pinned controls off the footer's words is in styles.css, "the page ends where the footer ends". */
+body:has(> footer) { padding-bottom: 0; }
 
 /* --- b. A finger gets 44px, at every width -------------------------------------------- */
 @media (pointer: coarse) {

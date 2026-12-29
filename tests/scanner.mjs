@@ -228,7 +228,9 @@ try {
   {
     // the strip the pinned controls own is declared once, not re-derived per rule
     check('the pinned-control clearance is a single token', /--fab-clear: calc\(5\.5rem \+ env\(safe-area-inset-bottom, 0px\)\);/.test(CSS));
-    check('  ...and the page footer uses that token rather than its own copy', /footer \{\s*\n\s*padding-bottom: var\(--fab-clear\);/.test(CSS));
+    /* The page footer used to reserve that strip too. Since 2026-12-28 the page ends where the footer ends (tests/footer.mjs):
+       the footer keeps only its own bottom padding, and a pinned control that would stand on its words steps aside. */
+    check('  ...and the page footer no longer reserves it: the page ends where the footer ends', /footer \{\s*\n\s*padding-bottom: calc\(2\.4rem \+ env\(safe-area-inset-bottom, 0px\)\);/.test(CSS) && !/footer \{[^}]*var\(--fab-clear\)/.test(CSS));
     check('the pop-down reserves the strip so its footer clears the pinned controls',
       /\.np-filters \{[\s\S]{0,700}?padding-bottom: calc\(0\.7rem \+ var\(--fab-clear\)\);/.test(CSS));
     check('  ...and so does the phone bottom sheet, which is pinned to the same edge',
@@ -321,7 +323,7 @@ try {
     /* --fab-clear is a deliberate single-token invariant elsewhere; the rail stopping using it must not
        take the token or its other call sites with it. */
     check('the shared clearance token and its other users are untouched',
-      /--fab-clear: calc\(5\.5rem/.test(CSS) && /padding-bottom: var\(--fab-clear\)/.test(CSS));
+      /--fab-clear: calc\(5\.5rem/.test(CSS) && /padding-bottom: calc\(0\.7rem \+ var\(--fab-clear\)\)/.test(CSS));
   }
 
   /* ═══════════ 6e. the rating scale (restored — see the note inside) ═══════════ */

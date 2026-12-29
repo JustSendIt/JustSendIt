@@ -32,7 +32,7 @@
 <script src="cursor.js"></script>
 <style>
   body.terms { background: var(--g-ink); padding: 0; }
-  .t-wrap { position: relative; z-index: 4; max-width: 52rem; margin: 0 auto; padding: 2rem 1.15rem 5rem; }
+  .t-wrap { position: relative; z-index: 4; max-width: 52rem; margin: 0 auto; padding: 2rem 1.15rem 2rem; }   /* the list of pages follows (.t-foot, gate.css): the page ends where that ends */
   .t-h1 { font-family: 'Luckiest Guy', cursive; font-size: max(var(--text-floor), clamp(1.8rem, 6vw, 2.8rem)); margin: 0 0 0.3rem;
     color: var(--g-text); text-shadow: 0 0 18px color-mix(in srgb, var(--g-green) 35%, transparent); }
   .t-meta { color: var(--g-dim); font-size: max(var(--text-floor), 0.85rem); margin: 0 0 1.4rem; }
@@ -758,5 +758,33 @@
 </section>
   </div>
 </main>
+
+<footer class="t-foot">
+  <div class="nav-foot" role="navigation" aria-label="All pages">
+    <a href="/about">About</a>
+    <a href="/arcade">Arcade</a>
+    <a href="/communities">Communities</a>
+    <a href="/data">Data API</a>
+    <a href="/developers">Developers</a>
+    <a href="/">Home</a>
+    <a href="/guide">How to Buy</a>
+    <a href="/market">Market Data</a>
+    <a href="/messages">Messages &amp; Frens</a>
+    <a href="/profile">My Profile</a>
+    <a href="/paper">Paper Trading</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/rocketize">Rocketize</a>
+    <a href="/newpairs">Scanner</a>
+    <a href="/wall">Send Wall</a>
+    <a href="/sendygg">Sendy.GG</a>
+    <a href="/support">Support</a>
+    <a href="/swap">Swap</a>
+    <a href="/terms" aria-current="page">Terms</a>
+    <a href="/tokens">Tokens</a>
+    <a href="/tracker">Wallet Tracker</a>
+    <a href="/watchlist">Watchlist</a>
+    <a href="/whitepaper">White Paper</a>
+  </div>
+</footer>
 </body>
 </html>

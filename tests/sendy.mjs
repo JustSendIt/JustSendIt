@@ -380,8 +380,8 @@ try {
     /if np\.abs\(want - got\)\.max\(\) > 4: raise SystemExit\('the sprite colour drifted from the render'\)/.test(RENDER) && /a = px\[\.\.\., 3\]\.astype\(np\.float64\); rgb = px\[\.\.\., :3\]\.astype\(np\.float64\)\n/.test(RENDER)
     && /_src\[:_src\.index\(b'\\n# ---------- 3\.'\)\]/.test(RENDER) && stageAt > 0 && ["light('Key'", 'Emission Strength', 'def pose(p)', 'ACTS = [', 'ORTHO, CAMZ'].every((k) => stage.includes(k)));
   check('  ...drawn at one and a half times the first size (114px, 90px on a phone), never more than 30% of the screen\'s height', /:root\{--sendy-size:min\(114px,30vh\)\}@media \(max-width:767px\)\{:root\{--sendy-size:min\(90px,30vh\)\}\}/.test(SRC));
-  check('  ...only the rocket\'s body takes a tap, not the transparent square around it, and the footer keeps room for it', /#sendy-widget,\.sendy-rocket,\.sendy-sprite\{pointer-events:none\}/.test(SRC) && /\.sendy-rocket::before\{content:"";position:absolute;inset:3% 15% 2%;border-radius:45%;pointer-events:auto\}/.test(SRC)
-    && /footer\{padding-bottom:calc\(var\(--fab-clear,5\.5rem\) \+ var\(--sendy-size\) \+ 8px\)\}/.test(SRC) && /function coversControl\(a\)/.test(SRC) && /classList\.contains\('motion-off'\)/.test(SRC));
+  check('  ...only the rocket\'s body takes a tap, not the transparent square around it; it adds no room under the footer (the page ends where the footer ends), and steps off the footer\'s words instead', /#sendy-widget,\.sendy-rocket,\.sendy-sprite\{pointer-events:none\}/.test(SRC) && /\.sendy-rocket::before\{content:"";position:absolute;inset:3% 15% 2%;border-radius:45%;pointer-events:auto\}/.test(SRC)
+    && !/footer\{/.test(SRC) && /'sendy-widget'\], NEAR = 8, FAR = 48/.test(read('nav.js')) && /function coversControl\(a\)/.test(SRC) && /classList\.contains\('motion-off'\)/.test(SRC));
 
   /* ═══ what Sendy says ═══ */
   check('a question with no answer says so and hands over both routes to a person — as links', /I don.t have an answer for that yet/.test(SRC) && /href: '\/support'/.test(SRC) && /'mailto:' \+ EMAIL/.test(SRC) && /const EMAIL = 'SendRH@Atomicmail\.io';/.test(SRC));

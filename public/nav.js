@@ -334,6 +334,76 @@
       menu.insertBefore(entry, more);
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  /* ---- The page ends where the footer ends (owner, 2026-12-28) ----
+     Nothing follows the footer any more (styles.css), so at the very end of a page the footer's last lines sit where the
+     three pinned controls stand: the music player (bottom left), the Send It button (bottom right) and Sendy above it.
+     Higher up the page a reader scrolls a covered word clear; at the end there is nothing left to scroll. So there, and
+     only there, a control that is standing on the footer's words steps aside (.foot-yield: it fades and lets a tap
+     through), and comes back as soon as the reader scrolls up again.
+       · "the footer's words" are measured line by line (a Range's own boxes), not by a paragraph's full-width block, so a
+         control beside a centred paragraph stays where it is: on a wide screen none of the three moves at all;
+       · a page too short to scroll keeps its two controls (one that left there could not be scrolled back); the rocket
+         still steps off the small print there: Sendy is on every other page, the small print is only here;
+       · a control that is open (the song list, Sendy's chat) or holds keyboard focus stays;
+       · it starts within 8px of the end and ends 48px above it, so a page resting at its end does not flicker. */
+  function footYield() {
+    var foot = document.querySelector('body > footer');
+    if (!foot) return;
+    var IDS = ['music-player', 'compose-fab', 'sendy-widget'], NEAR = 8, FAR = 48;
+    var atEnd = false, queued = false, watched = [];
+    function lines() {
+      var out = [], els = foot.querySelectorAll('.disclaimer, .footer-tax, .fine, .nav-foot a, .foot-tour > *');
+      for (var i = 0; i < els.length; i++) {
+        var rg = document.createRange(); rg.selectNodeContents(els[i]);
+        var rs = rg.getClientRects();
+        for (var k = 0; k < rs.length; k++) if (rs[k].width > 1 && rs[k].height > 1) out.push(rs[k]);
+      }
+      return out;
+    }
+    function look() {
+      queued = false;
+      var doc = document.documentElement, room = doc.scrollHeight - window.innerHeight;
+      var left = room - Math.max(0, window.scrollY || window.pageYOffset || 0);
+      var scrolls = room > FAR;
+      atEnd = !scrolls || (atEnd ? left <= FAR : left <= NEAR);
+      var words = null;
+      for (var i = 0; i < IDS.length; i++) {
+        var el = document.getElementById(IDS[i]);
+        if (!el) continue;
+        if (watched.indexOf(el) < 0 && window.MutationObserver) {   // it moved, opened or closed: look again
+          watched.push(el);
+          new MutationObserver(ask).observe(el, { attributes: true, subtree: true, attributeFilter: ['style', 'hidden', 'aria-expanded'] });
+        }
+        var hide = false;
+        if (atEnd && (scrolls || IDS[i] === 'sendy-widget') && !el.matches('[aria-expanded="true"]') && !el.querySelector('[aria-expanded="true"]')) {
+          var r = el.getBoundingClientRect();
+          if (r.width > 1 && r.height > 1) {
+            words = words || lines();
+            for (var k = 0; k < words.length && !hide; k++) {
+              var w = words[k];
+              hide = r.left < w.right - 1 && r.right > w.left + 1 && r.top < w.bottom - 1 && r.bottom > w.top + 1;
+            }
+          }
+        }
+        if (el.classList.contains('foot-yield') !== hide) el.classList.toggle('foot-yield', hide);
+      }
+    }
+    function ask() {
+      if (queued) return;
+      queued = true;
+      /* a tab that is not in front draws no frames: a timer still runs there */
+      if (document.visibilityState === 'visible' && window.requestAnimationFrame) requestAnimationFrame(look);
+      else setTimeout(look, 60);
+    }
+    addEventListener('scroll', ask, { passive: true });
+    addEventListener('resize', ask, { passive: true });
+    addEventListener('load', ask);
+    document.addEventListener('visibilitychange', ask);
+    try { if (window.ResizeObserver) new ResizeObserver(ask).observe(document.body); } catch (e) {}   // the page grew: a list loaded, a section opened
+    setTimeout(ask, 1500);   // the three controls are made by scripts that load after this one
+    ask();
+  }
+  function start() { init(); footYield(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();

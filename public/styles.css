@@ -4259,23 +4259,46 @@ body::after {
    15. Footer clearance + gold buttons
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* ---- footer sits under two fixed elements ----
-   #compose-fab is pinned bottom-right at `bottom: 1rem` and stands ~50px tall; #music-player is
-   pinned bottom-left at the same offset and stands ~52px. Both therefore occupy the bottom ~68px
-   of every viewport. The footer's own padding-bottom was 3rem (48px), so scrolling to the end of
-   ANY page parked the FAB and the player on top of the last line of fine print. The clearance
-   used to live in a max-width:560px block, which is backwards — the overlap is not a phone
-   problem, it happens at every width because both elements are pinned to the viewport, not the
-   column. The size of that strip is --fab-clear (declared with the palette) — the scanner's
-   settings panel reserves the same strip for the same reason. */
+/* ---- the page ends where the footer ends (owner, 2026-12-28) ----
+   "Make sure … there is no space gap underneath the footer with empty space. The bottom of the page should be the bottom
+   of the footer." Three spacers used to stack under the footer's last link: this rule's own var(--fab-clear), Sendy's copy
+   of it plus the rocket's height (sendy.js), and a lane under the footer itself on body (responsive.css). Measured at the
+   end of every page: 327px of nothing at 1440, 306px on a tablet, 263px on a phone. All three are gone; the footer now
+   ends 2.4rem under its last line, and nothing follows it.
+   What the spacers were for still holds, done another way. #music-player (bottom left), #compose-fab (bottom right) and
+   the rocket above it are pinned to the VIEWPORT, so at the end of a page nothing can be scrolled out from under them:
+     · from 1024px the footer's words (the list of pages, the tax note, the small print) stop short of the rocket's column
+       on both sides (--foot-measure below): on a laptop or a desktop the pinned controls stand beside the footer's
+       words, not on them, and nothing moves. Measured at 1440 and 1280: none of the three touches a word on any page;
+     · on a narrower screen there is no room for that, so a control that would sit on the footer's words at the very end
+       of the page steps aside until the reader scrolls back up (.foot-yield, set by nav.js). It fades, it is not
+       removed: keyboard focus brings it back.
+   --fab-clear itself stays (declared with the palette): the scanner's settings panel and the phone sheets reserve that
+   strip for their own last buttons. */
 footer {
-  padding-bottom: var(--fab-clear);
-  position: relative;
+  padding-bottom: calc(2.4rem + env(safe-area-inset-bottom, 0px));
+  position: relative;   /* the accent hairline (::before) is placed against it */
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--green) 4%, transparent), transparent 220px),
     var(--ink);
   border-top: 1px solid var(--hair);
 }
+/* A page shorter than the screen: the body is at least one screen tall and the footer sinks to its end (sticky, with a top
+   it can never reach, so it stops at the body's own bottom edge), leaving the spare room above the footer, not under it.
+   On a page longer than the screen the footer is already at the body's end and this moves nothing. */
+body:has(> footer) { min-height: 100vh; min-height: 100dvh; }
+body > footer { position: sticky; top: 100vh; }
+@media (min-width: 1024px) {
+  footer { --foot-measure: calc(100% - 2 * (var(--sendy-size, 114px) + 1.6rem)); }   /* the rocket's column, kept free on both sides so the words stay centred */
+  footer .nav-foot { max-width: var(--foot-measure); margin-inline: auto; }
+  footer .fine { max-width: min(68ch, var(--foot-measure)); }
+  footer .footer-tax { max-width: min(62ch, var(--foot-measure)); }
+}
+.foot-yield:not(:focus-within) { opacity: 0 !important; pointer-events: none !important; }
+.foot-yield:not(:focus-within) *, .foot-yield:not(:focus-within) *::before, .foot-yield:not(:focus-within) *::after { pointer-events: none !important; }
+#music-player, #sendy-widget { transition: opacity 0.18s ease-out; }
+#compose-fab { transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.18s ease-out; }   /* its own two, and the fade */
+@media (prefers-reduced-motion: reduce) { #music-player, #sendy-widget, #compose-fab { transition: none; } }
 /* the accent hairline is drawn, not bordered, so it can fade at the edges and follow a custom
    accent instead of the old hard-coded color-mix(in srgb, var(--green) 18%, transparent) */
 footer::before {
@@ -4291,6 +4314,7 @@ footer::before {
 footer .fine a { color: var(--gold); }
 footer .nav-foot a { color: var(--text-dim); text-decoration: none; transition: color var(--dur-2) var(--ease-out); }
 footer .nav-foot a:hover { color: var(--green-bright); }
+footer .nav-foot a[aria-current="page"] { color: var(--green-bright); }   /* the page you are on, named in the list like the others */
 
 /* ---- gold buttons ----
    .btn-primary got the glass/hairline pass in section 3; .btn-gold never did, so the two sat

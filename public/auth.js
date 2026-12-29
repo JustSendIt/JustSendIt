@@ -1611,7 +1611,25 @@
   window.refreshNavBalances = loadNavBalances;
 
   /* ---------- nav state ---------- */
+  /* The footer's list of pages is the same on every page (scripts/footer-links.mjs). The pages that are yours alone join
+     it here, where they fall in the alphabet: your own Send Wall, and for the admin account the two pages only it is told
+     about (the server 404s both for everyone else). Signed out, they leave the list again. */
+  function footOwn() {
+    const u = AUTH.user;
+    const own = !u ? [] : [['My Send Wall', '/u/' + encodeURIComponent(u.username)]].concat(u.admin ? [['Admin', '/admin'], ['Pitch deck', '/pitch']] : []);
+    document.querySelectorAll('footer .nav-foot').forEach((nav) => {
+      nav.querySelectorAll('a[data-own]').forEach((a) => a.remove());
+      own.forEach(([name, href]) => {
+        const a = document.createElement('a');
+        a.href = href; a.textContent = name; a.setAttribute('data-own', '');
+        if (location.pathname === href) a.setAttribute('aria-current', 'page');
+        const next = Array.from(nav.children).find((x) => x.textContent.trim().localeCompare(name, 'en', { sensitivity: 'base' }) > 0);
+        nav.insertBefore(a, next || null);
+      });
+    });
+  }
   function renderNav() {
+    footOwn();
     const slot = document.getElementById('nav-auth');
     if (!slot) return;
     if (AUTH.user) {

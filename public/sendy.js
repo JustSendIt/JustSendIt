@@ -159,6 +159,10 @@
       keywords: ['message', 'messages', 'dm', 'chat', 'inbox', 'fren', 'frens', 'friend', 'rocket', 'encrypted', 'passcode'],
       answer: 'Messages (/messages) are private chats. They are on from the start: they are locked in your own browser before they are sent, so only you and the person you write to can read them, and the site stores scrambled text it has no key to. Each browser you sign in on reads what arrives after that; to read earlier messages on a new browser, set an optional message passcode in Messages → Settings (write it down: nobody can reset it). Frens are people who accepted your Fren request (＋ Add Fren on their wall); Frens write freely, anyone else lands in Requests. A Rocket 🚀 is a message that can carry ETH or $SEND: your own wallet shows the transfer and you confirm it, it goes straight to their wallet, and the amount on the Rocket is read from the chain. To receive crypto Rockets, pick a wallet in Messages → Settings. 🎉 Entertainment only.'
     },
+    'all pages': {
+      keywords: ['all pages', 'every page', 'list of pages', 'site map', 'sitemap', 'footer', 'find a page', 'where is the page'],
+      answer: 'Every page is listed at the foot of every page, A to Z: scroll to the end and the list is the last thing there. Signed in, your own Send Wall is in it too. The menu at the top has the main pages, and its search finds members and tokens.'
+    },
     'support': {
       keywords: ['support', 'help', 'question', 'contact', 'email'],
       answer: 'Two ways to reach a person: ask on the Support board (/support), where the community and the team answer in public, or email ' + EMAIL + ' for anything private. Both are free. No account? You can ask one question an hour there as a guest, and its Send feedback link starts a feedback post.'
@@ -258,13 +262,14 @@
        44px minimum for anything a finger taps. */
     return '' +
       /* One and a half times the first size — 114px, 90px on a phone — and never more than 30% of the screen's height
-         (a landscape phone or a short window keeps a clear strip above and below it). On :root, so the footer can keep
-         that much room free at the end of every page. */
+         (a landscape phone or a short window keeps a clear strip above and below it). On :root, so the footer's list of
+         pages can stop short of the rocket's column on a wide screen (styles.css, "the page ends where the footer ends").
+         The rocket no longer adds room under the footer's last line: where it would sit on the footer's words at the very
+         end of a page, it steps aside until the reader scrolls back up (.foot-yield, set by nav.js). */
       ':root{--sendy-size:min(114px,30vh)}@media (max-width:767px){:root{--sendy-size:min(90px,30vh)}}' +
       '#sendy-widget{--sendy-z:190;position:fixed;right:1rem;bottom:var(--fab-clear,5.5rem);z-index:var(--sendy-z);font-family:inherit;width:var(--sendy-size);height:var(--sendy-size)}' +
       '#sendy-widget:not([hidden]){display:block}' +
       '@media (max-width:767px){#sendy-widget{right:0.75rem}}' +
-      'footer{padding-bottom:calc(var(--fab-clear,5.5rem) + var(--sendy-size) + 8px)}' +   /* the footer's last links scroll clear of the rocket */
       /* where it would sit on controls that never move, it steps aside: the Hot Feed's action rail (a full-screen player,
          where nothing else belongs), the arcade's multiplier while a flight runs, and the Scanner's settings sheet on a phone */
       'body.np-mode-feed #sendy-widget,html.arc-flying #sendy-widget{display:none}' +

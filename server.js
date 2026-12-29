@@ -14792,10 +14792,15 @@ const OPTIONAL_MEDIA = {
   audio: fs.existsSync(path.join(PUBLIC_DIR, 'assets', 'justsendit-audio.m4a')),
   tracks: PLAYLIST.filter((t) => fs.existsSync(path.join(PUBLIC_DIR, 'assets', t.file))).map((t) => ({ id: t.id, src: '/assets/' + t.file, title: t.title, note: t.note, by: t.by })),
 };
+/* A wrong address ends in the same list of pages as every other page (lib/footlinks.js; owner, 2026-12-28: "Make sure all
+   links are in the footer"): the page somebody was after is one tap away. The words sit in the middle of what is left of
+   the screen and the list ends the page, with nothing under it. */
+const NOT_FOUND_FOOT = '<footer><nav class="nf" aria-label="All pages">' +
+  require('./lib/footlinks').FOOT_LINKS.map(([name, href]) => '<a href="' + href + '">' + name.replace(/&/g, '&amp;') + '</a>').join('') + '</nav></footer>';
 function notFoundPage(res, extraHeaders) {
   const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found — Just Send It</title><meta name="robots" content="noindex">' +
-    '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d08;color:#f2f6ec;--text-floor:16px;font-family:Rubik,system-ui,sans-serif;font-size:max(var(--text-floor),1rem);line-height:1.5;text-align:center;padding:2rem}h1{font-size:max(var(--text-floor),2.2rem);margin:0 0 .4rem;color:#c6f000}p{color:#b6beac;margin:0 0 1.2rem}a{display:inline-block;padding:.8rem 1.6rem;border-radius:999px;background:linear-gradient(180deg,#c6f000,#7e9a00);color:#12200a;font-weight:800;text-decoration:none}</style><link rel="stylesheet" href="/cursor.css"><script src="/cursor.js"></script></head>' +
-    '<body><main><h1>🚀 That page didn’t send.</h1><p>We couldn’t find what you were looking for.</p><a href="/">Back to $Send home →</a></main></body></html>';
+    '<style>body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:#0b0d08;color:#f2f6ec;--text-floor:16px;font-family:Rubik,system-ui,sans-serif;font-size:max(var(--text-floor),1rem);line-height:1.5;text-align:center}main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem}h1{font-size:max(var(--text-floor),2.2rem);margin:0 0 .4rem;color:#c6f000}p{color:#b6beac;margin:0 0 1.2rem}main a{display:inline-block;padding:.8rem 1.6rem;border-radius:999px;background:linear-gradient(180deg,#c6f000,#7e9a00);color:#12200a;font-weight:800;text-decoration:none}footer{border-top:1px solid rgba(168,206,0,.14);padding:1.2rem 1.25rem calc(2.4rem + env(safe-area-inset-bottom,0px))}.nf{display:flex;flex-wrap:wrap;justify-content:center;gap:.3rem 1.3rem;max-width:68rem;margin:0 auto}.nf a{display:inline-flex;align-items:center;min-height:44px;padding:0 .35rem;color:#b6beac;font-weight:700;text-decoration:none}.nf a:hover{color:#c6f000}.nf a:focus-visible{outline:2px solid #f2f6ec;outline-offset:3px;border-radius:4px}</style><link rel="stylesheet" href="/cursor.css"><script src="/cursor.js"></script></head>' +
+    '<body><main><h1>🚀 That page didn’t send.</h1><p>We couldn’t find what you were looking for.</p><a href="/">Back to $Send home →</a></main>' + NOT_FOUND_FOOT + '</body></html>';
   res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...SEC_HEADERS, 'Content-Security-Policy': CSP, 'Content-Length': Buffer.byteLength(html), ...(extraHeaders || {}) });
   res.end(html);
 }

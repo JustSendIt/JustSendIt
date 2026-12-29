@@ -386,3 +386,14 @@ html.motion-off .tk-rocket { transition: none; }
 @media (forced-colors: active) {
   .g-btn::before, .g-btn::after, .g-x::before, .g-x::after, .g-code::before, .g-code::after { display: none; }
 }
+
+/* ---- the legal pages' footer (privacy.html, terms.html; owner, 2026-12-28) ----
+   Every page ends on the same list of pages (scripts/footer-links.mjs). These two load none of the site's own styles,
+   so the list is drawn here, in this sheet's colours; nothing follows it, so the page ends where it ends. */
+.t-foot { position: relative; z-index: 4; max-width: 52rem; margin: 0 auto; padding: 1.2rem 1.15rem calc(2.4rem + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(255,255,255,0.1); }
+.t-foot .nav-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.3rem 1.3rem;
+  font-weight: 700; font-size: max(var(--text-floor), 0.9rem); }
+.t-foot .nav-foot a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 0.35rem; color: var(--g-dim); text-decoration: none; }
+.t-foot .nav-foot a:hover, .t-foot .nav-foot a[aria-current="page"] { color: var(--g-green-hi); }
+.t-foot .nav-foot a:focus-visible { outline: 2px solid var(--g-green-hi); outline-offset: 3px; border-radius: 4px; }
