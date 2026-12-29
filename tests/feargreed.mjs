@@ -168,7 +168,7 @@ const flat = (n, v) => Array.from({ length: n }, () => v);
 
 /* ---------- 5. the wiring, the page and the docs ---------- */
 {
-  check('the server gives the index what the collectors already hold, and keeps readings only where they run', /createFearGreed\(\{\s*db, now, log: [^\n]*enabled: \(\) => LIQ_ON,/.test(SRC) && /LIVE\.candles\(v, sym, '1d'\)/.test(SRC) && /MKT\.movers\(\)\.body/.test(SRC) && /LIQ\.view\(sym, now\(\), 1\)/.test(SRC) && /FG\.start\(\);/.test(SRC));
+  check('the server gives the index what the collectors already hold, and keeps readings only where they run', /createFearGreed\(\{\s*db, now, keepAll: MARKET_KEEP_ALL, log: [^\n]*enabled: \(\) => LIQ_ON,/.test(SRC) && /LIVE\.candles\(v, sym, '1d'\)/.test(SRC) && /MKT\.movers\(\)\.body/.test(SRC) && /LIQ\.view\(sym, now\(\), 1\)/.test(SRC) && /FG\.start\(\);/.test(SRC));
   check('an order book over 30 minutes old is not read as the book now', /fresh = v\.depth && now\(\) - v\.depth\.at < 30 \* 60e3/.test(SRC) && /depth2: fresh \? v\.depth\['2'\] : null/.test(SRC));
   check('its route is a public GET', /if \(p === '\/api\/feargreed'\) return FG\.api\(req, res, p, url, send, bad\);/.test(SRC));
   const LIB = readFileSync(path.join(ROOT, 'lib', 'feargreed.js'), 'utf8');
@@ -178,7 +178,7 @@ const flat = (n, v) => Array.from({ length: n }, () => v);
   check('the page shows the whole number, coloured and named by it', /String\(Math\.round\(s\)\)/.test(PG) && /const s = Math\.round\(x\); return s < 25 \? 0 : s < 45 \? 1 : s < 56 \? 2 : s < 76 \? 3 : 4;/.test(PG));
   check('a part that was not read is drawn as left out with its reason, with no marker on its bar', /'Left out: ' \+ \(p\.why \|\| 'not read'\)/.test(PG) && /p\.score == null \? '' : '<i style="left:'/.test(PG));
   check('with no score the page shows a dash and the reason, never a number', /s == null \? '—' : String/.test(PG) && /s == null \? 'No reading' : j\.label/.test(PG) && /s == null \? j\.why \|\| ''/.test(PG));
-  check('the history is drawn only from kept readings, and says nothing is back-filled', /nothing is back-filled/.test(PG) && /kept 90 days/.test(PG));
+  check('the history is drawn only from kept readings, and says nothing is back-filled', /nothing is back-filled/.test(PG) && /the last 90 days/.test(PG));
   check('Market Data has the index as a view of its own, with whose index it is in one line', /id="md-tab-fg"[^>]*data-view="fg"[^>]*data-tip="Shows the Send Fear and Greed Index, 0 to 100"/.test(HTML) && /<h2 class="md-h" id="mkt-fg">🌡️ Send Fear &amp; Greed Index<\/h2>/.test(HTML) && /This site’s own index, not Alternative\.me’s or CNN’s\. Not advice\./.test(HTML));
   check('the chart view carries the coin’s index as a chip that opens the view', /id="md-fg-chip" data-tip="Opens the Send Fear &amp; Greed Index"/.test(MD) && /FearGreed\.chip\(box\.querySelector\('\.md-fg-now'\), sym\)/.test(MD) && /closest\('#md-fg-chip'\)\) setView\('fg', \{ user: true \}\)/.test(MD));
   check('the index’s view is read only while it shows', /if \(v === 'fg'\) \{[^\n]*FearGreed\.mount\(host, \{ sym: 'ALL' \}\)[^\n]*else if \(fg\) \{ fg\.stop\(\); fg = null;/.test(MD));

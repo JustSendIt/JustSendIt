@@ -12480,8 +12480,20 @@ async function mktScanQuiet(chain, addr, tools, held) {
   return r && r.pair && !gpMissed ? { pair: r.pair, readAt: r.readAt } : null;
 }
 let _mktLogAt = new Map();
+/* KEEP ALL MARKET AND TOKEN DATA (owner, 2026-12-29: "make sure all market data is kept cached and all token data so
+   nothing is removed there"). One switch, on unless MARKET_KEEP_ALL=0: while it is on, nothing Market Data collects is
+   thinned or deleted (lib/marketdata.js FNS.prune and scanTrim), every chart candle, liquidity column and Fear & Greed
+   reading stays (lib/chartstore.js, lib/liquidity.js, lib/feargreed.js), and the Scanner's own stores keep every token's
+   row (scans, scans_mc, token_cache). The older rules are still in the code behind it, and the tests run them with the
+   switch off (tests/keepall.mjs). What a page READS did not change: a backtest's steps (lib/paperbots.js replaySteps),
+   the map's 48 hours, the pulse's bridge history. Not covered, on purpose: a member's own records and anything that
+   expires for privacy (tape receipts, sessions, sign-in challenges, IP indexes), rate limits, the job log (mkt_runs),
+   a "nothing found" marker in token_cache (no token data in it, and a stranger can make one at will), the Best Runners
+   working set (its board reads every row), and what a backup copy carries (BACKUP_SCRUB still drops the bulk history
+   from each COPY: the live database is where all of it is kept). */
+const MARKET_KEEP_ALL = process.env.MARKET_KEEP_ALL !== '0';
 const MKT = MD.createMarketData({
-  db, now, urls: MKT_URLS, outboundTake, fetchJson: MKT_HTTP.fetchJson, fetchImage: MKT_HTTP.fetchImage,
+  db, now, keepAll: MARKET_KEEP_ALL, urls: MKT_URLS, outboundTake, fetchJson: MKT_HTTP.fetchJson, fetchImage: MKT_HTTP.fetchImage,
   // the chain node through the server's own reader (honest User-Agent, HTTP/2) on the shared pace; a log read weighs what it weighs there
   rpcBatch: async (calls) => { await paceTake(calls.reduce((w, c) => w + (c[0] === 'eth_getLogs' ? PACE_LOG_WEIGHT : 1), 0)); return rpcBatch(calls); },
   rpcBusy: mktRpcBusy, radarSweep: mktRadarSweep, scanRefresh: mktScanQuiet,
@@ -12868,7 +12880,7 @@ function scanRecord(tok, kind, pool, pair, readAt, counted) {
         read_at = CASE WHEN excluded.pair_json IS NOT NULL AND excluded.read_at >= read_at THEN excluded.read_at ELSE read_at END`)
       .run(tok, pool || null, kind, sym, nm, pj, t, t, readAt || t, counted ? 1 : 0, counted ? 1 : 0);
     _scanRecentMemo.at = 0;
-    const n = db.prepare('SELECT COUNT(*) n FROM scans').get().n;
+    const n = MARKET_KEEP_ALL ? 0 : db.prepare('SELECT COUNT(*) n FROM scans').get().n;   // MARKET_KEEP_ALL: every scanned token stays
     if (n > SCANS_KEEP) db.prepare('DELETE FROM scans WHERE token_addr IN (SELECT token_addr FROM scans ORDER BY last_at DESC, rowid DESC LIMIT -1 OFFSET ?)').run(SCANS_KEEP);
   } catch {}
   return scanRow(tok);
@@ -12890,7 +12902,7 @@ function scanRecordMc(chain, tok, kind, pool, pair, readAt, counted) {
         read_at = CASE WHEN excluded.pair_json IS NOT NULL AND excluded.read_at >= read_at THEN excluded.read_at ELSE read_at END`)
       .run(chain, tok, pool || null, kind, sym, nm, pj, t, t, readAt || t, counted ? 1 : 0, counted ? 1 : 0);
     _scanRecentMemo.at = 0;
-    const n = db.prepare('SELECT COUNT(*) n FROM scans_mc').get().n;
+    const n = MARKET_KEEP_ALL ? 0 : db.prepare('SELECT COUNT(*) n FROM scans_mc').get().n;
     if (n > SCANS_KEEP) db.prepare('DELETE FROM scans_mc WHERE rowid IN (SELECT rowid FROM scans_mc ORDER BY last_at DESC, rowid DESC LIMIT -1 OFFSET ?)').run(SCANS_KEEP);
   } catch {}
   try { return db.prepare('SELECT * FROM scans_mc WHERE chain=? AND token_addr=?').get(chain, tok) || null; } catch { return null; }
@@ -13215,9 +13227,11 @@ async function refreshTokenCache() {
   try {
     // Prune FIRST (index-only synchronous deletes, independent of the fetch) so table size is enforced every tick even if
     // the refresh batch below stalls on slow upstreams.
-    try { db.prepare('DELETE FROM token_cache WHERE last_read_at < ?').run(now() - 7 * 864e5); } catch {}             // drop tokens nobody viewed in a week
+    // MARKET_KEEP_ALL: no token's row is dropped (the week rule and the cap apply with the switch off). A "nothing found
+    // here" marker (found=0) holds no token data and is the one row a stranger can make at will, so it still expires.
+    if (!MARKET_KEEP_ALL) try { db.prepare('DELETE FROM token_cache WHERE last_read_at < ?').run(now() - 7 * 864e5); } catch {}             // drop tokens nobody viewed in a week
     try { db.prepare('DELETE FROM token_cache WHERE found=0 AND updated_at < ?').run(now() - TOKEN_CACHE_NOTFOUND_TTL); } catch {} // drop drive-by negatives (actively-viewed ones keep updated_at fresh)
-    try { // cap the total, evicting found=0 junk before any found=1 row; rowid tiebreak so a same-ms burst can't no-op the cap
+    if (!MARKET_KEEP_ALL) try { // cap the total, evicting found=0 junk before any found=1 row; rowid tiebreak so a same-ms burst can't no-op the cap
       const n = db.prepare('SELECT COUNT(*) n FROM token_cache').get().n;
       if (n > TOKEN_CACHE_KEEP) db.prepare('DELETE FROM token_cache WHERE token_addr IN (SELECT token_addr FROM token_cache ORDER BY found DESC, last_read_at DESC, rowid DESC LIMIT -1 OFFSET ?)').run(TOKEN_CACHE_KEEP);
     } catch {}
@@ -18582,7 +18596,7 @@ setInterval(() => { try { BOTS.tick(); } catch (e) { console.error('paper bots',
    books and tickers through the same honest fetch as Market Data, paced and counted per venue like every other outbound call,
    and only where collectors run. Perps are pretend positions marked to those tickers and played with Send Power. ----- */
 const LIQ = require('./lib/liquidity.js').createLiquidity({
-  db, now, log: (m) => console.warn(m),
+  db, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m),
   fetchJson: async (url, o) => { try { await outboundTake('liq:' + new URL(url).hostname); } catch { return { ok: false, status: 0, data: null, reason: 'paced: too many requests to this venue' }; } return MKT_HTTP.fetchJson(url, o); },
 });
 const PERPS = require('./lib/perps.js').createPerps({
@@ -18606,7 +18620,7 @@ if (LIQ_ON) LIQ.start();
    the average, at 1m, 5m, 15m, 1h and 1d, and keeps every guess and its result. It is shown to everyone (owner, 2026-12-11:
    "make the quantum lean for all users on all time durations of the chart"), with its live record and its 30-day test. ----- */
 const LIVE_ON = process.env.LIVE_CHART === '1' || (LIQ_ON && process.env.LIVE_CHART !== '0');
-const CHARTS = require('./lib/chartstore.js').createChartStore({ db, now, log: (m) => console.warn(m) });
+const CHARTS = require('./lib/chartstore.js').createChartStore({ db, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m) });
 const PREDICT = require('./lib/predict.js').createPredictor({ db, now, store: CHARTS, send, bad, log: (m) => console.log(m) });
 const CHART_KEEP_ON = LIVE_ON && process.env.CHART_KEEP !== '0' && process.env.NODE_ENV !== 'test';
 const LIVE = require('./lib/livechart.js').createLiveChart({
@@ -18623,7 +18637,7 @@ if (CHART_KEEP_ON) {
    after a start. For the admin page (GET /api/admin/perf). BOOT_PROFILE=0 switches the profile off, BOOT_PROFILE=1 on. */
 const PERF = require('./lib/perfwatch.js').createPerfWatch({ now, log: (m) => console.log(m), profile: process.env.BOOT_PROFILE === '1' || (process.env.NODE_ENV === 'production' && process.env.BOOT_PROFILE !== '0') });
 const FG = require('./lib/feargreed.js').createFearGreed({
-  db, now, log: (m) => console.warn(m), enabled: () => LIQ_ON,
+  db, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m), enabled: () => LIQ_ON,
   // a coin's daily closes: Coinbase's candles, else Kraken's (the index needs 92 of them)
   dailyCloses: async (sym) => {
     let why = 'the daily candles could not be read';

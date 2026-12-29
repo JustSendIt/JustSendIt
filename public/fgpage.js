@@ -56,7 +56,7 @@
         '<div class="fg-bar" role="img" aria-label="' + esc(p.score == null ? p.name + ' was not read' : p.name + ': ' + Math.round(p.score) + ' out of 100') + '">' + (p.score == null ? '' : '<i style="left:' + p.score + '%;background:' + COLORS[bandOf(p.score)] + '"></i>') + '</div>' +
         '<p class="fg-part-r">' + esc(p.score == null ? 'Left out: ' + (p.why || 'not read') + '.' : p.reading) + '</p><p class="fg-part-w">' + esc(p.what) + ' ' + esc(p.ends.charAt(0).toUpperCase() + p.ends.slice(1)) + '.' + (p.source ? ' From ' + esc(p.source) + '.' : '') + '</p></li>').join('');
       const h = j.history || [];
-      $('.fg-hist').innerHTML = h.length >= 2 ? histSVG(h) + '<p class="fg-hist-cap">' + esc(dayTime(h[0][0])) + ' to ' + esc(dayTime(h[h.length - 1][0])) + ' · ' + h.length + ' readings · kept 90 days</p>'
+      $('.fg-hist').innerHTML = h.length >= 2 ? histSVG(h) + '<p class="fg-hist-cap">' + esc(dayTime(h[0][0])) + ' to ' + esc(dayTime(h[h.length - 1][0])) + ' · ' + h.length + ' readings · the last 90 days</p>'
         : '<p class="fg-hist-cap">' + (h.length ? 'One reading so far (' + esc(dayTime(h[0][0])) + '). ' : j.collecting === false ? 'The collectors are off on this server, so no readings are kept. ' : 'No reading kept yet. ') + 'One an hour is kept from now on; nothing is back-filled.</p>';
       $('.fg-note').textContent = j.note || '';
     }
