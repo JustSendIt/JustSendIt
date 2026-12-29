@@ -387,7 +387,8 @@ is then deleted from the ring, so a copy stops opening anything soon after it is
   - the **data key** every `KEY_ROTATE_HOURS` (24). The site stays up: the live database is re-encrypted in small
     batches, checkpointed to the disk and compacted (`secure_delete` is on, so old ciphertext is zeroed), then every
     backup file — every SQLite file anywhere under `BACKUP_DIR` (found by its header, so a copy in a subfolder or
-    named `.sqlite` counts) and any file or folder in `KEY_ROTATE_EXTRA_DBS` — is rewritten
+    named `.sqlite` counts; the one exception is `market-history/market-history.sqlite`, the public market
+    history's own copy, which holds nothing encrypted: README → Backups) and any file or folder in `KEY_ROTATE_EXTRA_DBS` — is rewritten
     under the new key on a copy, checked value by value, and renamed into place with its old date;
   - the **index key** (the lookups by email, wallet and IP) every `IDX_ROTATE_DAYS` (7), at `KEY_ROTATE_HOUR` (4,
     server time). A stored index is moved without knowing what it indexes, so IP limits and one-claim-per-wallet rules
@@ -501,7 +502,11 @@ nearly full can leave the new process paged out and silent.
 - **Restore:** `sudo systemctl stop justsendit` → copy the snapshot over `data/app.db` → **delete** any
   `data/app.db-wal` and `data/app.db-shm` left beside it (a stale WAL from the old file would corrupt the restored
   one) → restore `data/uploads/` → `chown -R www-data data` → `sudo systemctl start justsendit`. Never copy a
-  snapshot over a running server's DB.
+  snapshot over a running server's DB. The market history has its own copy beside the dailies
+  (`market-history/market-history.sqlite`, every row, public market tables only): once the server has started on
+  the restored database, stop it again and run
+  `node scripts/market-history.mjs restore data/app.db <backups>/market-history/market-history.sqlite --yes`, then
+  start. Copy that file off-box with the dailies.
 
 ## What's already built in (performance)
 

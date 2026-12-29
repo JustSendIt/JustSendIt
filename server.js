@@ -16612,7 +16612,7 @@ function adminOverview() {
     reports: { open: one('SELECT COUNT(*) n FROM reports WHERE resolved_at IS NULL').n },
     server: { node: process.version, commit: BOOT_COMMIT, checkoutCommit: gitCommit(), startedAt: BOOT_AT, uptimeSeconds: Math.round((Date.now() - BOOT_AT) / 1000), health: healthCheck() },
     bought: (() => { try { return boughtAdmin(); } catch (e) { return { error: e.message }; } })(),   // "$100 bought": the tapes, the verdicts, the switch's counts (no member named)
-    storage: { dbBytes, keySource: DATA_KEY_SOURCE, keyBesideDatabase: DATA_KEY_SOURCE === 'data-dir' || DATA_KEY_SOURCE === 'file-same-volume', backupDir: BACKUP_DIR, backupsOutsideDataDir: BACKUP_OFF_VOLUME, backupsKept: BACKUP_KEEP, backups, keys: keyStatus() },
+    storage: { dbBytes, marketHistoryCopy: MARKET_COPY_ON ? (marketCopyLast || { at: null, why: 'not run yet since the server started' }) : null, keySource: DATA_KEY_SOURCE, keyBesideDatabase: DATA_KEY_SOURCE === 'data-dir' || DATA_KEY_SOURCE === 'file-same-volume', backupDir: BACKUP_DIR, backupsOutsideDataDir: BACKUP_OFF_VOLUME, backupsKept: BACKUP_KEEP, backups, keys: keyStatus() },
   };
 }
 /* Remove a post the way its author could, plus what an author cannot: a Send Call post is permanent, so
@@ -23694,6 +23694,62 @@ const BACKUP_OFF_VOLUME = (() => {
    sure all data is always cached … we can restore user's data"): seven days was too short to reach back to a Conviction
    Play lost in early October. Each copy is about the size of the database, and key rotation rewrites each one. */
 const BACKUP_KEEP = BACKUP_OFF_VOLUME ? 30 : 3;
+/* THE MARKET HISTORY'S OWN BACKUP (lib/marketcopy.js; owner, 2026-12-29: all market data is kept, so a backup has to carry
+   it too). A daily copy of the whole database is scrubbed, slimmed and written again at every key rotation; the bulk
+   market history would make each of those heavier every day. So it has ONE file of its own beside the dailies,
+   market-history/market-history.sqlite, that only ever grows: public market tables only (no member, no visitor, nothing
+   encrypted, so the scrub and the key rotation leave it alone), brought up to date by new rows every six hours on a
+   thread of its own, with the live database opened read-only. A restore is a daily backup, then
+   `node scripts/market-history.mjs restore` for the history. On with MARKET_KEEP_ALL (MARKET_COPY=0 switches it off
+   alone); never under test unless MARKET_COPY=1. */
+const MCOPY = require('./lib/marketcopy.js');
+const MARKET_COPY_DIR = process.env.MARKET_COPY_DIR || path.join(BACKUP_DIR, 'market-history');
+const MARKET_COPY_FILE = path.join(MARKET_COPY_DIR, MCOPY.FILE);
+const MARKET_COPY_ON = MARKET_KEEP_ALL && process.env.MARKET_COPY !== '0' && (process.env.NODE_ENV !== 'test' || process.env.MARKET_COPY === '1');
+const MARKET_COPY_EVERY_MS = 6 * 3600e3, MARKET_COPY_FIRST_MS = Number(process.env.MARKET_COPY_FIRST_MS) || 10 * 60e3;
+let marketCopyRunning = false, marketCopyLast = null, marketCopyThread = null;
+function marketCopyOffThread() {
+  const failed = (why) => ({ ok: false, why, tables: [], added: 0, ms: 0 });
+  const src = "'use strict';\nconst { parentPort, workerData: w } = require('node:worker_threads');\nparentPort.postMessage(require(w.lib).syncMarketCopy(w));";
+  return new Promise((ok) => {
+    let w;
+    try { w = new Worker(src, { eval: true, workerData: { lib: path.join(__dirname, 'lib', 'marketcopy.js'), from: path.join(DATA_DIR, 'app.db'), to: MARKET_COPY_FILE, now: now(), restMs: 15 } }); }
+    catch (e) { return ok(failed('the copy thread could not be started (' + ((e && e.message) || e) + ')')); }
+    marketCopyThread = w;
+    w.once('message', ok);
+    w.once('error', (e) => ok(failed('the copy thread stopped (' + ((e && e.message) || e) + ')')));
+    w.once('exit', (code) => { marketCopyThread = null; ok(failed('the copy thread stopped without an answer (' + code + ')')); });
+  });
+}
+/* It takes its turn with the daily snapshot and the key work (withKeyLock): those end in a checkpoint that waits for every
+   reader of the database, and this thread is one. */
+function marketCopy() {
+  if (marketCopyRunning) return Promise.resolve(null);
+  marketCopyRunning = true;
+  return withKeyLock(marketCopyNow).finally(() => { marketCopyRunning = false; });
+}
+async function marketCopyNow() {
+  // the folder of the dailies is the snapshot's to make (it carries the marker that says whose backups these are): until it has, wait
+  if (!process.env.MARKET_COPY_DIR && !fs.existsSync(BACKUP_DIR)) return (marketCopyLast = { at: now(), ok: false, why: 'the backup folder is not there yet' });
+  // and, like the snapshot, it writes only into this database's own backup folder
+  if (!process.env.MARKET_COPY_DIR && !KEYLIB.backupMarkerOk(BACKUP_DIR, KEYLIB.getMeta(db, 'backup_marker'), KEYLIB.getMeta(db, 'db_id'), DATA_DIR)) return (marketCopyLast = { at: now(), ok: false, why: 'the backup folder is not this database\'s' });
+  try { fs.mkdirSync(MARKET_COPY_DIR, { recursive: !!process.env.MARKET_COPY_DIR, mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') return (marketCopyLast = { at: now(), ok: false, why: 'its folder could not be made (' + (e.code || e.message) + ')' }); }
+  // the first copy is about as large as the database: room for it and the site's own headroom, or it does not start
+  try {
+    if (!fs.existsSync(MARKET_COPY_FILE)) { const st = fs.statfsSync(MARKET_COPY_DIR); if (st.bavail * st.bsize < fs.statSync(path.join(DATA_DIR, 'app.db')).size + DISK_SAFETY_MARGIN) { console.warn('[market copy] skipped: not enough free space for the first copy'); return (marketCopyLast = { at: now(), ok: false, why: 'not enough free space for the first copy' }); } }
+  } catch {}
+  const r = await marketCopyOffThread();
+  try { fs.chmodSync(MARKET_COPY_FILE, 0o600); } catch {}
+  marketCopyLast = { at: now(), ok: !!r.ok, why: r.why || null, firstRun: !!r.firstRun, added: r.added || 0, ms: r.ms || 0, bytes: r.bytes == null ? null : r.bytes, check: r.check || null,
+    tables: (r.tables || []).map((t) => ({ name: t.name, live: t.live == null ? null : t.live, copy: t.copy == null ? null : t.copy, added: t.added || 0, whole: !!t.whole, ok: t.ok !== false })) };
+  if (r.ok) console.log('[market copy] ' + (r.firstRun ? 'first copy: ' : '') + (r.added || 0) + ' rows brought across in ' + Math.round((r.ms || 0) / 1000) + ' s' + (r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB' : '') + (r.check ? ', file check ' + r.check : ''));
+  else console.error('[market copy] not complete: ' + (r.why || 'no reason given'));
+  return marketCopyLast;
+}
+if (MARKET_COPY_ON) {
+  setTimeout(() => { marketCopy().catch(() => {}); }, MARKET_COPY_FIRST_MS).unref();   // after the first snapshot and the key check
+  setInterval(() => { marketCopy().catch(() => {}); }, MARKET_COPY_EVERY_MS).unref();
+}
 const BACKUP_KEEP_MONTHS = BACKUP_OFF_VOLUME ? 12 : 0;
 /* ===== Key rotation, part 2: the schedule, the backups, and dropping old keys ==========================
    With a keyring (part 1, near the top, covers boot):
@@ -23756,6 +23812,7 @@ function keyFiles() {
         continue;
       }
       if (!n.isFile() || /-(shm|journal)$|\.part$/.test(n.name)) continue;
+      if (path.resolve(p) === path.resolve(MARKET_COPY_FILE)) continue;   // the market history's own copy, and only that one file: public market tables, nothing encrypted (lib/marketcopy.js refuses to write it if it holds anything else)
       // a -wal beside nothing (its database gone) can still hold pages of an old copy: it holds drops until removed
       if (/-wal$/.test(n.name)) { try { if (fs.statSync(p).size > 0 && !fs.existsSync(p.slice(0, -4))) blocked.push({ path: p, why: 'a write-ahead log with no database beside it — it may hold pages of an old copy; remove it' }); } catch {} continue; }
       const sq = keyIsSqlite(p);
@@ -24004,10 +24061,11 @@ const BACKUP_SCRUB = [
   'DELETE FROM tape_receipts',   // "$100 bought": receipts of members' own transactions, a cache read again from the chain; buy_claims and acq_state are kept   // Sign in with Send: live codes and tokens are not kept in a copy (an app signs its members in again after a restore)
   // Sendy's questions he could not answer and his answers nobody rated go after 90 days on the live site (lib/sendybrain.js prune)
   'DELETE FROM sendy_misses', 'DELETE FROM sendy_qa WHERE up = 0 AND down = 0',
-  /* Market Data's bulk public history (lib/marketdata.js) is read again from its sources after a restore, so a copy does not carry it —
-     at its full retention it ran to 1.3 GB. Kept: the tier the retention rules keep for ever (each network's first pool batch of a UTC
-     day, each chain's last row of one); dropped: the batches between, the new-pool feed (and its cursor, so a restore reads the chain's
-     last day of pools again) and the collectors' run log. */
+  /* Market Data's bulk public history (lib/marketdata.js) is not carried in a daily copy: it has a copy of its own that holds every row
+     (lib/marketcopy.js, market-history/market-history.sqlite beside the dailies), brought back by `node scripts/market-history.mjs
+     restore`. Inside a daily it would be written again at every key rotation, and grows by tens of megabytes a day. Left in a daily:
+     each network's first pool batch of a UTC day and each chain's last row of one; dropped: the batches between, the new-pool feed
+     (and its cursor) and the collectors' run log. */
   'DELETE FROM mkt_pool_snap WHERE (network, at) NOT IN (SELECT network, MIN(at) FROM mkt_pool_snap GROUP BY network, at / 86400000)',
   'DELETE FROM mkt_chain_snap WHERE id NOT IN (SELECT MAX(id) FROM mkt_chain_snap GROUP BY chain, at / 86400000)',
   'DELETE FROM mkt_new_pool', "DELETE FROM mkt_state WHERE name = 'rh_newpools'", 'DELETE FROM mkt_runs',
@@ -24078,6 +24136,7 @@ async function snapshotDbNow() {
     await sqliteBackup(db, tmp, { rate: 256 });
     await scrubOffThread('scrubCopy', tmp);
     fs.renameSync(tmp, f);
+    if (MARKET_COPY_ON) setTimeout(() => { marketCopy().catch(() => {}); }, 60e3).unref();   // the history's own copy is never older than the newest daily (it takes its turn after this)
     const all = fs.readdirSync(BACKUP_DIR).filter(n => /^app-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort();
     const keep = backupKeepSet(all, BACKUP_KEEP, BACKUP_KEEP_MONTHS);
     for (const n of all) if (!keep.has(n)) { try { fs.unlinkSync(path.join(BACKUP_DIR, n)); } catch {} }
@@ -24784,6 +24843,7 @@ uploadSweepTimer.unref();
 let shuttingDown = false, dbClosed = false;
 function closeDb() {
   if (dbClosed) return; dbClosed = true;
+  try { if (marketCopyThread) marketCopyThread.terminate(); } catch {}   // a reader of the database: the checkpoint below would wait for it (its file is left whole: an unfinished chunk is rolled back when it is next opened)
   try { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); db.close(); } catch (e) { console.error('db close error', e); }
 }
 function shutdown(signal) {
