@@ -282,7 +282,7 @@ try {
   /* the no-score rule is the home chain's alone (owner, 2026-11-03: "Don't show health scores for real stocks" — RWAs on Robinhood
      Chain): Market Data is told PEPE's address is in Robinhood's registry (as its answer is kept, mkt_state rhj_assets), so the same
      address on Ethereum below must keep its score and its swap */
-  { const sdb = new DatabaseSync(path.join(dataDir, 'app.db')); sdb.exec('PRAGMA busy_timeout = 5000');
+  { const sdb = new DatabaseSync(path.join(dataDir, 'market.db')); sdb.exec('PRAGMA busy_timeout = 5000');   // market data's own file
     sdb.prepare('INSERT INTO mkt_state (name, value, at) VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at').run('rhj_assets', JSON.stringify({ readAt: Date.now(), data: { assets: [{ address: PEPE, uid: null, symbol: 'PEPE', name: 'Pepe • Robinhood Token', status: 'ASSET_STATUS_ACTIVE', decimals: 18 }] } }), Date.now());
     sdb.prepare("INSERT INTO mkt_runs (job, at, ok, ms, calls, note) VALUES ('rwa', ?, 1, 1, 0, 'seeded by tests/multichain.mjs')").run(Date.now()); sdb.close(); }
 

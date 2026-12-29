@@ -80,9 +80,10 @@
             stat('Node', esc(sv.node)) + stat('Code version', esc(sv.commit || 'unknown') + (sv.checkoutCommit && sv.commit && sv.checkoutCommit !== sv.commit ? ' (⚠️ ' + esc(sv.checkoutCommit) + ' pulled, not running yet: restart)' : '')) + stat('Running for', span(sv.uptimeSeconds)) +
             stat('Health', sv.health && sv.health.ok ? '✅ database and disk OK' : '⚠️ ' + esc(JSON.stringify(sv.health))) + '</div>' +
           '<div><h3 class="adm-h3">Storage</h3>' +
-            stat('Database', bytes(st.dbBytes)) + stat('Encryption key', KEY_WORDS[st.keySource] || esc(st.keySource)) +
+            stat('Database', bytes(st.dbBytes)) + (st.marketDbBytes != null ? stat('Market data (its own file)', bytes(st.marketDbBytes)) : '') + stat('Encryption key', KEY_WORDS[st.keySource] || esc(st.keySource)) +
             stat('Backups folder', esc(st.backupDir)) + stat('Backups on their own volume', st.backupsOutsideDataDir ? '✅ yes' : '⚠️ no — on the database\'s volume') +
-            stat('Backups kept', st.backupsKept) + stat('Newest backup', newest ? esc(newest.file) + ' · ' + bytes(newest.bytes) + ' · ' + esc(when(newest.at)) : '⚠️ none found') + '</div>' +
+            stat('Backups kept', st.backupsKept) + stat('Newest backup', newest ? esc(newest.file) + ' · ' + bytes(newest.bytes) + ' · ' + esc(when(newest.at)) : '⚠️ none found') +
+            (st.marketHistoryCopy ? stat('Market history backup', !st.marketHistoryCopy.at ? 'not run yet since the last restart' : st.marketHistoryCopy.ok ? '✅ ' + bytes(st.marketHistoryCopy.bytes) + ' · ' + esc(when(st.marketHistoryCopy.at)) : '⚠️ ' + esc(st.marketHistoryCopy.why || 'not complete')) : '') + '</div>' +
           keysPanel(st.keys) +
           boughtPanel(o.bought) +
         '</div>';

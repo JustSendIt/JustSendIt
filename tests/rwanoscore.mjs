@@ -24,7 +24,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
-import { ROOT, SERVER_JS, DB_PATH } from './_paths.mjs';
+import { ROOT, SERVER_JS, DB_PATH, MARKET_DB_PATH } from './_paths.mjs';
 
 const require = createRequire(import.meta.url);
 const RW = require(path.join(ROOT, 'lib', 'rwa.js')), CF = require(path.join(ROOT, 'lib', 'contractfacts.js'));
@@ -226,6 +226,7 @@ const K = {
 /* ═══ 4. the live server ═══ */
 const PORT = process.argv[2], BASE = 'http://localhost:' + PORT;
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
+const mdb = new DatabaseSync(MARKET_DB_PATH); mdb.exec('PRAGMA busy_timeout = 5000');   // Market Data's tables: a database file of their own
 const made = [], NOW = Date.now(), AHEAD = NOW + 30 * 60e3;   // the cached profiles are stamped ahead, so no scan reads them live (the throwaway server reaches no chain)
 const addrs = [TSLA, LOOK, PLAIN];
 async function api(p, opts = {}) {
@@ -240,19 +241,19 @@ function mkUser(name) {
   db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, hashed) VALUES (?,?,?,?,1)').run(createHash('sha256').update(raw).digest('hex'), id, NOW, NOW + 864e5);
   return { id, sid: raw };
 }
-const bump = () => db.prepare("INSERT INTO mkt_runs (job, at, ok, ms, calls, note) VALUES ('rwa', ?, 1, 1, 0, 'tests/rwanoscore.mjs')").run(Date.now());   // Market Data's memo moves on with its runs
+const bump = () => mdb.prepare("INSERT INTO mkt_runs (job, at, ok, ms, calls, note) VALUES ('rwa', ?, 1, 1, 0, 'tests/rwanoscore.mjs')").run(Date.now());   // Market Data's memo moves on with its runs
 function cleanup() {
   try {
-    for (const a of addrs) { db.prepare('DELETE FROM token_cache WHERE token_addr = ?').run(a); db.prepare('DELETE FROM scans WHERE token_addr = ?').run(a); db.prepare('DELETE FROM mkt_scan WHERE address = ?').run(a); db.prepare('DELETE FROM runner_tokens WHERE token_addr = ?').run(a); db.prepare('DELETE FROM runner_snaps WHERE token_addr = ?').run(a); }
-    db.prepare("DELETE FROM mkt_state WHERE name = 'rhj_assets'").run();
+    for (const a of addrs) { db.prepare('DELETE FROM token_cache WHERE token_addr = ?').run(a); db.prepare('DELETE FROM scans WHERE token_addr = ?').run(a); mdb.prepare('DELETE FROM mkt_scan WHERE address = ?').run(a); db.prepare('DELETE FROM runner_tokens WHERE token_addr = ?').run(a); db.prepare('DELETE FROM runner_snaps WHERE token_addr = ?').run(a); }
+    mdb.prepare("DELETE FROM mkt_state WHERE name = 'rhj_assets'").run();
     for (const id of made) { db.prepare('DELETE FROM calls WHERE user_id = ?').run(id); db.prepare('DELETE FROM watchlist WHERE user_id = ?').run(id); db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id); db.prepare('DELETE FROM users WHERE id = ?').run(id); }
-    db.prepare("DELETE FROM mkt_runs WHERE note = 'tests/rwanoscore.mjs'").run();
+    mdb.prepare("DELETE FROM mkt_runs WHERE note = 'tests/rwanoscore.mjs'").run();
   } catch (e) { console.log('cleanup: ' + e.message); }
 }
 try {
-  if (db.prepare("SELECT 1 FROM mkt_state WHERE name = 'rhj_assets'").get()) throw new Error('this database already holds Robinhood\'s registry answer — run me on the throwaway database (npm test)');
+  if (mdb.prepare("SELECT 1 FROM mkt_state WHERE name = 'rhj_assets'").get()) throw new Error('this database already holds Robinhood\'s registry answer — run me on the throwaway database (npm test)');
   // TSLA in Robinhood's registry, as Market Data keeps the answer: counted on evidence (registry-listed; its code not read here)
-  db.prepare('INSERT INTO mkt_state (name, value, at) VALUES (?,?,?)').run('rhj_assets', JSON.stringify({ readAt: NOW, data: { assets: [{ address: TSLA, uid: null, symbol: 'TSLA', name: 'Tesla • Robinhood Token', status: 'ASSET_STATUS_ACTIVE', decimals: 18 }] } }), NOW);
+  mdb.prepare('INSERT INTO mkt_state (name, value, at) VALUES (?,?,?)').run('rhj_assets', JSON.stringify({ readAt: NOW, data: { assets: [{ address: TSLA, uid: null, symbol: 'TSLA', name: 'Tesla • Robinhood Token', status: 'ASSET_STATUS_ACTIVE', decimals: 18 }] } }), NOW);
   bump();
   const stored = (addr, name, symbol, risk) => JSON.stringify(Object.assign(prof({ token: { address: addr, name, symbol, decimals: 18, isVerified: true }, risk: Object.assign({}, SCORED, { concentrated: true, health: 80 }, risk || {}), chainFacts: null, rwa: undefined }), { pair: Object.assign({}, prof().pair, { address: '0x' + addr.slice(4, 6).repeat(20) }) }));
   const put = (addr, name, symbol, pj) => db.prepare('INSERT INTO token_cache (token_addr, pair_json, symbol, name, found, updated_at, last_read_at, reads) VALUES (?,?,?,?,1,?,?,1) ON CONFLICT(token_addr) DO UPDATE SET pair_json = excluded.pair_json, updated_at = excluded.updated_at').run(addr, pj, symbol, name, AHEAD, NOW);
@@ -302,11 +303,11 @@ try {
 } catch (e) {
   check('the live part ran to the end', false, (e && e.stack) || e);
 } finally {
-  cleanup(); bump(); db.prepare("DELETE FROM mkt_runs WHERE note = 'tests/rwanoscore.mjs'").run();
+  cleanup(); bump(); mdb.prepare("DELETE FROM mkt_runs WHERE note = 'tests/rwanoscore.mjs'").run();
 }
 
 let pass = 0;
 for (const [n, ok, extra] of results) { if (ok) pass++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || !extra ? '' : '\n      ' + extra)); }
 console.log(`\n${pass}/${results.length} passed`);
-db.close();
+db.close(); mdb.close();
 if (pass !== results.length) process.exit(1);

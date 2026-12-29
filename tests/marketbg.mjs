@@ -256,15 +256,15 @@ async function api(p, o = {}) {
 }
 const guarded = () => slog.split('\n').filter((l) => l.startsWith('NETGUARD ')).map((l) => { try { return JSON.parse(l.slice(9)); } catch { return { url: l }; } });
 const dbPath = path.join(dataDir, 'app.db');
-let sdb = null;
+let sdb = null, smdb = null;   // smdb: Market Data's tables, a database file of their own (data/market.db)
 const waitRun = async (jobs, ms = 25000) => {
   const until = Date.now() + ms;
   while (Date.now() < until) {
-    const rows = jobs.map((j) => sdb.prepare('SELECT ok, calls, note FROM mkt_runs WHERE job = ? ORDER BY id DESC LIMIT 1').get(j));
+    const rows = jobs.map((j) => smdb.prepare('SELECT ok, calls, note FROM mkt_runs WHERE job = ? ORDER BY id DESC LIMIT 1').get(j));
     if (rows.every(Boolean)) return Object.fromEntries(jobs.map((j, i) => [j, rows[i]]));
     await sleep(150);
   }
-  return Object.fromEntries(jobs.map((j) => [j, sdb.prepare('SELECT ok, calls, note FROM mkt_runs WHERE job = ? ORDER BY id DESC LIMIT 1').get(j) || null]));
+  return Object.fromEntries(jobs.map((j) => [j, smdb.prepare('SELECT ok, calls, note FROM mkt_runs WHERE job = ? ORDER BY id DESC LIMIT 1').get(j) || null]));
 };
 const radarNodeReqs = () => node.reqs.filter((r) => r.single && r.calls.some(([m, p]) => m === 'eth_getLogs' && String(p[0].address).toLowerCase() === FACTORY));
 
@@ -272,6 +272,7 @@ try {
   /* ── boot 1: the schema, and the state the jobs find ── */
   check('the server came up (collectors off) to make its database', await boot({ MARKET_COLLECT: '0' }), slog.slice(-300));
   sdb = new DatabaseSync(dbPath); sdb.exec('PRAGMA busy_timeout = 5000');
+  smdb = new DatabaseSync(path.join(dataDir, 'market.db')); smdb.exec('PRAGMA busy_timeout = 5000');
   const t = Date.now();
   // the official communities exist, so the boot's seeding reads nothing from the network
   const sys = Number(sdb.prepare("INSERT INTO users (username, auto_named, created_at, system, bio, avatar) VALUES ('JustSendIt', 0, ?, 1, 'site', '🚀')").run(t).lastInsertRowid);
@@ -290,12 +291,12 @@ try {
   tcIns.run(RA2, profile(RA2, 'RAB', 2.5), 'RAB', 'Token RAB', RA2_AT, READ_AT, 6, t + 2 * 3600e3);
   tcIns.run(RB, profile(RB, 'RBB', 3.5), 'RBB', 'Token RBB', RB_AT, READ_AT, 7, t + 2 * 3600e3);
   // what people scanned in the last 7 days (Market Data's own store), the most first: PEPE, then XTOK, then the home chain's
-  const scanIns = sdb.prepare("INSERT INTO mkt_scan (chain, address, at, read_at, src, n, symbol) VALUES (?,?,?,?,'scan',?,?)");
+  const scanIns = smdb.prepare("INSERT INTO mkt_scan (chain, address, at, read_at, src, n, symbol) VALUES (?,?,?,?,'scan',?,?)");
   scanIns.run('ethereum', PEPE, t - 3600e3, t - 3600e3, 9, 'PEPE'); scanIns.run('ethereum', XTOK, t - 3600e3, t - 3600e3, 8, 'XCN');
   scanIns.run('robinhood', RA, t - 3 * 3600e3, t - 3 * 3600e3, 7, 'RAA'); scanIns.run('robinhood', RA2, RA2_AT, RA2_AT, 6, 'RAB');
   scanIns.run('robinhood', RB, t - 3 * 3600e3, t - 3 * 3600e3, 5, 'RBB'); scanIns.run('robinhood', RC, t - 3 * 3600e3, t - 3 * 3600e3, 4, 'RCC');
   // a radar row a member's sweep judged earlier
-  sdb.prepare("INSERT INTO mkt_radar (pair, token, token0, token1, symbol, name, created_block, price_usd, health, verdict, risk, json, first_seen, updated_at) VALUES (?,?,?,?,'TOKA','Token A',?,0.01,90,'ok','[]','{\"judged\":true}',?,?)").run(P1, TOKA, TOKA, WETH, HEAD - 300, t - 3600e3, t - 3600e3);
+  smdb.prepare("INSERT INTO mkt_radar (pair, token, token0, token1, symbol, name, created_block, price_usd, health, verdict, risk, json, first_seen, updated_at) VALUES (?,?,?,?,'TOKA','Token A',?,0.01,90,'ok','[]','{\"judged\":true}',?,?)").run(P1, TOKA, TOKA, WETH, HEAD - 300, t - 3600e3, t - 3600e3);
   const scansBefore = sdb.prepare('SELECT COUNT(*) n, COALESCE(SUM(count), 0) c FROM scans').get();
   const tcBefore = sdb.prepare('SELECT COUNT(*) n FROM token_cache').get().n;
   await halt();
@@ -322,7 +323,7 @@ try {
   check('(b) its market figures are one Dexscreener read for the new pairs (not the WETH/USDG pool), with the honest User-Agent', ds.length === 1 && ds[0].ua === HONEST && ds[0].path.split('/').pop().split(',').sort().join() === [TOKA, TOKB, TOKC].sort().join(), brief(ds));
   const names = node.reqs.filter((r) => !r.single && r.calls.some(([m, p]) => m === 'eth_call' && String(p[0].to).toLowerCase() === TOKC));
   check('  ...and the token Dexscreener does not list is named from the chain, in one batch on Market Data\'s chain share (only it)', names.length === 1 && names[0].calls.length === 2 && names[0].calls.every(([, p]) => String(p[0].to).toLowerCase() === TOKC), brief(names.map((r) => r.calls)));
-  const row = (pa) => sdb.prepare('SELECT * FROM mkt_radar WHERE pair = ?').get(pa);
+  const row = (pa) => smdb.prepare('SELECT * FROM mkt_radar WHERE pair = ?').get(pa);
   const r1 = row(P1), r2 = row(P2), r3 = row(P3), r4 = row(P4);
   check('the radar\'s background rows: the figures it read (price, liquidity, caps, volume) and no verdict — the one a member\'s sweep left an hour ago is cleared, not left beside newer figures',
     r1 && r1.price_usd === 0.0123 && r1.liquidity_usd === 4567 && r1.mcap === 12000 && r1.fdv === 12300 && r1.volume_24h === 890 && r1.created_at === NOW0 - 3600e3 && r1.symbol === 'TOKA' && r1.health === null && r1.verdict === null && r1.risk === null && r1.json === null && r1.updated_at > t, brief(r1));
@@ -330,10 +331,10 @@ try {
     r2 && r2.symbol === 'TOKB' && r2.name === 'Token B' && r2.price_usd === null && r2.mcap === null && r2.fdv === null && r2.liquidity_usd === 2222 && r2.volume_24h === 55 && r2.verdict === null
     && r3 && r3.symbol === 'TOKC' && r3.name === 'Token C' && r3.token === TOKC && r3.quote === WETH && r3.price_usd === null && r3.liquidity_usd === null && r3.volume_24h === null
     && r4 && r4.symbol === null && r4.price_usd === null && r4.created_block === HEAD - 400, brief({ r2, r3, r4 }));
-  check('  ...and the radar\'s cursor is kept, so a member\'s next sweep reads on from it', JSON.parse(sdb.prepare("SELECT value FROM mkt_state WHERE name = 'radar'").get().value).cursor === HEAD);
+  check('  ...and the radar\'s cursor is kept, so a member\'s next sweep reads on from it', JSON.parse(smdb.prepare("SELECT value FROM mkt_state WHERE name = 'radar'").get().value).cursor === HEAD);
 
   // the re-scan
-  const ref = (a) => sdb.prepare("SELECT * FROM mkt_scan WHERE src = 'refresh' AND address = ?").all(a);
+  const ref = (a) => smdb.prepare("SELECT * FROM mkt_scan WHERE src = 'refresh' AND address = ?").all(a);
   const rRA = ref(RA), rRA2 = ref(RA2), rRB = ref(RB), rRC = ref(RC), rPEPE = ref(PEPE), rX = ref(XTOK);
   check('the re-scan: on the home chain it keeps the token cache\'s reading from the last hour, dated when it was read — and makes none up for a token with no reading that recent, or none at all; nor keeps one Market Data already has',
     rRA.length === 1 && rRA[0].read_at === RA_AT && rRA[0].price_usd === 1.5 && rRA[0].holders === 120 && rRB.length === 0 && rRC.length === 0 && rRA2.length === 0, brief({ rRA, rRB, rRC, rRA2 }));
@@ -377,7 +378,7 @@ try {
   await halt();
 
   /* ── boot 3: the node refuses the radar's read ── */
-  sdb.exec("DELETE FROM mkt_runs; DELETE FROM mkt_state WHERE name = 'radar'");
+  smdb.exec("DELETE FROM mkt_runs; DELETE FROM mkt_state WHERE name = 'radar'");
   node.reqs.length = 0; vreqs.length = 0; node.mode = 'refuse';
   check('the server came up again (radar and the chain\'s new pools only), the node refusing log reads', await boot({ MARKET_JOBS: 'radar,newPoolsRh' }), slog.slice(-300));
   const r3runs = await waitRun(['radar', 'newPoolsRh']);
@@ -389,7 +390,7 @@ try {
   await halt();
 
   /* ── boot 4: the site's own read is refused while the radar walks ── */
-  sdb.exec("DELETE FROM mkt_runs; DELETE FROM mkt_state WHERE name = 'radar'");
+  smdb.exec("DELETE FROM mkt_runs; DELETE FROM mkt_state WHERE name = 'radar'");
   node.reqs.length = 0; node.mode = 'busy';
   let scanned = null;
   node.hold = () => { scanned = api('/api/scan?address=' + A('5c') + '&chain=robinhood', { ip: '10.4.0.1' }).catch(() => null); };   // a member's scan: the node refuses its eth_call
@@ -402,7 +403,7 @@ try {
   await halt();
 
   /* ── boot 5: a member opens the radar, never built since the restart, while the background walk holds it ── */
-  sdb.exec("DELETE FROM mkt_runs; DELETE FROM mkt_state WHERE name = 'radar'");
+  smdb.exec("DELETE FROM mkt_runs; DELETE FROM mkt_state WHERE name = 'radar'");
   node.reqs.length = 0; node.mode = 'hold';
   let opened = null;
   node.hold = () => { opened = api('/api/pairs/new', { sid: adminSid }).catch(() => null); };   // asked while the walk's head-block read is held
@@ -423,7 +424,7 @@ try {
   check('part 3 ran to the end', false, e.message + ' · ' + slog.slice(-400));
 } finally {
   await halt();
-  try { sdb && sdb.close(); } catch {}
+  try { sdb && sdb.close(); } catch {} try { smdb && smdb.close(); } catch {}
   try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
   vendor.close(); nodeSrv.close();
 }

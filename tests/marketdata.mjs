@@ -2349,6 +2349,7 @@ try {
   uas.clear(); log.length = 0;
   check('the server came up with every vendor and both chain nodes pointed at fakes', await boot(), slog.slice(-300));
   const sdb = new DatabaseSync(path.join(dataDir, 'app.db')); sdb.exec('PRAGMA busy_timeout = 5000');
+  const smdb = new DatabaseSync(path.join(dataDir, 'market.db')); smdb.exec('PRAGMA busy_timeout = 5000');   // Market Data's tables: a database file of their own
   const mkUser = (name, id) => {
     if (id) sdb.prepare('INSERT INTO users (id, username, created_at, avatar, holder_verified_at, holder_state) VALUES (?,?,?,?,?,?)').run(id, name, Date.now(), '🧪', Date.now(), 'ok');
     else sdb.prepare('INSERT INTO users (username, created_at, avatar, holder_verified_at, holder_state) VALUES (?,?,?,?,?)').run(name, Date.now(), '🧪', Date.now(), 'ok');
@@ -2384,7 +2385,7 @@ try {
   /* the bubble map through the route (its job is not among this server's MARKET_JOBS — it would wait out CoinGecko's two minutes behind the
      chains run's read: its store is seeded as the job keeps it, from CoinGecko's and CoinLore's answers of 2026-10-30) */
   const hmNow = Date.now(), hmSeed = { coins: MM.parseMarkets(HMX.top, hmNow), global: MM.parseGlobal(HMX.global), stables: MM.parseStables(HMX.stables), lore: MM.parseLore(HMX.lore, hmNow) };
-  sdb.prepare("INSERT INTO mkt_state (name, value, at) VALUES ('heatmap', ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at")
+  smdb.prepare("INSERT INTO mkt_state (name, value, at) VALUES ('heatmap', ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at")
     .run(JSON.stringify(Object.fromEntries(Object.entries(hmSeed).map(([k, x]) => { const o = Object.assign({ readAt: hmNow }, x); delete o.ok; return [k, o]; }))), hmNow);
   // asked as a visitor of its own (the server trusts a loopback proxy here): the status polls above spend most of this connection's 120 a minute
   const asVisitor = async (p) => { const r = await fetch(B + p, { headers: { 'X-Forwarded-For': '203.0.113.30' } }); let j = null; try { j = await r.json(); } catch {} return { status: r.status, j, cc: r.headers.get('cache-control') || '' }; };
@@ -2491,7 +2492,7 @@ try {
   check('  ...and the token view\'s candles came out of the share kept for people (2 a minute), not the collectors\'', hosts['market:geckoterminal-asked'] && hosts['market:geckoterminal-asked'].ceilingRpm === 2 && hosts['market:geckoterminal-asked'].totalSinceBoot >= 1, brief(hosts['market:geckoterminal-asked']));
 
   // the radar resumes its cursor after a restart
-  const cur1 = JSON.parse(sdb.prepare("SELECT value FROM mkt_state WHERE name='radar'").get().value).cursor;
+  const cur1 = JSON.parse(smdb.prepare("SELECT value FROM mkt_state WHERE name='radar'").get().value).cursor;
   const firstRadar = node.single.filter(([a]) => a === MD.RH.v2Factory);
   check('the radar sweep ran on its timer (its first read goes 2.5M blocks back) and its cursor is in the database', firstRadar.length >= 1 && firstRadar[0][2] - firstRadar[0][1] === 2500000 && cur1 === firstRadar[firstRadar.length - 1][2], brief({ firstRadar, cur1 }));
   await halt();
@@ -2503,7 +2504,7 @@ try {
   for (let i = 0; i < 80 && !node.single.some(([a]) => a === MD.RH.v2Factory); i++) await sleep(250);
   const again = node.single.filter(([a]) => a === MD.RH.v2Factory);
   check('  ...and the first sweep after the restart reads on from the saved cursor, not 2.5M blocks back', again.length >= 1 && again[0][1] === cur1 + 1, brief({ again, cur1 }));
-  sdb.close();
+  sdb.close(); smdb.close();
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n').slice(1, 3).join(' | '));
   check('part 2 ran to the end', false, e.message + ' · ' + slog.slice(-400));

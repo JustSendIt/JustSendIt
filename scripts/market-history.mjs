@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /* The market history's own backup, from the command line (lib/marketcopy.js).
 
-     node scripts/market-history.mjs status  <app.db> <market-history.sqlite>
+     node scripts/market-history.mjs status  <market.db> <market-history.sqlite>
          rows in the copy beside rows in the database, a table at a time. Reads both, writes nothing.
 
-     node scripts/market-history.mjs restore <app.db> <market-history.sqlite> --yes
-         puts the history back into a database restored from a daily backup. STOP THE SERVER FIRST, restore the daily
+     node scripts/market-history.mjs restore <market.db> <market-history.sqlite> --yes
+         puts the history back after a restore from a daily backup. STOP THE SERVER FIRST, restore the daily
          (README → Backups → Restore), start the server once so it makes its tables, stop it again, then run this.
          History rows are written over what is there, by key; nothing is deleted.
+
+   <market.db> is the file that holds the market tables: data/market.db (lib/marketdb.js).
 
    The server keeps the copy up to date by itself (every six hours, on a thread of its own): there is no "copy" command
    here on purpose, so two writers never meet in the file. */
@@ -19,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const MC = require(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'marketcopy.js'));
 const [cmd, app, copy, yes] = process.argv.slice(2);
-const usage = () => { console.error('usage: market-history.mjs status <app.db> <market-history.sqlite>\n       market-history.mjs restore <app.db> <market-history.sqlite> --yes'); process.exit(2); };
+const usage = () => { console.error('usage: market-history.mjs status <market.db> <market-history.sqlite>\n       market-history.mjs restore <market.db> <market-history.sqlite> --yes'); process.exit(2); };
 if (!cmd || !app || !copy) usage();
 if (!existsSync(copy)) { console.error('no copy at ' + copy); process.exit(1); }
 const n = (v) => (v == null ? '-' : String(v));

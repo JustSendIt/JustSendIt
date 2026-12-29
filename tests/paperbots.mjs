@@ -10,7 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
-import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
+import { ROOT, DB_PATH, MARKET_DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const require = createRequire(import.meta.url);
 const PB = require(path.join(ROOT, 'lib', 'paperbots.js'));
@@ -21,6 +21,7 @@ const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
 const close = (a, b, tol) => Math.abs(a - b) <= (tol || 1e-6) * Math.max(1, Math.abs(b));
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
+const mdb = new DatabaseSync(MARKET_DB_PATH); mdb.exec('PRAGMA busy_timeout = 5000');   // Market Data's tables: a database file of their own
 const sha = (t) => createHash('sha256').update(String(t)).digest('hex');
 const made = [];
 function mkUser(name, { id, verified } = {}) {
@@ -83,12 +84,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ═══ 2. the HTTP API against snapshots this suite writes ═══ */
 const MIN = 60e3, NOW = Date.now(), T = Math.floor(NOW / (10 * MIN)) * 10 * MIN - 60 * MIN;   // six batches, the newest ten minutes ago
-const prevState = db.prepare("SELECT value, at FROM mkt_state WHERE name = 'pools:robinhood'").get();
-const prevSol = db.prepare("SELECT value, at FROM mkt_state WHERE name = 'pools:solana'").get();
+const prevState = mdb.prepare("SELECT value, at FROM mkt_state WHERE name = 'pools:robinhood'").get();
+const prevSol = mdb.prepare("SELECT value, at FROM mkt_state WHERE name = 'pools:solana'").get();
 const POOLS = { fresh: '0x' + 'f1'.repeat(20), old: '0x' + '0a'.repeat(20), late: '0x' + 'f2'.repeat(20) };
-const snapIns = db.prepare('INSERT INTO mkt_pool_snap (network, pool, at, rank, base_addr, base_symbol, base_name, price_usd, reserve_usd, vol_m5, vol_h1, chg_h1, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+const snapIns = mdb.prepare('INSERT INTO mkt_pool_snap (network, pool, at, rank, base_addr, base_symbol, base_name, price_usd, reserve_usd, vol_m5, vol_h1, chg_h1, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
 const snap = (at, pool, sym, price, liq, created) => snapIns.run('robinhood', pool, at, 1, '0x' + randomBytes(20).toString('hex'), sym, sym + ' token', price, liq, 20, 800, 0, created);
-const setLatest = (at, net = 'robinhood') => db.prepare("INSERT INTO mkt_state (name, value, at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at").run('pools:' + net, JSON.stringify({ at, pages: 1, pools: 2, wanted: 1, why: null, ended: false }), Date.now());
+const setLatest = (at, net = 'robinhood') => mdb.prepare("INSERT INTO mkt_state (name, value, at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at").run('pools:' + net, JSON.stringify({ at, pages: 1, pools: 2, wanted: 1, why: null, ended: false }), Date.now());
 try {
   // the fresh pool appears at the first batch 15 minutes old and runs +80% by the fourth; the old one is flat
   for (let k = 0; k < 6; k++) {
@@ -237,20 +238,20 @@ try {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n')[1]);
   check('the suite ran to the end', false, e.message);
 } finally {
-  db.prepare("DELETE FROM mkt_pool_snap WHERE network = 'robinhood' AND base_symbol IN ('PBFRESH', 'PBOLD', 'PBLATE')").run();
-  db.prepare("DELETE FROM mkt_pool_snap WHERE network = 'solana' AND base_addr IN ('PBSOLRUNmint', 'PBSOLWSOLmint')").run();
-  if (prevSol) db.prepare("UPDATE mkt_state SET value = ?, at = ? WHERE name = 'pools:solana'").run(prevSol.value, prevSol.at);
-  else db.prepare("DELETE FROM mkt_state WHERE name = 'pools:solana'").run();
-  if (prevState) db.prepare("UPDATE mkt_state SET value = ?, at = ? WHERE name = 'pools:robinhood'").run(prevState.value, prevState.at);
-  else db.prepare("DELETE FROM mkt_state WHERE name = 'pools:robinhood'").run();
+  mdb.prepare("DELETE FROM mkt_pool_snap WHERE network = 'robinhood' AND base_symbol IN ('PBFRESH', 'PBOLD', 'PBLATE')").run();
+  mdb.prepare("DELETE FROM mkt_pool_snap WHERE network = 'solana' AND base_addr IN ('PBSOLRUNmint', 'PBSOLWSOLmint')").run();
+  if (prevSol) mdb.prepare("UPDATE mkt_state SET value = ?, at = ? WHERE name = 'pools:solana'").run(prevSol.value, prevSol.at);
+  else mdb.prepare("DELETE FROM mkt_state WHERE name = 'pools:solana'").run();
+  if (prevState) mdb.prepare("UPDATE mkt_state SET value = ?, at = ? WHERE name = 'pools:robinhood'").run(prevState.value, prevState.at);
+  else mdb.prepare("DELETE FROM mkt_state WHERE name = 'pools:robinhood'").run();
   for (const id of made) {
     try { db.prepare('DELETE FROM paper_trades WHERE bot_id IN (SELECT id FROM paper_bots WHERE user_id = ?)').run(id); db.prepare('DELETE FROM paper_bots WHERE user_id = ?').run(id); db.prepare('DELETE FROM paper_strategies WHERE user_id = ?').run(id); } catch {}
     for (const t of ['sessions', 'notifications', 'identities', 'points_events']) { try { db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(id); } catch {} }
     try { db.prepare('DELETE FROM users WHERE id = ?').run(id); } catch {}
   }
-  const left = db.prepare("SELECT COUNT(*) n FROM users WHERE username LIKE '\\_\\_pb\\_%' ESCAPE '\\'").get().n + db.prepare("SELECT COUNT(*) n FROM mkt_pool_snap WHERE base_symbol IN ('PBFRESH', 'PBOLD', 'PBLATE')").get().n;
+  const left = db.prepare("SELECT COUNT(*) n FROM users WHERE username LIKE '\\_\\_pb\\_%' ESCAPE '\\'").get().n + mdb.prepare("SELECT COUNT(*) n FROM mkt_pool_snap WHERE base_symbol IN ('PBFRESH', 'PBOLD', 'PBLATE')").get().n;
   check('cleanup: no test user, bot or snapshot left', left === 0, left);
-  db.close();
+  db.close(); mdb.close();
 }
 let pass = 0;
 for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (extra ? '  [' + extra + ']' : '')); if (ok) pass++; }

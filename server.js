@@ -215,7 +215,7 @@ const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
   const tighten = (p, mode) => { try { const st = fs.statSync(p); if ((st.mode & 0o077) !== 0 || (st.isDirectory() && !(st.mode & 0o100))) fs.chmodSync(p, st.isDirectory() ? 0o700 : mode); } catch {} };
   tighten(DATA_DIR, 0o700);
   tighten(UPLOAD_DIR, 0o700);
-  for (const f of ['app.db', 'app.db-wal', 'app.db-shm', '.data_key']) tighten(path.join(DATA_DIR, f), 0o600);
+  for (const f of ['app.db', 'app.db-wal', 'app.db-shm', 'market.db', 'market.db-wal', 'market.db-shm', '.data_key']) tighten(path.join(DATA_DIR, f), 0o600);
   const bdir = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups');
   tighten(bdir, 0o700);
   try { for (const n of fs.readdirSync(bdir)) tighten(path.join(bdir, n), 0o600); } catch {}
@@ -12492,8 +12492,30 @@ let _mktLogAt = new Map();
    working set (its board reads every row), and what a backup copy carries (BACKUP_SCRUB still drops the bulk history
    from each COPY: the live database is where all of it is kept). */
 const MARKET_KEEP_ALL = process.env.MARKET_KEEP_ALL !== '0';
+/* Market data has a database file of its own (owner, 2026-12-29: "now start the database split"; lib/marketdb.js):
+   data/market.db, on a connection of its own (mdb). The collectors' libraries (Market Data, the chart store, the Liquidity
+   Map, Fear & Greed) make and read their tables there, and the two other readers of a market table (lib/paperbots.js,
+   lib/sendybrain.js) are handed it beside db. No statement anywhere joins a market table to a member's. A site that
+   already holds market rows in app.db has them moved across once, at the first start with this code: app.db is only read
+   for it, every row is compared, and its old tables stay as they were at that moment (removing them is the operator's own
+   step, never the server's). If the move cannot be finished, this start runs on the tables in app.db as before (mdb is
+   db) and the next start tries again. A market.db that is there and cannot be opened stops the start: the old rows are
+   never served in its place. */
+const MARKET_DB = require('./lib/marketdb.js');
+const mdb = (() => {
+  try {
+    const r = MARKET_DB.openMarketDb({ dir: DATA_DIR, app: db, from: path.join(DATA_DIR, 'app.db'), now: Date.now() });
+    if (r.moved) console.log('[market db] moved ' + r.moved.rows + ' rows of ' + r.moved.tables.length + ' tables into ' + MARKET_DB.FILE + ' in ' + Math.round(r.moved.ms / 1000) + ' s (' + Math.round((r.moved.bytes || 0) / 1048576) + ' MB), every row compared; the old tables in app.db are left as they were');
+    return r.db;
+  } catch (e) {
+    if (!e.moved) throw e;
+    console.error('⚠️  [market db] the market tables could not be moved into ' + MARKET_DB.FILE + ' (' + e.message + '). This start keeps them in app.db; the next start tries again.');
+    return db;
+  }
+})();
+const MARKET_DB_FILE = path.join(DATA_DIR, mdb === db ? 'app.db' : MARKET_DB.FILE);   // where the market tables are at this start
 const MKT = MD.createMarketData({
-  db, now, keepAll: MARKET_KEEP_ALL, urls: MKT_URLS, outboundTake, fetchJson: MKT_HTTP.fetchJson, fetchImage: MKT_HTTP.fetchImage,
+  db: mdb, now, keepAll: MARKET_KEEP_ALL, urls: MKT_URLS, outboundTake, fetchJson: MKT_HTTP.fetchJson, fetchImage: MKT_HTTP.fetchImage,
   // the chain node through the server's own reader (honest User-Agent, HTTP/2) on the shared pace; a log read weighs what it weighs there
   rpcBatch: async (calls) => { await paceTake(calls.reduce((w, c) => w + (c[0] === 'eth_getLogs' ? PACE_LOG_WEIGHT : 1), 0)); return rpcBatch(calls); },
   rpcBusy: mktRpcBusy, radarSweep: mktRadarSweep, scanRefresh: mktScanQuiet,
@@ -12538,7 +12560,7 @@ function gwcHistory() {   // admin only (ADMIN_COLLECTED): kept a minute, so lis
   _gwcHist = { at: now(), v };
   return v;
 }
-const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mkt_new_pool: 'first_seen', mkt_radar: 'updated_at' }[d.table] || 'at', group: 'Market Data' }, d)).concat([
+const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mkt_new_pool: 'first_seen', mkt_radar: 'updated_at' }[d.table] || 'at', group: 'Market Data', db: mdb }, d)).concat([
   { id: 'token_cache', group: 'Scanner and radar', title: 'Token cache', description: 'Every token the Scanner or the token popup surfaced, with its last full profile (kept fresh for the most-viewed).', table: 'token_cache', time: 'updated_at', q: ['token_addr', 'symbol', 'name'],
     cols: [['token_addr', 'Token'], ['symbol', 'Symbol'], ['name', 'Name'], ['found', 'Found'], ['reason', 'Not-found reason'], ['updated_at', 'Read at'], ['last_read_at', 'Last viewed'], ['reads', 'Views'], ['pair_json', 'Profile (JSON)']] },
   { id: 'scans', group: 'Scanner and radar', title: 'Scanner — Robinhood Chain scans', description: 'The Scanner\'s own store: each token anyone scanned, how many times, its last profile. Never who.', table: 'scans', time: 'last_at', q: ['token_addr', 'symbol', 'name'],
@@ -12594,6 +12616,7 @@ const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mk
 const ADMIN_COLLECTED_BY_ID = new Map(ADMIN_COLLECTED.map((d) => [d.id, d]));
 const admFrom = (d) => d.from || d.table;
 const admRid = (d) => d.rid || 'rowid';
+const admDb = (d) => d.db || db;   // Market Data's tables are in their own file (mdb)
 function adminCollectedList() {
   return ADMIN_COLLECTED.map((d) => {
     let rows = null, oldestAt = null, newestAt = null;
@@ -12601,7 +12624,7 @@ function adminCollectedList() {
       if (d.mem) { const all = d.mem(); rows = all.length; const ts = all.map((r) => r.at).filter((x) => Number.isFinite(x)); if (ts.length) { oldestAt = Math.min(...ts); newestAt = Math.max(...ts); } }
       else {
         const t = d.time || null;
-        const r = db.prepare('SELECT COUNT(*) n' + (t ? ', MIN(' + t + ') a, MAX(' + t + ') b' : '') + ' FROM ' + admFrom(d) + (d.where ? ' WHERE ' + d.where : '')).get();
+        const r = admDb(d).prepare('SELECT COUNT(*) n' + (t ? ', MIN(' + t + ') a, MAX(' + t + ') b' : '') + ' FROM ' + admFrom(d) + (d.where ? ' WHERE ' + d.where : '')).get();
         rows = r.n; oldestAt = t ? r.a : null; newestAt = t ? r.b : null;
       }
     } catch {}
@@ -12626,7 +12649,7 @@ function adminCollectedRows(id, o) {
   const where = [admRid(d) + ' < ?'].concat(d.where ? ['(' + d.where + ')'] : []);
   const args = [before];
   if (q && d.q && d.q.length) { where.push('(' + d.q.map((k) => 'LOWER(CAST(' + k + " AS TEXT)) LIKE ? ESCAPE '\\'").join(' OR ') + ')'); for (let i = 0; i < d.q.length; i++) args.push('%' + q.replace(/[\\%_]/g, (m) => '\\' + m) + '%'); }
-  const raw = db.prepare('SELECT ' + sel + ' FROM ' + admFrom(d) + ' WHERE ' + where.join(' AND ') + ' ORDER BY ' + admRid(d) + ' DESC LIMIT ?').all(...args, limit);
+  const raw = admDb(d).prepare('SELECT ' + sel + ' FROM ' + admFrom(d) + ' WHERE ' + where.join(' AND ') + ' ORDER BY ' + admRid(d) + ' DESC LIMIT ?').all(...args, limit);
   const rows = raw.map((r) => pick(d.map ? d.map(r) : r));
   return { id, columns: d.cols.map(([name, label]) => ({ name, label })), rows, next: raw.length === limit ? raw[raw.length - 1]._rid : null, cut: ADMIN_CELL_MAX };
 }
@@ -13717,7 +13740,7 @@ const SENDY_AI = SENDY_KEY ? new Anthropic({ defaultHeaders: { 'User-Agent': HON
    the all-time board, a member's wall (as /api/users/<name> serves it, without the viewer's own fields), the Arcade hub, the
    Scanner's public "recently scanned" list. Its own reads of the public tables are in lib/sendybrain.js (READ), with their filters. */
 const SENDY = SENDYBRAIN.createSendyBrain({
-  db, now, root: __dirname, market: MKT, siteMap: SENDY_SITE_MAP, siteTokens: TOK, email: 'SendRH@Atomicmail.io',
+  db, marketDb: mdb, now, root: __dirname, market: MKT, siteMap: SENDY_SITE_MAP, siteTokens: TOK, email: 'SendRH@Atomicmail.io',
   ai: SENDY_AI, model: SENDY_MODEL,
   refreshMs: Number(process.env.SENDY_REFRESH_MS) > 0 ? Number(process.env.SENDY_REFRESH_MS) : 60e3,
   deadlineMs: Number(process.env.SENDY_DEADLINE_MS) > 0 ? Number(process.env.SENDY_DEADLINE_MS) : 40000,
@@ -16606,13 +16629,14 @@ function adminOverview() {
       .sort((a, b) => b.at - a.at).slice(0, 10);
   } catch {}
   let dbBytes = null; try { dbBytes = fs.statSync(path.join(DATA_DIR, 'app.db')).size; } catch {}
+  let marketDbBytes = null; if (mdb !== db) { try { marketDbBytes = fs.statSync(MARKET_DB_FILE).size; } catch {} }   // market data's own file (null while it is still in app.db)
   return {
     members: { total: one('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL').n, joinedLast7Days: one('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL AND created_at > ?', t - 7 * DAY_MS).n, latest },
     invites: { memberUnused: count('member', 'unused'), memberPending: count('member', 'pending'), memberUsed: count('member', 'used'), seedCodes: count('seed', 'unused') + count('seed', 'pending') + count('seed', 'used'), seedCodesOpen: seedCodesOpen(), perMember: INVITE_GRANT, adminUnused: count('admin', 'unused'), adminPending: count('admin', 'pending'), adminUsed: count('admin', 'used') },
     reports: { open: one('SELECT COUNT(*) n FROM reports WHERE resolved_at IS NULL').n },
     server: { node: process.version, commit: BOOT_COMMIT, checkoutCommit: gitCommit(), startedAt: BOOT_AT, uptimeSeconds: Math.round((Date.now() - BOOT_AT) / 1000), health: healthCheck() },
     bought: (() => { try { return boughtAdmin(); } catch (e) { return { error: e.message }; } })(),   // "$100 bought": the tapes, the verdicts, the switch's counts (no member named)
-    storage: { dbBytes, marketHistoryCopy: MARKET_COPY_ON ? (marketCopyLast || { at: null, why: 'not run yet since the server started' }) : null, keySource: DATA_KEY_SOURCE, keyBesideDatabase: DATA_KEY_SOURCE === 'data-dir' || DATA_KEY_SOURCE === 'file-same-volume', backupDir: BACKUP_DIR, backupsOutsideDataDir: BACKUP_OFF_VOLUME, backupsKept: BACKUP_KEEP, backups, keys: keyStatus() },
+    storage: { dbBytes, marketDbBytes, marketHistoryCopy: MARKET_COPY_ON ? (marketCopyLast || { at: null, why: 'not run yet since the server started' }) : null, keySource: DATA_KEY_SOURCE, keyBesideDatabase: DATA_KEY_SOURCE === 'data-dir' || DATA_KEY_SOURCE === 'file-same-volume', backupDir: BACKUP_DIR, backupsOutsideDataDir: BACKUP_OFF_VOLUME, backupsKept: BACKUP_KEEP, backups, keys: keyStatus() },
   };
 }
 /* Remove a post the way its author could, plus what an author cannot: a Send Call post is permanent, so
@@ -18590,13 +18614,13 @@ const MSG = require('./lib/messages.js').createMessages({
 setInterval(() => { MSG.sweep().catch(() => {}); }, 30e3).unref();
 /* Paper Trading (lib/paperbots.js): the September paper fleet's strategies and a member's own saved rules, backtested on the
    pool snapshots Market Data keeps for every chain and run forward with pretend money. Verified members only. No live bot. */
-const BOTS = require('./lib/paperbots.js').createPaperBots({ db, now, send, bad, readBody, rateLimit, blockReadOnly });
+const BOTS = require('./lib/paperbots.js').createPaperBots({ db, marketDb: mdb, now, send, bad, readBody, rateLimit, blockReadOnly });
 setInterval(() => { try { BOTS.tick(); } catch (e) { console.error('paper bots', e && e.message); } }, 60e3).unref();
 /* ----- the Liquidity Map and Paper Perps (owner, 2026-12-08; lib/liquidity.js, lib/perps.js). The collector reads public order
    books and tickers through the same honest fetch as Market Data, paced and counted per venue like every other outbound call,
    and only where collectors run. Perps are pretend positions marked to those tickers and played with Send Power. ----- */
 const LIQ = require('./lib/liquidity.js').createLiquidity({
-  db, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m),
+  db: mdb, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m),
   fetchJson: async (url, o) => { try { await outboundTake('liq:' + new URL(url).hostname); } catch { return { ok: false, status: 0, data: null, reason: 'paced: too many requests to this venue' }; } return MKT_HTTP.fetchJson(url, o); },
 });
 const PERPS = require('./lib/perps.js').createPerps({
@@ -18620,7 +18644,7 @@ if (LIQ_ON) LIQ.start();
    the average, at 1m, 5m, 15m, 1h and 1d, and keeps every guess and its result. It is shown to everyone (owner, 2026-12-11:
    "make the quantum lean for all users on all time durations of the chart"), with its live record and its 30-day test. ----- */
 const LIVE_ON = process.env.LIVE_CHART === '1' || (LIQ_ON && process.env.LIVE_CHART !== '0');
-const CHARTS = require('./lib/chartstore.js').createChartStore({ db, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m) });
+const CHARTS = require('./lib/chartstore.js').createChartStore({ db: mdb, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m) });
 const PREDICT = require('./lib/predict.js').createPredictor({ db, now, store: CHARTS, send, bad, log: (m) => console.log(m) });
 const CHART_KEEP_ON = LIVE_ON && process.env.CHART_KEEP !== '0' && process.env.NODE_ENV !== 'test';
 const LIVE = require('./lib/livechart.js').createLiveChart({
@@ -18637,7 +18661,7 @@ if (CHART_KEEP_ON) {
    after a start. For the admin page (GET /api/admin/perf). BOOT_PROFILE=0 switches the profile off, BOOT_PROFILE=1 on. */
 const PERF = require('./lib/perfwatch.js').createPerfWatch({ now, log: (m) => console.log(m), profile: process.env.BOOT_PROFILE === '1' || (process.env.NODE_ENV === 'production' && process.env.BOOT_PROFILE !== '0') });
 const FG = require('./lib/feargreed.js').createFearGreed({
-  db, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m), enabled: () => LIQ_ON,
+  db: mdb, now, keepAll: MARKET_KEEP_ALL, log: (m) => console.warn(m), enabled: () => LIQ_ON,
   // a coin's daily closes: Coinbase's candles, else Kraken's (the index needs 92 of them)
   dailyCloses: async (sym) => {
     let why = 'the daily candles could not be read';
@@ -23663,6 +23687,7 @@ server.maxRequestsPerSocket = 0;   // unlimited keep-alive requests per connecti
 // sustained writes; PASSIVE never blocks writers. On shutdown we do a TRUNCATE checkpoint for a clean file.
 const walTimer = setInterval(() => {
   try { db.exec('PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;'); } catch {}
+  if (mdb !== db) { try { mdb.exec('PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;'); } catch {} }
   // sweep stale rate-limit buckets so the map can't grow unbounded with one entry per IP/user over time
   const cutoff = now() - 3600000; // older than an hour, and past its own window (a day-long limit keeps its count all day)
   for (const [k, b] of buckets) if (b.t < cutoff && now() - b.t > (b.w || 0)) buckets.delete(k);
@@ -23713,7 +23738,7 @@ function marketCopyOffThread() {
   const src = "'use strict';\nconst { parentPort, workerData: w } = require('node:worker_threads');\nparentPort.postMessage(require(w.lib).syncMarketCopy(w));";
   return new Promise((ok) => {
     let w;
-    try { w = new Worker(src, { eval: true, workerData: { lib: path.join(__dirname, 'lib', 'marketcopy.js'), from: path.join(DATA_DIR, 'app.db'), to: MARKET_COPY_FILE, now: now(), restMs: 15 } }); }
+    try { w = new Worker(src, { eval: true, workerData: { lib: path.join(__dirname, 'lib', 'marketcopy.js'), from: MARKET_DB_FILE, to: MARKET_COPY_FILE, now: now(), restMs: 15 } }); }
     catch (e) { return ok(failed('the copy thread could not be started (' + ((e && e.message) || e) + ')')); }
     marketCopyThread = w;
     w.once('message', ok);
@@ -23736,7 +23761,7 @@ async function marketCopyNow() {
   try { fs.mkdirSync(MARKET_COPY_DIR, { recursive: !!process.env.MARKET_COPY_DIR, mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') return (marketCopyLast = { at: now(), ok: false, why: 'its folder could not be made (' + (e.code || e.message) + ')' }); }
   // the first copy is about as large as the database: room for it and the site's own headroom, or it does not start
   try {
-    if (!fs.existsSync(MARKET_COPY_FILE)) { const st = fs.statfsSync(MARKET_COPY_DIR); if (st.bavail * st.bsize < fs.statSync(path.join(DATA_DIR, 'app.db')).size + DISK_SAFETY_MARGIN) { console.warn('[market copy] skipped: not enough free space for the first copy'); return (marketCopyLast = { at: now(), ok: false, why: 'not enough free space for the first copy' }); } }
+    if (!fs.existsSync(MARKET_COPY_FILE)) { const st = fs.statfsSync(MARKET_COPY_DIR); if (st.bavail * st.bsize < fs.statSync(MARKET_DB_FILE).size + DISK_SAFETY_MARGIN) { console.warn('[market copy] skipped: not enough free space for the first copy'); return (marketCopyLast = { at: now(), ok: false, why: 'not enough free space for the first copy' }); } }
   } catch {}
   const r = await marketCopyOffThread();
   try { fs.chmodSync(MARKET_COPY_FILE, 0o600); } catch {}
@@ -24843,7 +24868,8 @@ uploadSweepTimer.unref();
 let shuttingDown = false, dbClosed = false;
 function closeDb() {
   if (dbClosed) return; dbClosed = true;
-  try { if (marketCopyThread) marketCopyThread.terminate(); } catch {}   // a reader of the database: the checkpoint below would wait for it (its file is left whole: an unfinished chunk is rolled back when it is next opened)
+  try { if (marketCopyThread) marketCopyThread.terminate(); } catch {}   // a reader of the market tables: the checkpoint below would wait for it (its file is left whole: an unfinished chunk is rolled back when it is next opened)
+  if (mdb !== db) { try { mdb.exec('PRAGMA wal_checkpoint(TRUNCATE);'); mdb.close(); } catch (e) { console.error('market db close error', e); } }
   try { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); db.close(); } catch (e) { console.error('db close error', e); }
 }
 function shutdown(signal) {

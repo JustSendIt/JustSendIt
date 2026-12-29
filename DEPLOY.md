@@ -6,7 +6,8 @@ This app is a **single long-running Node process** backed by an on-disk SQLite d
 - **Node ≥ 24 required** (`node:sqlite` / `DatabaseSync`). On 24 it works flag-free; on 22.5–23.x it exists only
   behind `--experimental-sqlite`, so pin **Node 24** to keep `node server.js` simple. (`npm start` and the systemd
   unit below pass `--disable-warning=ExperimentalWarning` to silence the harmless "SQLite is experimental" line.)
-- **State lives on local disk** — the DB (`data/app.db` + WAL) and user uploads (`data/uploads/`).
+- **State lives on local disk** — the DB (`data/app.db` + WAL), the public market data in a file of its own beside it
+  (`data/market.db` + WAL, `lib/marketdb.js`) and user uploads (`data/uploads/`).
   So it needs **one instance with a persistent volume**, *not* serverless functions and *not*
   multiple auto-scaled instances sharing nothing. (See **Scaling to millions** at the bottom.)
 - It speaks **plain HTTP**; TLS is terminated by a reverse proxy / platform in front of it.
@@ -504,9 +505,10 @@ nearly full can leave the new process paged out and silent.
   one) → restore `data/uploads/` → `chown -R www-data data` → `sudo systemctl start justsendit`. Never copy a
   snapshot over a running server's DB. The market history has its own copy beside the dailies
   (`market-history/market-history.sqlite`, every row, public market tables only): once the server has started on
-  the restored database, stop it again and run
-  `node scripts/market-history.mjs restore data/app.db <backups>/market-history/market-history.sqlite --yes`, then
-  start. Copy that file off-box with the dailies.
+  the restored database (it makes `data/market.db` at that start), stop it again and run
+  `node scripts/market-history.mjs restore data/market.db <backups>/market-history/market-history.sqlite --yes`, then
+  start. Copy that file off-box with the dailies. When you move the whole site to another box (server stopped), copy
+  `data/market.db` beside `data/app.db`: it is the market data as it is, and needs no restore step.
 
 ## What's already built in (performance)
 

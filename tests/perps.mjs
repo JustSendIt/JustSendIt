@@ -9,7 +9,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
-import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
+import { ROOT, DB_PATH, MARKET_DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const require = createRequire(import.meta.url);
 const LQ = require(path.join(ROOT, 'lib', 'liquidity.js'));
@@ -20,6 +20,7 @@ const PUB = (f) => readFileSync(path.join(ROOT, 'public', f), 'utf8');
 const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : typeof extra === 'string' ? extra : JSON.stringify(extra)]);
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
+const mdb = new DatabaseSync(MARKET_DB_PATH); mdb.exec('PRAGMA busy_timeout = 5000');   // Market Data's tables: a database file of their own
 const sha = (t) => createHash('sha256').update(String(t)).digest('hex');
 const made = [];
 function mkUser(name, { verified, points } = {}) {
@@ -40,7 +41,7 @@ async function api(p, o = {}) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const pts = (uid) => db.prepare('SELECT points FROM users WHERE id = ?').get(uid).points;
 // the price the server's perps engine reads: this suite is the ticker (the collectors are off on the test server)
-const setMark = (sym, price) => { const t = Date.now(); db.prepare('INSERT INTO liq_mark (sym, price, at, min_at, seq, n) VALUES (?,?,?,?,1,3) ON CONFLICT(sym) DO UPDATE SET price = excluded.price, at = excluded.at, min_at = excluded.min_at, seq = liq_mark.seq + 1, n = 3').run(sym, price, t, t); };
+const setMark = (sym, price) => { const t = Date.now(); mdb.prepare('INSERT INTO liq_mark (sym, price, at, min_at, seq, n) VALUES (?,?,?,?,1,3) ON CONFLICT(sym) DO UPDATE SET price = excluded.price, at = excluded.at, min_at = excluded.min_at, seq = liq_mark.seq + 1, n = 3').run(sym, price, t, t); };
 async function until(fn, ms = 9000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await wait(250); } }
 
 /* ═══ 1. the collector on its own ═══ */
@@ -151,7 +152,7 @@ async function until(fn, ms = 9000) { const end = Date.now() + ms; for (;;) { co
 /* ═══ 3. the real API ═══ */
 const mem = mkUser('pp_member', { verified: true, points: 100000 }), guest = mkUser('pp_unverified', { points: 5000 });
 try {
-  db.prepare("DELETE FROM liq_mark WHERE sym IN ('BTC','ETH','SOL')").run();
+  mdb.prepare("DELETE FROM liq_mark WHERE sym IN ('BTC','ETH','SOL')").run();
   let r = await api('/api/liquidity/markets');
   check('the markets are public: BTC, ETH, SOL, and a price that has not been read is null', r.status === 200 && r.j.markets.map((m) => m.sym).join() === 'BTC,ETH,SOL' && r.j.markets.every((m) => m.mark === null && m.changePct === null), r.j);
   r = await api('/api/liquidity/book?sym=BTC');
@@ -205,7 +206,7 @@ try {
     r = await api('/api/perps/open', { method: 'POST', cookie: mem.cookie, body });
     check('refused, and nothing moves: ' + why, r.status === 400 && pts(mem.id) === b1, r.status);
   }
-  db.prepare("DELETE FROM liq_mark WHERE sym = 'SOL'").run();
+  mdb.prepare("DELETE FROM liq_mark WHERE sym = 'SOL'").run();
   r = await api('/api/perps/open', { method: 'POST', cookie: mem.cookie, body: { sym: 'SOL', side: 'long', collateral: 100, lev: 2 } });
   check('no fresh price for a market: the order is not taken', r.status === 503 && pts(mem.id) === b1, r.status);
   // a pending order cancelled by its owner gets everything back
@@ -265,9 +266,9 @@ try {
     for (const t of ['perp_pos', 'points_events', 'sessions']) db.prepare('DELETE FROM ' + t + ' WHERE user_id = ?').run(uid);
     db.prepare('DELETE FROM users WHERE id = ?').run(uid);
   }
-  db.prepare("DELETE FROM liq_mark WHERE sym IN ('BTC','ETH','SOL')").run();
+  mdb.prepare("DELETE FROM liq_mark WHERE sym IN ('BTC','ETH','SOL')").run();
 }
-check('the suite leaves nothing behind', db.prepare("SELECT COUNT(*) n FROM users WHERE username LIKE 'pp\\_%' ESCAPE '\\'").get().n === 0 && db.prepare('SELECT COUNT(*) n FROM liq_mark').get().n === 0);
+check('the suite leaves nothing behind', db.prepare("SELECT COUNT(*) n FROM users WHERE username LIKE 'pp\\_%' ESCAPE '\\'").get().n === 0 && mdb.prepare('SELECT COUNT(*) n FROM liq_mark').get().n === 0);
 
 let pass = 0;
 for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (extra ? '  [' + String(extra).slice(0, 400) + ']' : '')); if (ok) pass++; }

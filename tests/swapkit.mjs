@@ -281,7 +281,7 @@ try {
   check('the server came up with every upstream pointed at the fake', up, log.slice(-300));
   /* TSLA in Robinhood's registry, as Market Data keeps its answer (mkt_state rhj_assets; a run row moves its memo on): counted on
      evidence — registry-listed — so the swap routes refuse it before reading the fake node */
-  { const sdb = new DatabaseSync(path.join(dataDir, 'app.db')); sdb.exec('PRAGMA busy_timeout = 5000');
+  { const sdb = new DatabaseSync(path.join(dataDir, 'market.db')); sdb.exec('PRAGMA busy_timeout = 5000');   // market data's own file
     sdb.prepare('INSERT INTO mkt_state (name, value, at) VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET value = excluded.value, at = excluded.at').run('rhj_assets', JSON.stringify({ readAt: Date.now(), data: { assets: [{ address: RWA_T, uid: null, symbol: 'TSLA', name: 'Tesla • Robinhood Token', status: 'ASSET_STATUS_ACTIVE', decimals: 18 }] } }), Date.now());
     sdb.prepare("INSERT INTO mkt_runs (job, at, ok, ms, calls, note) VALUES ('rwa', ?, 1, 1, 0, 'seeded by tests/swapkit.mjs')").run(Date.now()); sdb.close(); }
   const rwaCalls0 = rhRouterCalls, rwq = await q('robinhood', RWA_T, '0.01'), rwb = await api('/api/swap/build', { chain: 'robinhood', token: RWA_T, amount: '0.01', from: ME, slippage: 10 }), rwbad = await q('robinhood', RWA_T, 'abc');

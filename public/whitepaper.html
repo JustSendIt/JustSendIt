@@ -1449,7 +1449,7 @@ the Arcade keeps  1% of every play (the rest is what the game plays)
         <p>The site is deliberately simple. There is no framework, no build step and no bundler. It is plain JavaScript that runs in the browser exactly as written, and a single Node.js program on the server.</p>
         <ul>
           <li><strong>One server program</strong> holds every rule: one main file, with a few modules beside it for the larger parts &mdash; Market Data, the scans of other chains, the contract facts, the swap builder and Sendy&rsquo;s brain. Where a page shows a rule the server also applies, such as the risk weights or the red facts, a check or a test holds the two to the same answer. Having one source of truth means the number you see and the number you are paid cannot drift apart.</li>
-          <li><strong>SQLite</strong>, built into Node itself, stores everything in a single file on disk.</li>
+          <li><strong>SQLite</strong>, built into Node itself, stores everything in files on disk: members and what they post in one, public market data in another, news in a third.</li>
           <li><strong>No JavaScript is written inline</strong> in any page, which is what allows the strict security policy in section 6.</li>
           <li><strong>Only four outside code libraries</strong> are chosen directly (they bring a few dozen small packages of their own): one for checking wallet signatures, one for drawing QR codes, one HTTP client for reading the chain and the feeds, and Anthropic&rsquo;s own client for Sendy, which is used only when a model key is set (Section 14b).</li>
         </ul>

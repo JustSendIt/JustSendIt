@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
-import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
+import { ROOT, MARKET_DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const require = createRequire(import.meta.url);
 const FG = require(path.join(ROOT, 'lib', 'feargreed.js'));
@@ -161,14 +161,14 @@ const flat = (n, v) => Array.from({ length: n }, () => v);
   check('each market has its own', (await get('/api/feargreed?sym=ETH')).j.sym === 'ETH' && (await get('/api/feargreed?sym=sol')).j.sym === 'SOL');
   check('an unknown market is a 400', (await get('/api/feargreed?sym=DOGE')).status === 400);
   check('nothing but GET', (await get('/api/feargreed', 'POST')).status !== 200);
-  const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
+  const db = new DatabaseSync(MARKET_DB_PATH); db.exec('PRAGMA busy_timeout = 5000');   // market data's own file
   check('the suite leaves nothing behind', db.prepare('SELECT COUNT(*) n FROM fg_hist').get().n === 0);
   db.close();
 }
 
 /* ---------- 5. the wiring, the page and the docs ---------- */
 {
-  check('the server gives the index what the collectors already hold, and keeps readings only where they run', /createFearGreed\(\{\s*db, now, keepAll: MARKET_KEEP_ALL, log: [^\n]*enabled: \(\) => LIQ_ON,/.test(SRC) && /LIVE\.candles\(v, sym, '1d'\)/.test(SRC) && /MKT\.movers\(\)\.body/.test(SRC) && /LIQ\.view\(sym, now\(\), 1\)/.test(SRC) && /FG\.start\(\);/.test(SRC));
+  check('the server gives the index what the collectors already hold, and keeps readings only where they run', /createFearGreed\(\{\s*db: mdb, now, keepAll: MARKET_KEEP_ALL, log: [^\n]*enabled: \(\) => LIQ_ON,/.test(SRC) && /LIVE\.candles\(v, sym, '1d'\)/.test(SRC) && /MKT\.movers\(\)\.body/.test(SRC) && /LIQ\.view\(sym, now\(\), 1\)/.test(SRC) && /FG\.start\(\);/.test(SRC));
   check('an order book over 30 minutes old is not read as the book now', /fresh = v\.depth && now\(\) - v\.depth\.at < 30 \* 60e3/.test(SRC) && /depth2: fresh \? v\.depth\['2'\] : null/.test(SRC));
   check('its route is a public GET', /if \(p === '\/api\/feargreed'\) return FG\.api\(req, res, p, url, send, bad\);/.test(SRC));
   const LIB = readFileSync(path.join(ROOT, 'lib', 'feargreed.js'), 'utf8');

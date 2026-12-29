@@ -217,12 +217,13 @@ async function api(p, o = {}) {
   return { status: r.status, j: j || {} };
 }
 
-let sdb = null;
+let sdb = null, smdb = null;
 try {
   check('the server came up (no model key, every outside source a dead address)', await boot(), slog.slice(-400));
   await halt();
   /* ═══ the seed ═══ */
   sdb = new DatabaseSync(path.join(dataDir, 'app.db')); sdb.exec('PRAGMA busy_timeout = 5000');
+  smdb = new DatabaseSync(path.join(dataDir, 'market.db')); smdb.exec('PRAGMA busy_timeout = 5000');   // Market Data's tables: a database file of their own
   const T = Date.now(), MIN = 60e3;
   const user = (name, o = {}) => {
     sdb.prepare('INSERT INTO users (' + (o.id ? 'id, ' : '') + 'username, created_at, avatar, points, bio, deleted_at, og_tier) VALUES (' + (o.id ? '?, ' : '') + '?,?,?,?,?,?,?)').run(...(o.id ? [o.id] : []), name, o.joined || T - 30 * 864e5, '🧪', o.points || 0, o.bio || '', o.deleted || null, o.og || 0);
@@ -264,12 +265,12 @@ try {
   sdb.prepare('INSERT INTO token_cache (token_addr, pair_json, symbol, name, found, updated_at, last_read_at, reads) VALUES (?,?,?,?,1,?,?,5)').run(GWC, pair('Generational Wealth Coin', 'GWC', { priceUsd: 0.0456, liquidityUsd: 23456, marketCap: null, fdv: 456000 }, { vol: 1200, chg: -2.5, holders: 88 }), 'GWC', 'Generational Wealth Coin', T - 6 * MIN, T);
   sdb.prepare('INSERT INTO scans (token_addr, kind, symbol, name, first_at, last_at, read_at, count) VALUES (?,?,?,?,?,?,?,?)').run(ZQSCAN, 'token', 'ZQSCAN', 'Zq Scan', T - 864e5, T - MIN, T - MIN, 3);
   // Market Data: chains, pools on three networks, Robinhood Chain's pulse, the radar
-  const chainSnap = (key, name, o) => sdb.prepare('INSERT INTO mkt_chain_snap (chain, name, at, tvl, dex_vol_24h, fees_24h, stables, dex_liq, mcap, tvs, src) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(key, name, T - 10 * MIN, o.tvl, o.vol, o.fees || null, o.stables || null, o.liq || null, o.mcap || null, o.tvs || null, JSON.stringify(o.src || {}));
+  const chainSnap = (key, name, o) => smdb.prepare('INSERT INTO mkt_chain_snap (chain, name, at, tvl, dex_vol_24h, fees_24h, stables, dex_liq, mcap, tvs, src) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(key, name, T - 10 * MIN, o.tvl, o.vol, o.fees || null, o.stables || null, o.liq || null, o.mcap || null, o.tvs || null, JSON.stringify(o.src || {}));
   chainSnap('robinhood', 'Robinhood Chain', { tvl: 45.6e6, vol: 1.23e6, fees: 3456, stables: 20e6, liq: 30e6, tvs: 50e6, src: { mcap: { why: 'No native token — gas is paid in ETH' } } });
   chainSnap('base', 'Base', { tvl: 3.2e9, vol: 456e6, fees: 98000, stables: 4.1e9 });
   chainSnap('ethereum', 'Ethereum', { tvl: 65e9, vol: 1.5e9, fees: 2.2e6, stables: 150e9, mcap: 400e9 });
   const poolAt = { robinhood: T - 5 * MIN, base: T - 20 * MIN, eth: T - 30 * MIN };
-  const pool = (net, rank, addr, sy, name, o) => sdb.prepare('INSERT INTO mkt_pool_snap (network, pool, at, rank, base_addr, base_symbol, base_name, quote_symbol, dex, name, price_usd, reserve_usd, fdv_usd, mcap_usd, vol_m5, vol_h1, vol_h6, vol_h24, tx_h24, chg_m5, chg_h1, chg_h6, chg_h24) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+  const pool = (net, rank, addr, sy, name, o) => smdb.prepare('INSERT INTO mkt_pool_snap (network, pool, at, rank, base_addr, base_symbol, base_name, quote_symbol, dex, name, price_usd, reserve_usd, fdv_usd, mcap_usd, vol_m5, vol_h1, vol_h6, vol_h24, tx_h24, chg_m5, chg_h1, chg_h6, chg_h24) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(net, A({ robinhood: '1', base: '2', eth: '3' }[net] + rank), poolAt[net], rank, addr, sy, name, 'WETH', 'uniswap_v2', sy + ' / WETH', o.price, o.res, o.fdv, o.mcap == null ? null : o.mcap, 1, 10, 100, o.vol, 40, 0.1, 0.5, 1, o.chg);
   pool('robinhood', 1, ZQRH, 'ZQRH', 'Zq Robin', { price: 0.0123, res: 85000, fdv: 1.5e6, mcap: 1.2e6, vol: 45000, chg: 12.5 });
   pool('robinhood', 2, ZQMOON, 'ZQMOON', 'Zq Moon', { price: 0.00042, res: 12000, fdv: 400000, mcap: null, vol: 9000, chg: -8.25 });
@@ -278,13 +279,13 @@ try {
   pool('base', 2, ZQBASE2, 'ZQBASE2', 'Zq Base Two', { price: 0.5, res: 2e6, fdv: 9e6, mcap: 8e6, vol: 1.1e6, chg: -1.5 });
   pool('base', 3, PEPE_BASE, 'PEPE', 'Pepe on Base', { price: 0.0000021, res: 300000, fdv: 2e6, mcap: 1.9e6, vol: 300000, chg: 2.2 });
   pool('eth', 1, PEPE_ETH, 'PEPE', 'Pepe', { price: 0.0000071, res: 20e6, fdv: 3e9, mcap: 3e9, vol: 9e6, chg: 1.1 });
-  for (const net of ['robinhood', 'base', 'eth']) sdb.prepare('INSERT INTO mkt_state (name, value, at) VALUES (?,?,?)').run('pools:' + net, JSON.stringify({ at: poolAt[net] }), poolAt[net]);
+  for (const net of ['robinhood', 'base', 'eth']) smdb.prepare('INSERT INTO mkt_state (name, value, at) VALUES (?,?,?)').run('pools:' + net, JSON.stringify({ at: poolAt[net] }), poolAt[net]);
   // in the order the collector writes them: the bridge read, then the supplies, then the newest block
-  sdb.prepare('INSERT INTO mkt_rh_pulse (at, block, bridge_eth, bridge_batches, bridge_msgs, l1_block) VALUES (?,?,?,?,?,?)').run(T - 15 * MIN, 12330000, 123456, 900, 1200, 21000000);
-  sdb.prepare('INSERT INTO mkt_rh_pulse (at, block, weth_supply, usdg_supply) VALUES (?,?,?,?)').run(T - 10 * MIN, 12340000, 4321.5, 7654321);
-  sdb.prepare('INSERT INTO mkt_rh_pulse (at, block, block_time_ms, gas_price_wei, base_fee_wei) VALUES (?,?,?,?,?)').run(T - 2 * MIN, 12345678, 250, 10000000, 10000000);
-  sdb.prepare('INSERT INTO mkt_radar (pair, token, symbol, name, liquidity_usd, mcap, created_at, first_seen, updated_at) VALUES (?,?,?,?,?,?,?,?,?)').run(A('91'), A('92'), 'ZQNEW1', 'Zq New One', 5000, 20000, T - 30 * MIN, T - 29 * MIN, T - 3 * MIN);
-  sdb.prepare("INSERT INTO mkt_runs (job, at, ok, ms, calls, note) VALUES ('pools', ?, 1, 10, 1, 'seeded')").run(T);
+  smdb.prepare('INSERT INTO mkt_rh_pulse (at, block, bridge_eth, bridge_batches, bridge_msgs, l1_block) VALUES (?,?,?,?,?,?)').run(T - 15 * MIN, 12330000, 123456, 900, 1200, 21000000);
+  smdb.prepare('INSERT INTO mkt_rh_pulse (at, block, weth_supply, usdg_supply) VALUES (?,?,?,?)').run(T - 10 * MIN, 12340000, 4321.5, 7654321);
+  smdb.prepare('INSERT INTO mkt_rh_pulse (at, block, block_time_ms, gas_price_wei, base_fee_wei) VALUES (?,?,?,?,?)').run(T - 2 * MIN, 12345678, 250, 10000000, 10000000);
+  smdb.prepare('INSERT INTO mkt_radar (pair, token, symbol, name, liquidity_usd, mcap, created_at, first_seen, updated_at) VALUES (?,?,?,?,?,?,?,?,?)').run(A('91'), A('92'), 'ZQNEW1', 'Zq New One', 5000, 20000, T - 30 * MIN, T - 29 * MIN, T - 3 * MIN);
+  smdb.prepare("INSERT INTO mkt_runs (job, at, ok, ms, calls, note) VALUES ('pools', ?, 1, 10, 1, 'seeded')").run(T);
   // every dollar figure the seed holds: an answer may say these and no other
   const seededUsd = new Set([0.000123, 85432, 123456, 130000, 4567, 0.0456, 23456, 456000, 1200, 45.6e6, 1.23e6, 3456, 20e6, 30e6, 50e6, 3.2e9, 456e6, 98000, 4.1e9, 65e9, 1.5e9, 2.2e6, 150e9, 400e9,
     0.0123, 85000, 1.5e6, 1.2e6, 45000, 0.00042, 12000, 400000, 9000, 1.05, 4e6, 60e6, 2.5e6, 0.5, 2e6, 9e6, 8e6, 1.1e6, 0.0000021, 300000, 1.9e6, 0.0000071, 20e6, 3e9, 5000, 20000, 90000].map(SB.usd));
@@ -1010,6 +1011,7 @@ try {
 } finally {
   await halt();
   try { if (sdb) sdb.close(); } catch {}
+  try { if (smdb) smdb.close(); } catch {}
   try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {}
   fake.close();
 }

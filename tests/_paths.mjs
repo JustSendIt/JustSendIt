@@ -14,4 +14,7 @@ export const ETHERS = path.join(ROOT, 'node_modules', 'ethers', 'lib.commonjs', 
    belt to that pair of braces. */
 export const DATA_DIR = process.env.JSI_DATA_DIR || path.join(ROOT, 'data');
 export const DB_PATH = path.join(DATA_DIR, 'app.db');
+/* Market data has a database file of its own beside it (lib/marketdb.js): the server makes it at its start, and a suite
+   that seeds or counts a market table (mkt_*, liq_*, chart_candles, fg_hist) does it there. */
+export const MARKET_DB_PATH = path.join(DATA_DIR, 'market.db');
 export const KEY_PATH = path.join(DATA_DIR, '.data_key');
