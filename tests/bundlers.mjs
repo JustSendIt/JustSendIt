@@ -324,7 +324,7 @@ function fakeNode(fx, opts) {
 }
 function liftScan(node) {
   const ctx = vm.createContext({ BigInt, Number, Math, Set, Map, Array, Object, String, JSON, Promise, Error, parseInt, isFinite, Infinity, console,
-    setTimeout: (f) => { f(); return 0; }, rpc: node.call, rpcBatch: node.batch, rpcRetry: (f) => f(),
+    setTimeout: (f) => { f(); return 0; }, rpc: node.call, rpcBatch: node.batch, PACE_LOG_WEIGHT: 5, rpcRetry: (f) => f(),
     SWAP_ROUTER: '0x89e5db8b5aa49aa85ac63f691524311aeb649eba', FACTORY: '0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f', WETH_ADDR: '0x0bd7d308f8e1639fab988df18a8011f41eacad73',
     QUOTE_SET: new Set(['0x0bd7d308f8e1639fab988df18a8011f41eacad73', '0x5fc5360d0400a0fd4f2af552add042d716f1d168']), TRANSFER_TOPIC: T,
     BUNDLES: { ...LIB, bundleFold: (a, b2, c2) => { node.seenKnown = c2.known; return LIB.bundleFold(a, b2, c2); } },
@@ -334,12 +334,12 @@ function liftScan(node) {
   vm.runInContext([
     grab(/const SNIPE = \{[\s\S]*?\n\};\n/, 'SNIPE'), grab(/const DEAD_ADDRS = [\s\S]*?const hexBlock = [^\n]+\n/, 'address helpers'),
     grab(/function isSystemAddr\(a, token, pair\) \{[\s\S]*?\n\}\n/, 'isSystemAddr'), grab(/const isThrottle = [^\n]+\n/, 'isThrottle'),
-    grab(/function sniperBudget\(max\) \{[\s\S]*?\n\}\n/, 'sniperBudget'), grab(/async function sniperBalance\(B, token, addr\) \{[\s\S]*?\n\}\n/, 'sniperBalance'),
+    grab(/function sniperBudget\(max, quiet\) \{[\s\S]*?\n\}\n/, 'sniperBudget'), grab(/async function sniperBalance\(B, token, addr\) \{[\s\S]*?\n\}\n/, 'sniperBalance'),
     grab(/async function tokenFloat\(B, token, pair, supply\) \{[\s\S]*?\n\}\n/, 'tokenFloat'),
     grab(/const LOG_WINDOWS_PER_BATCH = [^\n]+\n/, 'LOG_WINDOWS_PER_BATCH'), grab(/const TOO_MANY_RE = [^\n]+\n/, 'TOO_MANY_RE'),
     grab(/async function transferLogWalk\(address, topicSets, start, head, max, read, opts\) \{[\s\S]*?\n\}\n/, 'transferLogWalk'),
     grab(/const BUND = \{[\s\S]*?\n\};\n/, 'BUND'), grab(/const EIP7702_CODE = [^\n]+\n/, 'EIP7702_CODE'), grab(/const wordAddr = [^\n]+\n/, 'wordAddr'),
-    grab(/async function bundleBatchRead\(B, calls\) \{[\s\S]*?\n\}\n/, 'bundleBatchRead'), grab(/async function scanBundles\(token, pair\) \{[\s\S]*?\n\}\n/, 'scanBundles'),
+    grab(/async function bundleBatchRead\(B, calls\) \{[\s\S]*?\n\}\n/, 'bundleBatchRead'), grab(/async function scanBundles\(token, pair, quiet\) \{[\s\S]*?\n\}\n/, 'scanBundles'),
     grab(/function bundleLearn\(token, fold, known\) \{[\s\S]*?\n\}\n/, 'bundleLearn'),
     grab(/function bundleEntry\(g, id, holds, priceQ\) \{[\s\S]*?\n\}\n/, 'bundleEntry'), grab(/function bundleTotals\(bundlers\) \{[\s\S]*?\n\}\n/, 'bundleTotals'),
     grab(/function sweepOut\(sw\) \{[\s\S]*?\n\}\n/, 'sweepOut'),   // every BigInt in the sweep becomes a string before the scan is stored
@@ -575,10 +575,10 @@ try {
     now: () => T0, lcAddr: (a) => String(a || '').toLowerCase(), setTimeout: (f) => { f(); return { unref() {} }; },
     TOK: { SEND: '0x' + '5e'.repeat(20), GWC: '0x' + '6c'.repeat(20) }, OG_PAIR: { SEND: '0x' + '5f'.repeat(20), GWC: '0x' + '6d'.repeat(20) },
     sniperQueue: [], sniperScanning: false, ledgerCoolUntil: 0,
-    scanBundles: async (t) => { scans.push(t); if (qctx.failNext) { qctx.failNext = false; throw new Error('fetch failed'); } return { capped: false, notes: [], head: 100000000, fromBlock: 5, lastBlock: qctx.lastBlock, calls: 7, totals: { bundlers: 0 }, supply: '1', bundlers: [] }; },
+    scanBundles: async (t, pr, quiet) => { scans.push(t); if (qctx.during) await qctx.during(quiet); if (qctx.failNext) { qctx.failNext = false; throw new Error('fetch failed'); } return { capped: false, notes: [], head: 100000000, fromBlock: 5, lastBlock: qctx.lastBlock, calls: 7, totals: { bundlers: 0 }, supply: '1', bundlers: [] }; },
     bundleSummary: () => ({ bundlers: 0 }) });
   vm.runInContext(grab(/const BUND = \{[\s\S]*?\n\};\n/, 'BUND') + grab(/function bundleRow\(token\) \{[\s\S]*?\n\}\n/, 'bundleRow') +
-    grab(/const bundleQueue = \[\];[^\n]*\nlet bundleScanning = false;\nlet bundleCoolUntil = 0;[^\n]*\n/, 'queue state') + grab(/const isThrottle = [^\n]+\n/, 'isThrottle') +
+    grab(/const bundleQueue = \[\];[^\n]*\nlet bundleScanning = false;\nlet bundleCoolUntil = 0;[^\n]*\nlet bundleJob = null;[^\n]*\n/, 'queue state') + grab(/const isThrottle = [^\n]+\n/, 'isThrottle') +
     grab(/function queueBundleScan\(token, pair, front\) \{[\s\S]*?\n\}\n/, 'queueBundleScan') + grab(/async function runBundleQueue\(\) \{[\s\S]*?\n\}\n/, 'runBundleQueue') +
     grab(/function bundleSweepPick\(\) \{[\s\S]*?\n\}\n/, 'bundleSweepPick') +
     'this.q = queueBundleScan; this.run = runBundleQueue; this.pick = bundleSweepPick; this.queue = bundleQueue; this.BUND = BUND;', qctx);
@@ -671,6 +671,36 @@ try {
   qctx.q(tk.t4, A2(0x904), true);
   await qctx.run();
   check('  ...but a viewer\'s read goes to the front and runs', scans.length === before + 1 && scans.at(-1) === tk.t4);
+  /* ── the sweep is quiet: its reads take their place in the shared pace while nobody waits (2026-12-29) ── */
+  {
+    qctx.ledgerCoolUntil = 0;   // the node answers again
+    const seen = [], sweepOne = async (front, during) => { qctx.queue.length = 0; mem.prepare('DELETE FROM bundle_scans WHERE token_addr = ?').run(tk.t2); qctx.q(tk.t2, A2(0x902), front); qctx.during = during; await qctx.run(); qctx.during = null; };
+    await sweepOne(false, (quiet) => { seen.push(quiet()); });
+    check('a swept token is read quietly; one somebody opened is not', seen[0] === true && (await sweepOne(true, (quiet) => { seen.push(quiet()); }), seen[1] === false), JSON.stringify(seen));
+    seen.length = 0;
+    await sweepOne(false, (quiet) => { seen.push(quiet()); qctx.q(tk.t2, A2(0x902), true); seen.push(quiet()); });
+    check('  ...opening the token the sweep is reading speeds that read up', seen.join() === 'true,false', seen.join());
+    seen.length = 0;
+    mem.prepare('DELETE FROM bundle_scans WHERE token_addr = ?').run(tk.t4);
+    await sweepOne(false, (quiet) => { seen.push(quiet()); qctx.q(tk.t4, A2(0x904), true); seen.push(quiet()); });
+    check('  ...and so does opening another one, which waits behind it', seen.join() === 'true,false', seen.join());
+    qctx.queue.length = 0;
+
+    // the budget's own reads: paced and weighed while quiet, straight to the node while someone waits
+    const log = [], B = { quiet: true, fail: 0 };
+    const bctx = vm.createContext({ Object, Error, String, Promise, now: () => 0, sleep: async () => {}, PACE_LOG_WEIGHT: 5,
+      paceTake: async (w) => { log.push('take ' + w); }, paceOk: () => { log.push('ok'); }, paceQuietRefused: () => { log.push('slow'); },
+      rpc: async (m, p, own) => { if (B.fail > 0) { B.fail--; throw new Error('rpc http 429'); } log.push(m + ' ' + !!own); return '0x1'; },
+      rpcBatch: async (c) => { if (B.fail > 0) { B.fail--; throw new Error('rpc http 429'); } log.push('batch ' + c.length); return c.map(() => '0x1'); } });
+    vm.runInContext(grab(/const SNIPE = \{[\s\S]*?\n\};\n/, 'SNIPE') + grab(/const isThrottle = [^\n]+\n/, 'isThrottle') + grab(/function sniperBudget\(max, quiet\) \{[\s\S]*?\n\}\n/, 'sniperBudget') + 'this.make = sniperBudget;', bctx);
+    const quietB = bctx.make(50, () => B.quiet);
+    await quietB.call('eth_getLogs', [{}]); await quietB.call('eth_call', [{}]); await quietB.batch([['eth_call', [{}]], ['eth_call', [{}]], ['eth_call', [{}]]]);
+    check('a quiet read waits its place in the shared pace at its own weight (a log read 5, a batch one for each call in it) and says it is paced', log.join('|') === 'take 5|eth_getLogs true|ok|take 1|eth_call true|ok|take 3|batch 3|ok', log.join('|'));
+    log.length = 0; B.fail = 1; await quietB.call('eth_getLogs', [{}]);
+    check('  ...a refusal slows the pace and is asked again; it is never counted as one of the site\'s own', log.join('|') === 'take 5|slow|take 5|eth_getLogs true|ok' && !/_paceRefusedAt/.test(grab(/const paceQuietRefused = [^\n]+\n/, 'paceQuietRefused')) && /const paceQuietRefused = \(\) => \{ _paceMs = Math\.min\(PACE_MS_MAX, _paceMs \* 1\.5\); _paceAt = Math\.max\(_paceAt, now\(\) \+ 2000\); \};/.test(SRC), log.join('|'));
+    log.length = 0; B.quiet = false; await quietB.call('eth_getLogs', [{}]); await bctx.make(50).batch([['eth_call', [{}]]]);
+    check('  ...and once someone waits, or for a scan that was never quiet, it goes straight to the node as before', log.join('|') === 'eth_getLogs false|batch 1', log.join('|'));
+  }
   check('the timers run the queue every 15 s and add one swept token a minute into an empty queue', /const bundleTimer = setInterval\(\(\) => \{ runBundleQueue\(\)\.catch\(\(\) => \{\}\); \}, 15 \* 1000\);/.test(SRC) && /bundleFeedTimer = setInterval\(\(\) => \{ try \{ if \(!bundleQueue\.length\) bundleSweepPick\(\); \} catch \{\} \}, BUND\.FEED_GAP_MS\);/.test(SRC));
   mem.close();
 } catch (e) { check('the queue section ran to the end', false, e && e.stack); }
