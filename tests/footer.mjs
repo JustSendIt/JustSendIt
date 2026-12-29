@@ -182,12 +182,18 @@ async function who(sid) {
   await cdp('Network.setCookie', { name: 'jsi_age', value: '18', url: BASE });
   if (sid) await cdp('Network.setCookie', { name: 'sid', value: sid, url: BASE });
 }
+const EXPECT = `[['compose.js', 'compose-fab'], ['sendy.js', 'sendy-widget']].filter((x) => document.querySelector('script[src*="' + x[0] + '"]'))`;   // the controls this page's own scripts make
+const MADE = EXPECT + `.every((x) => document.getElementById(x[1]))`;
 async function open(p, w, h) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 768 });
   await cdp('Page.navigate', { url: BASE + p });
   const end = Date.now() + 15000;
   while (Date.now() < end) { try { if (await ev('document.readyState === "complete" && !!document.querySelector("footer .nav-foot a")')) break; } catch {} await sleep(100); }
-  // the page's scripts have had their turn (the three pinned controls are made by scripts that load late): wait until the page stops growing
+  /* The pinned controls are made by scripts that load late, Sendy only in an idle moment after the page's load (up to two
+     seconds later, more on a busy machine): wait for each one whose script this page loads. The music player is not waited
+     for: with no song on the disk (a fresh checkout has none) it is not drawn at all. Then wait until the page stops growing. */
+  const late = Date.now() + 10000;
+  while (Date.now() < late) { try { if (await ev(MADE)) break; } catch {} await sleep(150); }
   await sleep(1100);
   let last = -1, same = 0;
   for (let i = 0; i < 14 && same < 2; i++) { const n = await ev('document.getElementsByTagName("*").length'); if (n === last) same++; else { same = 0; last = n; } await sleep(250); }
@@ -212,7 +218,7 @@ const END = `(async () => {
   }).filter(Boolean);
   const out = { sh, vh, left: sh - vh - Math.round(sy), gap: Math.round(sh - (r.bottom + sy)), bare: Math.round(r.bottom - Math.max(...words.map((w) => w.b))), root,
     side: de.scrollWidth - de.clientWidth, links: links.map((a) => a.textContent.trim()), short: links.filter((a) => a.getBoundingClientRect().height < 43.5).length,
-    current: links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent.trim()), pinned };
+    current: links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent.trim()), pinned, expect: ${EXPECT}.length };
   window.scrollBy({ top: -160, left: 0, behavior: 'instant' });
   await wait(450);
   out.stillAside = Array.from(document.querySelectorAll('.foot-yield')).map((e) => e.id);
@@ -261,10 +267,10 @@ try {
       list((r) => r.links.length === 23 && r.short === 0));
     const all = ok.flatMap((r) => r.pinned.map((c) => ({ ...c, at: r.at, w: r.w })));
     check('at the end of a page no pinned control is left standing on the footer\'s words: one that would be has stepped aside (faded, a tap goes through it)',
-      all.length >= 20 && all.every((c) => !c.on || (c.aside && c.opacity < 0.05 && c.pe === 'none')), all.filter((c) => c.on && !(c.aside && c.opacity < 0.05)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.length + ' controls');
+      ok.every((r) => r.pinned.length >= r.expect) && all.length >= 20 && all.every((c) => !c.on || (c.aside && c.opacity < 0.05 && c.pe === 'none')), all.filter((c) => c.on && !(c.aside && c.opacity < 0.05)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.length + ' controls');
     check('  ...and one that stands beside the words stays where it is', all.every((c) => c.on || (!c.aside && c.opacity > 0.9)), all.filter((c) => !c.on && c.aside).map((c) => c.at + ' ' + c.id).slice(0, 5).join(' | '));
-    check('  ...on a desktop (1440) and a laptop (1280) none of the three has to move: the footer\'s words stop short of their corners', all.filter((c) => c.w >= 1024).length >= 14 && all.filter((c) => c.w >= 1024).every((c) => !c.on && !c.aside),
-      all.filter((c) => c.w >= 1024 && (c.on || c.aside)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | '));
+    check('  ...on a desktop (1440) and a laptop (1280) none of the three has to move: the footer\'s words stop short of their corners', ok.filter((r) => r.w >= 1024).every((r) => r.pinned.length >= r.expect) && all.filter((c) => c.w >= 1024).length >= 14 && all.filter((c) => c.w >= 1024).every((c) => !c.on && !c.aside),
+      all.filter((c) => c.w >= 1024 && (c.on || c.aside)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.filter((c) => c.w >= 1024).length + ' controls on ' + ok.filter((r) => r.w >= 1024).map((r) => r.at + ':' + r.pinned.length + '/' + r.expect).join(' '));
     check('  ...on a phone the ones in the footer\'s way do step aside, and every one is back after a scroll up of 160px', all.some((c) => c.w === 390 && c.aside) && ok.every((r) => r.stillAside.length === 0),
       ok.filter((r) => r.stillAside.length).map((r) => r.at + ' ' + r.stillAside.join(',')).slice(0, 5).join(' | '));
 
