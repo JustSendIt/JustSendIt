@@ -3495,6 +3495,8 @@ const paceOk = () => { _paceMs = Math.max(PACE_MS_MIN, _paceMs * 0.9); };
 let _paceRefusedAt = 0;   // when the node last refused one of the site's reads (the Market Data collectors stand aside for a minute after it)
 const paceRefused = (attempt) => { _paceRefusedAt = now(); _paceMs = Math.min(PACE_MS_MAX, _paceMs * 1.5); _paceAt = Math.max(_paceAt, now() + Math.min(PACE_REFUSED_WAIT_MAX, 2500 * (attempt + 1))); };
 function paceYield() { _paceRefusedAt = now(); _paceMs = Math.min(PACE_MS_MAX, _paceMs * 1.5); _paceAt = Math.max(_paceAt, now() + 2000); }
+// a background read was refused (the bundle sweep's): the pace slows for everyone on it, but nobody was waiting, so the Market Data collectors keep their turn
+const paceQuietRefused = () => { _paceMs = Math.min(PACE_MS_MAX, _paceMs * 1.5); _paceAt = Math.max(_paceAt, now() + 2000); };
 const isThrottle = (e) => { const m = String((e && e.message) || e); return !/revert/i.test(m) && /\b429\b|\b403\b|too many requests|rate.?limit|capacity/i.test(m); };
 // one call's refusals: waited out while the budget lasts, then failed with the wait named (the message keeps the node's words, so the failure still reads as a throttle)
 const refusedTooLong = (e, since) => new Error('the chain refused this read for ' + Math.round((now() - since) / 60000) + ' minutes (' + String((e && e.message) || e) + ')');
@@ -10887,9 +10889,18 @@ function isSystemAddr(a, token, pair) {
 
 /* The shared rpc() is deliberately fail-fast — the pairs refresher must not stall behind a slow node. A
    sniper scan is the opposite: it is a background job with nobody waiting, and the public RPC answers 429
-   under load, so it waits and tries again rather than recording "no snipers" for a read it never made. */
-function sniperBudget(max) {
+   under load, so it waits and tries again rather than recording "no snipers" for a read it never made.
+   quiet() → true while nobody is waiting for this scan (the bundle sweep, all day): its reads then take their place in the
+   shared pace, each at its weight, and a refusal is not counted as one of the site's own. Until 2026-12-29 the sweep fired
+   back to back outside the pace, a scan a minute. One refusal in each was enough: the Market Data collectors stand aside for
+   a minute after a refusal, and the chain's pulse, new pools and radar got through on 126 of 2,179 runs in a day. */
+function sniperBudget(max, quiet) {
   const cap = max || SNIPE.CALL_BUDGET;
+  const paced = async (weight, read) => {   // read(true): a paced read, whose refusal is said here and not by rpc()
+    if (!quiet || !quiet()) return read(false);
+    await paceTake(weight);
+    try { const r = await read(true); paceOk(); return r; } catch (e) { if (isThrottle(e)) paceQuietRefused(); throw e; }
+  };
   let n = 0;
   return {
     get used() { return n; },
@@ -10901,7 +10912,7 @@ function sniperBudget(max) {
       if (n > cap) throw Object.assign(new Error('read budget spent'), { budget: true });
       let last;
       for (let i = 0; i < SNIPE.TRIES; i++) {
-        try { return await rpcBatch(calls); } catch (e) {
+        try { return await paced(calls.length, () => rpcBatch(calls)); } catch (e) {
           last = e;
           const msg = String((e && e.message) || '');
           if (!(isThrottle(e) || /too many requests|timed out|timeout|abort|http 5|http 403|http 429|ECONNRESET|fetch failed/i.test(msg))) throw e;
@@ -10915,7 +10926,7 @@ function sniperBudget(max) {
       if (n > cap) throw Object.assign(new Error('read budget spent'), { budget: true });
       let last;
       for (let i = 0; i < SNIPE.TRIES; i++) {
-        try { return await rpc(m, p); } catch (e) {
+        try { return await paced(m === 'eth_getLogs' ? PACE_LOG_WEIGHT : 1, (own) => rpc(m, p, own)); } catch (e) {
           last = e;
           const msg = String((e && e.message) || '');
           if (!(isThrottle(e) || /timed out|timeout|abort|http 5|ECONNRESET|fetch failed/i.test(msg))) throw e;   // a real error, not congestion (a 403 is the node's edge refusing this address, like a 429)
@@ -11376,9 +11387,9 @@ async function bundleBatchRead(B, calls) {
   return out;
 }
 
-async function scanBundles(token, pair) {
+async function scanBundles(token, pair, quiet) {
   token = lcAddr(token); pair = lcAddr(pair);
-  const B = sniperBudget(BUND.CALL_BUDGET);
+  const B = sniperBudget(BUND.CALL_BUDGET, quiet);
   const notes = [];
   let capped = false;
   const head = parseInt(await B.call('eth_blockNumber', []), 16);
@@ -11646,6 +11657,7 @@ function bundleData(row) {
 const bundleQueue = [];                 // [{ token, pair }] — in memory: boot re-opens any claim the last process left behind
 let bundleScanning = false;
 let bundleCoolUntil = 0;                // the node refused a bundle read: the sweep waits until then
+let bundleJob = null;                   // the scan being read now: quiet until someone opens that token, or any other is waiting behind it
 /* Reads made before any router or fee wallet was known (the plumbing table is empty: a first deploy) may count a public
    aggregator's solver slice on a thin token as a bundle. Every read is made due again, and the sweep re-reads $SEND and
    $GWC first, which is where the site's routers are learned. */
@@ -11659,6 +11671,7 @@ try {
 function queueBundleScan(token, pair, front) {
   const t = lcAddr(token), pr = lcAddr(pair);
   if (!/^0x[0-9a-f]{40}$/.test(t) || !/^0x[0-9a-f]{40}$/.test(pr)) return false;
+  if (front && bundleJob && bundleJob.token === t) bundleJob.front = true;   // someone opened the token the sweep is reading: it stops pacing itself
   const at = bundleQueue.findIndex((q) => q.token === t);
   if (at >= 0) { if (front) { const q = bundleQueue.splice(at, 1)[0]; q.front = true; bundleQueue.unshift(q); } return true; }
   if (bundleQueue.length >= BUND.QUEUE_MAX) return false;
@@ -11688,10 +11701,10 @@ async function runBundleQueue() {
   if (bundleQueue.length && !bundleQueue[0].front && (sniperQueue.length || now() < ledgerCoolUntil || now() < bundleCoolUntil)) return;
   const job = bundleQueue.shift();
   if (!job) return;
-  bundleScanning = true;
+  bundleScanning = true; bundleJob = job;
   try {
     db.prepare("UPDATE bundle_scans SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE token_addr = ?").run(now(), job.token);
-    const data = await scanBundles(job.token, job.pair);
+    const data = await scanBundles(job.token, job.pair, () => !(job.front || (bundleQueue[0] && bundleQueue[0].front)));
     data.readAt = now();
     db.prepare(`UPDATE bundle_scans SET status = ?, reason = ?, data = ?, summary = ?, calls = ?, finished_at = ?, retry_at = ?, attempts = 0
                 WHERE token_addr = ?`)
@@ -11714,6 +11727,7 @@ async function runBundleQueue() {
     db.prepare("UPDATE bundle_scans SET status = 'failed', reason = ?, finished_at = ?, retry_at = ?, attempts = ? WHERE token_addr = ?")
       .run(why, now(), now() + (big ? BUND.BIG_RETRY_MS : throttled ? BUND.COOL_MS : BUND.RETRY_MS * Math.min(8, Math.pow(2, n - 1))), throttled ? Math.max(0, n - 1) : n, job.token);
   } finally {
+    bundleJob = null;
     setTimeout(() => { bundleScanning = false; }, BUND.GAP_MS).unref();
   }
 }
@@ -12362,17 +12376,23 @@ const MKT_COLLECT_ON = process.env.MARKET_COLLECT === '1' || (process.env.NODE_E
 /* The collectors give way to the site's own chain reads: for a minute after the node last refused one, or while the shared pace
    has reads queued more than 5 s ahead (a wallet or holder walk). The answer is the reason, for the run's note, or false. Not "while _paceMs is above its start": the pace only speeds up again on a successful whole-wallet read,
    so on a quiet server one refusal at boot kept every chain collector idle for hours (seen on the first real-source run).
-   And for five minutes after the node refused one of their own reads made a call at a time (mktNodeRead), as after a refused batch. */
+   And for five minutes after the node refused one of their own reads made a call at a time (mktNodeRead), as after a refused batch.
+   Giving way is never for good: a collector that has had no turn for five minutes takes one (MD.createTurns), as long as the node has
+   refused nothing for five seconds. What it reads still goes through the shared pace. */
 let _mktRefusedAt = 0;
-const mktRpcBusy = () => now() - _paceRefusedAt < 60000 ? 'the node refused one of the site\'s own reads in the last minute'
-  : _paceAt - now() > 5000 ? 'the site\'s own chain reads are queued'
-  : now() - _mktRefusedAt < 5 * 60000 ? 'the node refused one of Market Data\'s own reads in the last five minutes' : false;
+const _mktTurn = MD.createTurns();
+const mktRpcBusy = (job) => {
+  if (now() - _mktRefusedAt < 5 * 60000) return 'the node refused one of Market Data\'s own reads in the last five minutes';
+  const why = now() - _paceRefusedAt < 60000 ? 'the node refused one of the site\'s own reads in the last minute'
+    : _paceAt - now() > 5000 ? 'the site\'s own chain reads are queued' : false;
+  return _mktTurn(job, now(), why, _paceRefusedAt);
+};
 /* One read of the node for a background job that reads it a call at a time (the radar's walk of the factory's logs): from Market Data's
    chain share and the shared pace, like its batches, and only while the site's own reads are not waiting — asked before every read, not
    once a run. It is a paced read, so a refusal never makes the site's own reads give way (rpc's paceYield is for theirs): it stands the
    background down for five minutes and ends the run, rather than being asked again. */
 async function mktNodeRead(method, params, counted) {
-  const busy = mktRpcBusy();
+  const busy = mktRpcBusy('radar');
   if (busy) throw Object.assign(new Error('yielded: ' + busy), { yielded: true });
   try { await outboundTake('market:rpc'); } catch { throw Object.assign(new Error('yielded: the Market Data chain budget is spent'), { yielded: true }); }
   await paceTake(method === 'eth_getLogs' ? PACE_LOG_WEIGHT : 1);
@@ -12400,7 +12420,7 @@ function mktRadarKeep() {   // every finished sweep of a member's (the radar ope
 const MKT_RADAR_NAMES_MAX = 12;   // tokens one background sweep names from the chain (two calls each, one batch)
 async function mktRadarSweep(tools) {
   if (pairsRefreshing) return { error: 'a sweep was already running' };
-  const busy = mktRpcBusy();
+  const busy = mktRpcBusy('radar');
   if (busy) return { error: 'yielded: ' + busy };   // the timer's sweep gives way; a member opening the radar still builds it
   const t = tools || {};
   pairsRefreshing = pairsWalking = true;   // the walk moves pairsRaw and the cursor: never beside a member's sweep
