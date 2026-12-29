@@ -56,6 +56,14 @@ const cspNoFrames = csp.split(';').filter((d) => !/^\s*frame-src /.test(d)).join
 pass('the policy names no third party for scripts, fonts or images beside Cloudflare\'s analytics beacon (static.cloudflareinsights.com for the script, cloudflareinsights.com for its report)', csp && !/googleapis|gstatic|dexscreener|geckoterminal|blockscout/.test(cspNoFrames) && (!/cloudflareinsights/.test(csp) || (/script-src 'self' https:\/\/static\.cloudflareinsights\.com(;|$)/.test(csp) && /connect-src [^;]*https:\/\/cloudflareinsights\.com(;|$)/.test(csp))), csp.slice(0, 200));
 pass('frames: none, or exactly Dexscreener\'s and CoinGecko\'s GeckoTerminal chart embeds (loaded only when a viewer picks one)', !/frame-src/.test(csp) || /(^|;)\s*frame-src ('none'|https:\/\/dexscreener\.com https:\/\/www\.geckoterminal\.com)\s*(;|$)/.test(csp), (csp.match(/frame-src[^;]*/) || ['(none)'])[0]);
 pass('nothing was injected into the page that the policy would block (Rocket Loader off)', !/rocket-loader|rocketloader/i.test(home.text));
+/* Reown (WalletConnect) is out (owner, 2026-12-28): wallet sign-in is the injected, read-only way only. A QR pairing would
+   need their relay in connect-src, their hidden frame in frame-src and their client among the scripts; none may be there. */
+const NO_REOWN = /reown\.(?:com|xyz)|@reown|walletconnect\.(?:com|org|network)|relay\.walletconnect|@walletconnect|web3modal|appkit/i;   // hosts and packages, not the bare word: "moreOwn" is not Reown
+const walletJs = await get('/wallet.js');
+const vendored = await get('/vendor/walletconnect/walletconnect-2.21.8.js');
+pass('no Reown or WalletConnect host is allowed by the policy, the page and its wallet script name none, and no copy of their client is served',
+  !!csp && !NO_REOWN.test(csp) && !/wss:/.test(csp) && !NO_REOWN.test(home.text) && walletJs.status === 200 && !NO_REOWN.test(walletJs.text) && vendored.status === 404,
+  'policy ' + (NO_REOWN.test(csp) ? 'NAMES ONE' : 'clean') + ' · wallet.js ' + walletJs.status + ' · their client ' + vendored.status);
 pass('if Cloudflare injected its analytics beacon, the policy allows it (Web Analytics automatic setup may be on; the privacy page says so)', !/beacon\.min\.js/i.test(home.text) || /static\.cloudflareinsights\.com/.test(csp));
 pass('the age gate is on the page', /agegate\.js/.test(home.text));
 pass('no X-Powered-By header', !h(home, 'x-powered-by'));

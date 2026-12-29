@@ -13,7 +13,7 @@
  * fake providers, because the branch that matters (a wallet that has never seen this chain) cannot be
  * reached by reading.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './_paths.mjs';
 
@@ -363,6 +363,32 @@ try {
       /if \(AUTH\._goStep\) AUTH\._goStep\(to\);/.test(AUTH_C)
       && /const empty = \[\.\.\.pane\.querySelectorAll\('input\.addr-input'\)\]\.find\(\(el\) => shown\(el\) && !el\.value\);\s*const target = empty \|\| pane\.querySelector\('\.auth-go'\);/.test(AUTH_C)
       && /password2: f\.password2/.test(INV_C));
+  }
+
+  /* ═══════════ 6. no Reown, no WalletConnect: nothing the site serves, runs or installs reaches them (owner, 2026-12-28) ═══════════
+     "The reown app was compromised. Remove access to reown and make sure our wallet connect feature is safe and secure
+     without any access to reown." Signing in with a wallet is the injected, read-only way and nothing else (sections 1 and 3):
+     an extension, or the page inside a wallet app's own browser. A QR pairing needs Reown's relay and a Reown project, so it
+     is not offered. The prose that says such wallets cannot connect stays: it is true, and it names no host and no package. */
+  {
+    const NO = /reown\.com|walletconnect\.(?:com|org|network)|relay\.walletconnect|web3modal|@walletconnect\/|@reown\/|appkit|wc_project_id|walletconnect-\d/i;
+    const TEXT = /\.(?:js|mjs|html|css|json|txt|xml|svg|webmanifest|map)$/;
+    const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : TEXT.test(e.name) ? [path.join(dir, e.name)] : []));
+    const served = [...walk(PUB), ...walk(path.join(ROOT, 'lib')), path.join(ROOT, 'server.js'), path.join(ROOT, '.env.example')];
+    const named = served.filter((f) => NO.test(readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f));
+    check('nothing the site serves or runs names a Reown or WalletConnect host, package or project (every page, script and style, the server, lib/, the example settings)',
+      served.length > 200 && !named.length, served.length + ' files; named in: ' + named.join(', '));
+    const PKG = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const LOCK = JSON.parse(readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+    const installs = [...Object.keys({ ...PKG.dependencies, ...PKG.devDependencies, ...PKG.optionalDependencies }), ...Object.keys(LOCK.packages || {})];
+    const bad = installs.filter((n) => /walletconnect|reown|web3modal|appkit/i.test(n));
+    check('  ...none is installed: no dependency, direct or pulled in by another, carries their name', installs.length > 4 && !bad.length, bad.join(', '));
+    check('  ...no copy of their client sits in the site\'s folder (public/vendor/walletconnect)', !existsSync(path.join(PUB, 'vendor', 'walletconnect')));
+    const csp = SRC.slice(SRC.indexOf('"default-src \'self\'"'), SRC.indexOf('"object-src \'none\'"'));
+    check('  ...and the policy the server sends lets a page talk only to this site, the chain\'s public node and Cloudflare\'s analytics report (Google Analytics\' hosts only when the owner sets its id): no relay, no hidden frame',
+      csp.length > 200 && /"connect-src 'self' https:\/\/rpc\.mainnet\.chain\.robinhood\.com https:\/\/cloudflareinsights\.com" \+ \(GA_ID \? /.test(csp) && !/wss:/.test(csp) && !NO.test(csp), csp.length + ' chars');
+    check('  ...the live check asks the same of the address it is pointed at, after every deploy',
+      /no Reown or WalletConnect host is allowed by the policy/.test(readFileSync(path.join(ROOT, 'scripts', 'live-check.mjs'), 'utf8')));
   }
 } catch (e) {
   console.error('ERROR', e.message, e.stack && e.stack.split('\n').slice(1, 3).join('\n'));
