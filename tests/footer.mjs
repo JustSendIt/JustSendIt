@@ -216,9 +216,11 @@ const END = `(async () => {
     const on = words.filter((w) => q.left < w.r - 1 && q.right > w.l + 1 && q.top < w.b - 1 && q.bottom > w.t + 1), cs = getComputedStyle(e);
     return { id: e.id, on: on.length, says: on.length ? on[0].say : '', aside: e.classList.contains('foot-yield'), opacity: Number(cs.opacity), pe: cs.pointerEvents };
   }).filter(Boolean);
+  const exp = ${EXPECT}.map((x) => document.getElementById(x[1]));   // the controls this page's own scripts make
   const out = { sh, vh, left: sh - vh - Math.round(sy), gap: Math.round(sh - (r.bottom + sy)), bare: Math.round(r.bottom - Math.max(...words.map((w) => w.b))), root,
     side: de.scrollWidth - de.clientWidth, links: links.map((a) => a.textContent.trim()), short: links.filter((a) => a.getBoundingClientRect().height < 43.5).length,
-    current: links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent.trim()), pinned, expect: ${EXPECT}.length };
+    current: links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent.trim()), pinned, expect: exp.length, made: exp.filter(Boolean).length,
+    off: exp.filter((e) => e && getComputedStyle(e).display === 'none').map((e) => e.id) };   // made, but taken off the screen by the page's own rule
   window.scrollBy({ top: -160, left: 0, behavior: 'instant' });
   await wait(450);
   out.stillAside = Array.from(document.querySelectorAll('.foot-yield')).map((e) => e.id);
@@ -266,11 +268,19 @@ try {
       && r.links.join('|') === names.join('|') && r.current.join() === ({ '/': 'Home', '/wall': 'Send Wall', '/about': 'About', '/market': 'Market Data', '/privacy': 'Privacy' })[r.p]),
       list((r) => r.links.length === 23 && r.short === 0));
     const all = ok.flatMap((r) => r.pinned.map((c) => ({ ...c, at: r.at, w: r.w })));
+    /* Every control a page's scripts make is there, and each is either measured or off the screen by the page's own rule. There is
+       one such rule: on the Send Wall the Send It button is hidden while the page's own composer is on screen (compose.js). The
+       music player is extra: with no song on the disk (a fresh checkout) it is not drawn, so it is never asked for. */
+    const mine = (r) => r.pinned.filter((c) => c.id !== 'music-player').length, whole = (r) => r.made === r.expect && mine(r) + r.off.length === r.expect;
+    const tally = (rs) => rs.filter((r) => !whole(r) || r.off.length).map((r) => r.at + ' ' + mine(r) + ' measured, ' + r.off.length + ' off, ' + r.made + '/' + r.expect + ' made').join(' | ');
+    const offs = ok.filter((r) => r.off.length).map((r) => r.at);   // where the Send Wall's own composer is still in view at the end of the page
     check('at the end of a page no pinned control is left standing on the footer\'s words: one that would be has stepped aside (faded, a tap goes through it)',
-      ok.every((r) => r.pinned.length >= r.expect) && all.length >= 20 && all.every((c) => !c.on || (c.aside && c.opacity < 0.05 && c.pe === 'none')), all.filter((c) => c.on && !(c.aside && c.opacity < 0.05)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.length + ' controls');
+      ok.every(whole) && ok.every((r) => r.off.every((id) => id === 'compose-fab' && r.p === '/wall')) && all.length >= 20 && all.every((c) => !c.on || (c.aside && c.opacity < 0.05 && c.pe === 'none')),
+      all.filter((c) => c.on && !(c.aside && c.opacity < 0.05)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.length + ' controls' + (ok.every(whole) ? (offs.length ? ' · Send It hidden by the wall\'s own composer on ' + offs.join(', ') : '') : ' · ' + tally(ok)));
+
     check('  ...and one that stands beside the words stays where it is', all.every((c) => c.on || (!c.aside && c.opacity > 0.9)), all.filter((c) => !c.on && c.aside).map((c) => c.at + ' ' + c.id).slice(0, 5).join(' | '));
-    check('  ...on a desktop (1440) and a laptop (1280) none of the three has to move: the footer\'s words stop short of their corners', ok.filter((r) => r.w >= 1024).every((r) => r.pinned.length >= r.expect) && all.filter((c) => c.w >= 1024).length >= 14 && all.filter((c) => c.w >= 1024).every((c) => !c.on && !c.aside),
-      all.filter((c) => c.w >= 1024 && (c.on || c.aside)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.filter((c) => c.w >= 1024).length + ' controls on ' + ok.filter((r) => r.w >= 1024).map((r) => r.at + ':' + r.pinned.length + '/' + r.expect).join(' '));
+    check('  ...on a desktop (1440) and a laptop (1280) none of the three has to move: the footer\'s words stop short of their corners', ok.filter((r) => r.w >= 1024).every(whole) && all.filter((c) => c.w >= 1024).length >= 12 && all.filter((c) => c.w >= 1024).every((c) => !c.on && !c.aside),
+      all.filter((c) => c.w >= 1024 && (c.on || c.aside)).map((c) => c.at + ' ' + c.id + ' on "' + c.says + '"').slice(0, 5).join(' | ') || all.filter((c) => c.w >= 1024).length + ' controls' + (ok.filter((r) => r.w >= 1024).every(whole) ? '' : ' · ' + tally(ok.filter((r) => r.w >= 1024))));
     check('  ...on a phone the ones in the footer\'s way do step aside, and every one is back after a scroll up of 160px', all.some((c) => c.w === 390 && c.aside) && ok.every((r) => r.stillAside.length === 0),
       ok.filter((r) => r.stillAside.length).map((r) => r.at + ' ' + r.stillAside.join(',')).slice(0, 5).join(' | '));
 
@@ -316,7 +326,8 @@ try {
 }
 
 let pass = 0;
-for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || !extra ? '' : '  [' + extra + ']')); if (ok) pass++; }
+const SHOW = !!process.env.FOOT_SHOW;   // FOOT_SHOW=1 with the runner's --verbose: a passing check prints what it measured too
+for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + ((ok && !SHOW) || !extra ? '' : '  [' + extra + ']')); if (ok) pass++; }
 for (const n of notes) console.log('NOTE ' + n);
 console.log(`\n${pass}/${results.length} passed`);
 process.exit(pass === results.length ? 0 : 1);
