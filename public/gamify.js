@@ -1417,7 +1417,7 @@
       (ladder.length ? ' — <b>#1 gets ' + ladder[0] + '×</b>, down to ' + ladder[ladder.length - 1] + '× for #' + ladder.length + ' (' + ladder.map(b => b + '×').join(' · ') + '); a tie at the edge goes to whoever joined first —' : '') + ' for the whole of the next week. It adds on top of your Holder, OG, community and arcade boosts (boosts add, they don\'t multiply). A winner\'s prize never counts toward next week\'s standings, so the same people can\'t buy the board with it.</p>';
     return html;
   }
-  // OG rules for the rules card. Dates are read from g.ogCampaign (the server's OG_LAUNCH + OG_TIER_END),
+  // OG rules for the rules card. Dates are read from g.ogCampaign (the server's OG_LAUNCH + OG_TIER_CLOSE),
   // never typed here, so this card cannot drift from what checkOg() actually enforces. Which coins each tier needs is
   // read from it too (campaign.needs); a payload without it is the older rule, where every tier needed both.
   function ogRulesHtml(g) {

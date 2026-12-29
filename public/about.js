@@ -208,7 +208,7 @@
 
 /* ---------- OG rules card: dates from the server's campaign clock ----------
    The homepage banner links to #og-rules promising "how it works". The closing dates are the server's
-   own OG_LAUNCH + OG_TIER_END, fetched rather than written here, so this card and checkOg() can never
+   own OG_LAUNCH + OG_TIER_CLOSE, fetched rather than written here, so this card and checkOg() can never
    disagree. On any failure the em-dashes stay: a missing date is better than a wrong one. */
 (function ogRulesDates() {
   const cells = document.querySelectorAll('[data-og-close]');

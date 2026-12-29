@@ -2695,7 +2695,6 @@ const PROP_OPEN_PER_COMM = 5;              // non-terminal proposals a community
 const PROP_TITLE_MAX = 120, PROP_BODY_MAX = 2000;
 const PROP_NOTIFY_CAP = 200;               // max recipients of one proposal's fan-out
 const W_prop = 4;                          // grid-activity weight for opening a proposal
-const PROP_LIVE = "('open','round2')";
 
 function quorumFor(qual, q) {
   const n = Math.min(q.max, Math.max(q.min, Math.ceil((qual || 0) * q.frac)));
@@ -5961,7 +5960,7 @@ function awardConviction(cid, uid, kind, base, ref) {
   } catch { try { db.exec('ROLLBACK'); } catch {} return 0; }
   return amount;
 }
-// Does this opt-in COUNT toward go-live (and grant the 10× / conviction)? Gates the anti-sybil surface in one place.
+// Does this opt-in COUNT toward go-live (and grant the 10× / conviction)? One place gates the anti-sybil surface.
 // `holds` = the caller verified on-chain (via a linked wallet) that this user holds the community's OWN token.
 // Why an opt-in does NOT count as a verified holder slot (null = it does). The reason is shown to the member so a
 // holder blocked by the anti-sybil caps is never told "Opted in!" and then left wondering why posting/10× are off.
@@ -5981,7 +5980,6 @@ function qualifyReason(me, c, ip, holds) {
   if (ipk && ipk === c.creator_ip && me.id !== c.creator_id) return SYBIL; // founder-IP opt-ins don't count toward their own go-live
   return null;
 }
-function qualifyOptIn(me, c, ip, holds) { return !qualifyReason(me, c, ip, holds); }
 function commBrand(c) { try { return JSON.parse(c.brand || 'null') || {}; } catch { return {}; } }
 /* The community a post came from, in the shape the Send Wall needs to badge it. Public community posts now
    appear on the public wall, so each one has to carry enough of its community to be recognised and followed
@@ -7069,8 +7067,6 @@ const OG_TIER_CLOSE = {
   2: BETA_END_MS + 90 * 864e5,               // silver — ninety days after the beta
   1: OG_LAUNCH.GWC + 365 * 864e5,            // bronze — a year from $GWC's launch
 };
-// kept for anything still thinking in offsets; the deadlines above are what decide a tier
-const OG_TIER_END = { 3: OG_TIER_CLOSE[3] - OG_LAUNCH.GWC, 2: OG_TIER_CLOSE[2] - OG_LAUNCH.GWC, 1: OG_TIER_CLOSE[1] - OG_LAUNCH.GWC };
 const OG_TIER_MULT = { 4: OG_DIAMOND_MULT, 3: OG_BONUS, 2: 5, 1: 3, 0: 1 };
 const OG_TIER_NAME = { 4: 'Diamond', 3: 'Gold', 2: 'Silver', 1: 'Bronze', 0: '' };
 /* The coins each tier needs to be EARNED: Diamond and Gold were earned on BOTH coins, Silver and Bronze need only $SEND since the
@@ -7143,17 +7139,7 @@ function ogCampaign() {
     windows: { SEND: s, GWC: g },
   };
 }
-/* The two disqualifiers, applied identically at every tier.
-   dumped         = the balance hit ~zero at some point inside the 30 days after that wallet's first
-                    market acquisition of the coin — "caught dumping their whole supply in month one".
-   notAccumulator = the balance today is BELOW what it was 30 days after that first acquisition —
-                    net distributor since month one rather than net accumulator.
-   DECIDED (2026-09-08): both are required, as the rule is written ("dumping ... AND was not a net
-   accumulator") — a wallet that dumped in month one but has since bought back past its month-one level
-   keeps its place. This is the standard every tier applies and every rules page describes; it is a named
-   constant only so the test harness can read it, not a toggle. */
-const OG_DQ_REQUIRE_BOTH = true;
-const ogDisqualified = (f) => OG_DQ_REQUIRE_BOTH ? (f.dumped && f.notAccumulator) : (f.dumped || f.notAccumulator);
+// (the month-one dump rule — dumped AND not a net accumulator since — is decided in lib/acquire.js)
 const OG_DUST = 1e-9;                          // treat balances at/under this (in tokens) as fully sold out (OG revocation)
 const OG_DUST_WEI = 1000000000n;               // same threshold in wei (1e9 wei = 1e-9 tokens) — keeps checkOg's "holds" test consistent with refreshHolder's revocation, so a dust balance can't be granted-then-whipsaw-revoked
 const MAX_LINKED_WALLETS = 5;                   // cap wallets per account: every holder refresh / balance read iterates them (bounds RPC load + sweep time)
@@ -8550,7 +8536,6 @@ const LEDGER_WAIT_MS = 8000;                    // how long a request path waits
 const ZERO_ADDR = '0x0000000000000000000000000000000000000000', DEAD_ADDR = '0x000000000000000000000000000000000000dead';
 const _ledgerInflight = new Map();              // token -> promise
 let _ledgerRunning = 0;
-const _ledgerWaiting = [];                      // tokens queued behind the concurrency cap (dedup)
 function holderLedger(tok) {                    // the ledger's summary, from the DB — synchronous, no chain call
   try {
     const row = db.prepare('SELECT * FROM holder_index WHERE token_addr=?').get(String(tok || '').toLowerCase());
@@ -17318,7 +17303,6 @@ function newCode() {
   return s;
 }
 const normCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
-const passHash = (t) => crypto.createHash('sha256').update(String(t || '')).digest('hex');
 
 /* Seed codes — the ones the site minted for itself (owner_id NULL), such as SEED_INVITE_CODE — open the door only until the
    first member is in. After that, only a code a member was given can admit anyone (INVITE_GRANT each). SEED_CODES_OPEN=1
@@ -17356,7 +17340,7 @@ try {
 function passRow(req) {
   const c = parseCookies(req.headers.cookie);
   if (!c[PASS_COOKIE]) return null;
-  return db.prepare('SELECT * FROM invite_codes WHERE pass = ?').get(passHash(c[PASS_COOKIE])) || null;
+  return db.prepare('SELECT * FROM invite_codes WHERE pass = ?').get(hashToken(c[PASS_COOKIE])) || null;
 }
 const passCookie = (tok) => `${PASS_COOKIE}=${tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(PASS_MS / 1000)}${cookieSecure()}`;
 
@@ -17766,7 +17750,6 @@ async function runProofQueue() {
        keeps. A coin tape not read far enough, or a buy whose dollars could not be read, is no answer: the door stays as it was. */
     let st = BOUGHT ? BOUGHT.stateOf(userId, TOK.SEND) : null;
     if (BOUGHT && (!st || !st.fresh)) { try { st = await BOUGHT.evaluate(userId, TOK.SEND); } catch { st = null; } }
-    const unreadable = false;
     let v = holderProofVerdict(st && st.fresh ? st : null, now());
     // the switch: the first decision under "$100 bought" beside the old one (its state), and the reason as a code (re-asked by rule, not by copy)
     const t = now();
@@ -17797,7 +17780,7 @@ async function runProofQueue() {
       notify(userId, '✅', watching
         ? 'Wallet verified — $' + MIN_HOLD_USD + '+ of $SEND bought, some still held. The site is open to you. 🚀 Keep it for ' + humanLeft(until - t) + ': selling over ~2% before then is a strike (read-only a day, then a week, then for good). Moving it only pauses the clock.'
         : 'Wallet verified — your linked wallets show $' + MIN_HOLD_USD + ' or more of $SEND bought, some of it still held. The whole site is open to you now. 🚀', 'wallet');
-    } else if (v.unknown || unreadable) {
+    } else if (v.unknown) {
       // not a verdict. Leave the door exactly as it was and say so.
       db.prepare("UPDATE users SET holder_state = 'none', holder_proof_at = ?, holder_proof_reason = ? WHERE id = ?")
         .run(t, v.reason || 'We could not finish reading the chain. Nothing has been decided — try again in a minute.', userId);
@@ -18030,7 +18013,6 @@ const sweeper = setInterval(() => {
   const t = now();
   for (const [k, v] of pendingLogins) if (v.expires < t) pendingLogins.delete(k);
   for (const [k, v] of oauthStates) if (v.expires < t) oauthStates.delete(k);
-  for (const [k, v] of buckets) if (t - v.t > Math.max(36e5, v.w || 0)) buckets.delete(k); // past its own window (at least 1h)
   for (const m of [actHeavy, actLight]) for (const [k, v] of m) { const f = v.filter(x => t - x < 3e5); if (f.length) m.set(k, f); else m.delete(k); }
   for (const [k, v] of postLog) { const f = v.filter(x => t - x.t < 36e5); if (f.length) postLog.set(k, f); else postLog.delete(k); }
   try {
@@ -19013,10 +18995,10 @@ const server = http.createServer(async (req, res) => {
         if (row.used_at && now() - row.used_at < INVITE_RECLAIM_MS) return bad(res, 'that code was redeemed ' + humanLeft(now() - row.used_at) + ' ago and the sign-up is still in progress. If that was you on another device, finish there — otherwise it frees up again in ' + humanLeft(INVITE_RECLAIM_MS - (now() - row.used_at)) + '.');
         const tok = rand();
         // F007: a spent-but-unclaimed code is re-issuable once the reclaim window has passed; the new redeemer accepts the terms afresh
-        db.prepare('UPDATE invite_codes SET used_at = ?, pass = ?, tos_at = NULL WHERE code = ? AND (used_at IS NULL OR (user_id IS NULL AND used_at < ?))').run(now(), passHash(tok), code, now() - INVITE_RECLAIM_MS);
+        db.prepare('UPDATE invite_codes SET used_at = ?, pass = ?, tos_at = NULL WHERE code = ? AND (used_at IS NULL OR (user_id IS NULL AND used_at < ?))').run(now(), hashToken(tok), code, now() - INVITE_RECLAIM_MS);
         // re-read: if two people raced on the same code, only the winner's pass is on the row
         const after = db.prepare('SELECT pass FROM invite_codes WHERE code = ?').get(code);
-        if (!after || after.pass !== passHash(tok)) return bad(res, 'that code was just used by someone else — ask for another');
+        if (!after || after.pass !== hashToken(tok)) return bad(res, 'that code was just used by someone else — ask for another');
         return send(res, 200, { ok: true, tosAccepted: !TOS_GATE, tosRequired: TOS_GATE }, { 'Set-Cookie': passCookie(tok) });
       }
       if (p === '/api/gate/invites' && req.method === 'GET') {
@@ -19083,7 +19065,7 @@ const server = http.createServer(async (req, res) => {
       }
       // The OG campaign clock. Public and unauthenticated — the homepage banner used to hard-code the
       // deadline epochs in its HTML beside the server constants, which is exactly the kind of duplicated
-      // truth that drifts. Serving them means there is one source: OG_LAUNCH + OG_TIER_END.
+      // truth that drifts. Serving them means there is one source: OG_LAUNCH + OG_TIER_CLOSE.
       if (p === '/api/og/campaign' && req.method === 'GET') return send(res, 200, ogCampaign());
       /* The beta board. Public and uncached-by-design: it is a live scoreboard during the beta, and
          after the reset it is the record of how it finished. */
@@ -19994,7 +19976,7 @@ const server = http.createServer(async (req, res) => {
           forgetHoldings(me.id); // no cached "holds $X" may survive the wallets it was read from
           dhPauseHolder(me.id);   // the boost was verified against those wallets and goes; the Diamond streak pauses (disconnecting is not selling)
           db.prepare("UPDATE users SET holder_verified_at = NULL, holder_state = 'none', holder_proof_reason = 'no wallet linked' WHERE id = ?").run(me.id);   // N05: the participation pass was earned by those wallets too
-          // Community qualification is holdings-gated (qualifyOptIn requires on-chain holdings); with no wallet the user can
+          // Community qualification is holdings-gated (qualifyReason requires on-chain holdings); with no wallet the user can
           // hold nothing verifiable, so void it NOW rather than waiting on the 10-min sweep — else the flat 10× lingers and
           // go-live could re-credit a qualified row that no longer holds. Mirrors sweepCommunityHolders' revoke.
           for (const q of db.prepare('SELECT community_id FROM community_members WHERE user_id = ? AND qualified = 1').all(me.id))
@@ -22151,7 +22133,7 @@ const server = http.createServer(async (req, res) => {
               ? 'That’s a base trading asset (WETH/USDG), not a token to profile here.'
               : 'No indexed trading pair or WETH/USDG pool found for this address.',
           });
-          return send(res, 200, { pair: withRwa(r.pair), risk: Object.fromEntries(Object.entries(RISK).map(([k, v]) => [k, { sev: v.sev, label: v.label }])), community: communityForToken(token) });
+          return send(res, 200, { pair: withRwa(r.pair), risk: RISK_PUBLIC, community: communityForToken(token) });
         } catch (e) {
           // a designed refusal (an HttpError: busy, bad address) says its own words; anything else is logged, not echoed
           if (e && e.status) return bad(res, e.message, e.status);
@@ -22273,7 +22255,6 @@ const server = http.createServer(async (req, res) => {
         const parsed = MC.parseAddress(url.searchParams.get('address'), chainQ || null);
         if (!parsed) return bad(res, chainQ && !MC.SCAN_CHAINS.includes(chainQ) ? 'unknown chain' : 'enter a valid 0x address (a token or a pool on Robinhood Chain or Ethereum) or a Solana token or pool address');
         if (!rateLimit((quiet ? 'mktscan:' : 'scan:') + clientIp(req), 40, 6e4)) return bad(res, 'too many scans — slow down', 429);
-        const risk = () => Object.fromEntries(Object.entries(RISK).map(([k, v]) => [k, { sev: v.sev, label: v.label }]));
         const foreign = async (slug, a, note) => {
           const m = chainMetaFor(slug);
           const r = await mc().scan(slug, a);
@@ -22288,7 +22269,7 @@ const server = http.createServer(async (req, res) => {
           const mk = MKT.scanPut(slug, tok, r.pair, { src: quiet ? 'market' : 'scan', readAt: r.readAt, kind: r.kind });
           return send(res, 200, {
             kind: r.kind, ...(r.pool ? { pool: r.pool, poolVerified: null } : {}),   // Dexscreener's word, not a chain read: the kicker says "says it prices this token"
-            pair: r.pair, pools: r.pools, risk: risk(), community: null, chain: slug, chainMeta: m, ...(note ? { note } : {}),
+            pair: r.pair, pools: r.pools, risk: RISK_PUBLIC, community: null, chain: slug, chainMeta: m, ...(note ? { note } : {}),
             scan: { now: now(), readAt: r.readAt, stale: false, kept: !!s, ...(s ? { count: s.count, firstAt: s.first_at, lastAt: s.last_at } : {}), ...(quiet ? { quiet: true, marketKept: mk } : {}) },
           });
         };
@@ -22317,7 +22298,7 @@ const server = http.createServer(async (req, res) => {
           const mk = r.stale ? false : MKT.scanPut('robinhood', tok, r.pair, { src: quiet ? 'market' : 'scan', readAt: r.readAt, kind });   // a stale snapshot is not a new reading
           return send(res, 200, {
             kind, ...(pool ? { pool, poolVerified: poolOk === true ? true : (poolOk === false ? false : null) } : {}),
-            ...RH, pair: withRwa(r.pair), risk: risk(), community: communityForToken(tok),   // withRwa: the RWA card's stored facts, on the answer only
+            ...RH, pair: withRwa(r.pair), risk: RISK_PUBLIC, community: communityForToken(tok),   // withRwa: the RWA card's stored facts, on the answer only
             // count/firstAt/lastAt come from the store or not at all — a failed write is "not kept", never "1 scan, just now"
             scan: { now: now(), readAt: r.readAt, stale: !!r.stale, ...(r.stale ? { reason: r.reason || null, busy: !!r.busy } : {}),
                     kept: !!s, ...(s ? { count: s.count, firstAt: s.first_at, lastAt: s.last_at } : {}), ...(quiet ? { quiet: true, marketKept: mk } : {}) },
@@ -22997,7 +22978,7 @@ const server = http.createServer(async (req, res) => {
         // wallet. The deployer is the creator address a keyed explorer gives, else GoPlus Security's creator_address
         // (token.deployerSource says which), and the owner is owner() from the contract (GoPlus's owner_address only
         // where it has none); only ever matched against a wallet they proved control of by signature. It grants the
-        // community, NOT a qualified member slot: qualifyOptIn still needs real holdings, so a dev can't tip a
+        // community, NOT a qualified member slot: qualifyReason still needs real holdings, so a dev can't tip a
         // community live on their own.
         const devWallet = devWalletC;
         if (!holdsC && !devWallet) return bad(res, 'Starting the $' + sym + ' community takes $' + MIN_HOLD_USD + ' of $' + sym + ' bought from the market across your linked wallets (a buy counts once its coins were held 24 hours), with at least $' + BOUGHT_LIB.LIMITS.HELD_MIN_USD + ' of it still held at what you paid. (The token’s own deployer wallet can start it without that.)', 403);
@@ -23326,18 +23307,17 @@ const server = http.createServer(async (req, res) => {
         if (!me) return bad(res, 'sign in first', 401);
         if (!rateLimit('bal:' + me.id, 30, 6e4)) return bad(res, 'slow down', 429);
         const addrs = walletAddresses(me.id).slice(0, MAX_LINKED_WALLETS);
-        if (!addrs.length) return send(res, 200, { wallets: 0, send: 0, gwc: 0, eth: 0 });
+        if (!addrs.length) return send(res, 200, { wallets: 0, send: 0, eth: 0 });
         const c = balCache.get(me.id);
         if (c && now() - c.t < 60000) return send(res, 200, c.v);
         try {
-          let sendWei = 0n, gwcWei = 0n, ethWei = 0n;
+          let sendWei = 0n, ethWei = 0n;
           for (const a of addrs) {
             // each read asked again on a refusal: the public node turns one in three away in a burst
             sendWei += await rpcRetry(() => erc20Balance(TOK.SEND, a));
-            gwcWei += await rpcRetry(() => erc20Balance(TOK.GWC, a));
             ethWei += BigInt(await rpcRetry(() => rpc('eth_getBalance', [a, 'latest'])) || '0x0');
           }
-          const v = { wallets: addrs.length, send: Number(sendWei) / 1e18, gwc: Number(gwcWei) / 1e18, eth: Number(ethWei) / 1e18 };
+          const v = { wallets: addrs.length, send: Number(sendWei) / 1e18, eth: Number(ethWei) / 1e18 };
           balCache.set(me.id, { t: now(), v });
           return send(res, 200, v);
         } catch (e) { return bad(res, 'could not read balances right now', 502); }
@@ -23474,7 +23454,7 @@ const server = http.createServer(async (req, res) => {
       const u = db.prepare('SELECT id, send_no, username, created_at, invited_by, ticket_public FROM users WHERE send_no = ? AND system = 0').get(Number(tp[1]));
       if (!u || !u.ticket_public) { notFoundPage(res); return; }
       const inv = u.invited_by ? db.prepare('SELECT username FROM users WHERE id = ?').get(u.invited_by) : null;
-      const e = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+      const e = escHtml;
       const no = u.send_no;   // the Send ID: what the page, the card and the link all print
       const card = SITE_ORIGIN + '/t/' + no + '.png';
       const title = '@' + u.username + ' has ticket #' + no + ' to Send';
@@ -24839,9 +24819,3 @@ function productionChecks() {
 if (KEY_OWNER && KEY_ESCROW_MIRROR) KEYLIB.escrowMirror(KEY_ESCROW_DIR, KEY_ESCROW_MIRROR);   // the newest sealed copy, and a warning now rather than at the next rotation if that folder is no good
 server.listen(PORT, process.env.HOST || '127.0.0.1', () => { console.log(`🚀 JustSendIt running at ${BASE_URL}`); console.log('🔐 Encryption key: ' + DATA_KEY_SOURCE + (KEY_RING_FILE ? ' (keyring: data key ' + KEYS.current + ', index epoch ' + KEYS.epoch + (!KEY_OWNER ? ', READ ONLY: ' + KEY_NOT_OWNER_WHY : (KEY_ROTATE_HOURS ? ', rotates every ' + KEY_ROTATE_HOURS + ' h' : ', data key rotation off') + (IDX_ROTATE_DAYS ? ', index every ' + IDX_ROTATE_DAYS + ' d' : '') + (keyEscrowOk() ? '' : ', PAUSED: no escrow')) + ')' : ' (single key, no rotation)') + ' · backups: ' + BACKUP_DIR + (BACKUP_OFF_VOLUME ? ' (separate volume)' : ' (same volume as the data)') + ' · admins: ' + ADMIN_USER_IDS.size + ' · Node ' + process.version); for (const x of KEY_ROT.boot) console.log('🔐 ' + x); if (KEY_ROT.lastError) console.error('🔴 ' + KEY_ROT.lastError); productionChecks(); tgStart().catch(() => {}); setTimeout(() => { retireHouseSquad(); tellSunset(); seedOfficialCommunities().then(seedDemoCommunity).catch(() => {}); }, 2500).unref(); });
 
-// The New Pairs Radar is a members' view on Send Dex (dex.html; it was the Scanner page's tab) — no background refresher runs, so
-// the RPC/Blockscout/Dexscreener are not hit every 90s while nobody is looking. The /api/pairs/new endpoint
-// still lazy-builds on the first signed-in request, and the page only polls while that tab is showing.
-// To re-enable continuous background refresh, restore:
-//   pairsCache.building = true; refreshPairs().catch(() => {});
-//   setInterval(() => { refreshPairs().catch(() => {}); }, PAIRS_TTL);
