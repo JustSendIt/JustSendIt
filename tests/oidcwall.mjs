@@ -186,10 +186,11 @@ try {
   const off = await wall(good, { sub: subBusy, media: pic });
   check('an app the admin switched off: 401 invalid_client', off.status === 401 && off.j.error === 'invalid_client', off.status);
 
-  /* 8b. a day-long limit lasts its day: the bucket sweeps keep a count until its own window has passed */
+  /* 8b. a day-long limit lasts its day: the bucket sweep keeps a count until its own window has passed (one sweep, on the
+     WAL timer: the second one the ten-minute timer used to carry did the same work and left with the 2026-12-29 audit) */
   const SRV = readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-  check('the rate-limit buckets remember their window, and both sweeps keep a count until it has passed (30 a day stays 30 a day)',
-    /b\.w = windowMs;/.test(SRV) && /t - v\.t > Math\.max\(36e5, v\.w \|\| 0\)\) buckets\.delete/.test(SRV) && /b\.t < cutoff && now\(\) - b\.t > \(b\.w \|\| 0\)\) buckets\.delete/.test(SRV));
+  check('the rate-limit buckets remember their window, and the sweep keeps a count until it has passed (30 a day stays 30 a day)',
+    /b\.w = windowMs;/.test(SRV) && /b\.t < cutoff && now\(\) - b\.t > \(b\.w \|\| 0\)\) buckets\.delete/.test(SRV) && SRV.split('buckets.delete(k)').length === 2);
   check('a post an app made never takes the member\'s first-post bonus from the first post they write themselves', /community_id IS NULL AND via_app IS NULL'\)\.get\(me\.id\)\.n === 1/.test(SRV));
 
   /* 9. the words */

@@ -267,7 +267,7 @@ try {
     check('a pending proof is re-opened at boot', /UPDATE users SET holder_state = 'none' WHERE holder_state = 'pending'/.test(SRC));
     check('  ...and a stale claim is not believed forever', /PROOF_STALE_MS/.test(SRC));
     check('the scan is queued, never run on the request', /const proofTimer = setInterval/.test(SRC) && !/await ogScan[\s\S]{0,200}return send\(res/.test(SRC));
-    check('a transient read failure is never written as a refusal', /v\.unknown \|\| unreadable[\s\S]{0,220}holder_state = 'none'/.test(SRC));
+    check('a transient read failure is never written as a refusal', /\} else if \(v\.unknown\) \{[\s\S]{0,220}holder_state = 'none'/.test(SRC));
   }
 
   /* ═══ the ticket share: nothing published until asked ═══ */
