@@ -106,12 +106,13 @@ try {
   db.exec("CREATE TABLE identities (id INTEGER PRIMARY KEY, user_id INTEGER, type TEXT, identifier TEXT, identifier_enc TEXT)");
   db.exec("CREATE TABLE holder_index (token_addr TEXT PRIMARY KEY, last_block INTEGER)");
   db.exec("CREATE TABLE holder_balances (token_addr TEXT, wallet TEXT, balance TEXT, positive INTEGER, PRIMARY KEY (token_addr, wallet))");
+  db.exec(grab(/CREATE TABLE IF NOT EXISTS dh_seen \([\s\S]*?\n\);/, 'dh_seen table'));
   db.exec(grab(/CREATE TABLE IF NOT EXISTS dh_follow \([\s\S]*?\n\);/, 'dh_follow table').replace(/REFERENCES users\(id\) ON DELETE CASCADE/g, ''));
   db.exec(grab(/CREATE TABLE IF NOT EXISTS dh_moves \([\s\S]*?\n\);/, 'dh_moves table').replace(/REFERENCES users\(id\) ON DELETE CASCADE/g, ''));
   const enc = (s) => s == null ? null : 'E:' + s, dec = (s) => s && String(s).startsWith('E:') ? String(s).slice(2) : null, bidx = (s) => 'I:' + s;
   const link = (uid, w) => db.prepare("INSERT INTO identities (user_id, type, identifier, identifier_enc) VALUES (?, 'wallet', ?, ?)").run(uid, bidx(w), enc(w));
   link(1, W); link(1, W2); link(2, OTHER);
-  const helpers = ['dhInfo', 'dhFollowGet', 'dhFollowPut', 'dhFollowDrop', 'dhFollowUse', 'dhFollowAdd', 'dhLetGo'].map((n) => n === 'dhInfo' || n === 'dhFollowDrop'
+  const helpers = ['dhInfo', 'dhSeen', 'dhHead', 'dhFollowGet', 'dhFollowPut', 'dhFollowDrop', 'dhFollowUse', 'dhFollowAdd', 'dhLetGo'].map((n) => n === 'dhInfo' || n === 'dhFollowDrop' || n === 'dhSeen' || n === 'dhHead'
     ? grab(new RegExp('const ' + n + ' = [^\\n]+'), n) : grab(new RegExp('function ' + n + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n'), n)).join('\n');
   const hookSrc = grab(/function dhLedgerHook\(tok, logs, only\) \{[\s\S]*?\n\}\n/, 'dhLedgerHook') + grab(/function ledgerBalances\(tok, wallets\) \{[\s\S]*?\n\}\n/, 'ledgerBalances')
 ;
@@ -135,7 +136,7 @@ try {
     throw new Error('unexpected ' + method);
   };
   const ctx = vm.createContext({ BigInt, Math, Map, Set, Infinity, JSON, String, Number, parseInt, Error, Object, console: { warn() {}, log() {} },
-    db, bidx, encField: enc, decField: dec, now: () => NOW,
+    db, ldb: db, bidx, encField: enc, decField: dec, now: () => NOW,   // the ledger's tables are in this one database here (the server keeps them in a file of their own: tests/holderdb.mjs)
     TOK: { SEND, GWC }, OG_PAIR: POOL, ZERO_ADDR: Z, DEAD_ADDR: DEAD, WETH_ADDR: WETH, USDG_ADDR: USDG, TRANSFER_TOPIC: TOPIC, ENTRY_POINTS: new Set(), USEROP_TOPIC: '0x0',
     DH_COINS: { [SEND]: 'SEND', [GWC]: 'GWC' }, DH_FOLLOW_MAX: 200, DH_GIVE_UP_MS: 7 * DAY, DH_FWD_MAX: 50, pruneCache: (m, max) => { while (m.size > max) m.delete(m.keys().next().value); },
     chainBlockTime: async (b) => { if (BADBLOCK.has(b)) throw new Error('block time unreadable'); return b * 1000; }, chainTransient: (e) => /node down/.test(e.message) || !!e.transient,
@@ -408,7 +409,7 @@ try {
   check('the moves and follows keep no block, position or amount in the clear (they would name the transfer)', !cols.some((n) => /^(block|log_index|amount|budget|since_block)$/.test(n)));
 
   /* ═══ 3. wiring ═══ */
-  check('the hook runs inside the ledger under a savepoint, for $SEND and $GWC only, once that ledger is built', /if \(watch\) \{ db\.exec\('SAVEPOINT dh_hook'\); try \{ dhLedgerHook\(tok, logs\);/.test(SRC) && /const watch = !!\(row && row\.status === 'ok' && row\.last_block\);/.test(SRC) && /ledgerApply\(tok, out, to, firstBlock, watch, from\)/.test(SRC) && /const coin = DH_COINS\[tok\]; if \(!coin\) return;/.test(SRC));
+  check('the hook runs inside the ledger under a savepoint, for $SEND and $GWC only, once that ledger is built', /if \(tell\) dhTell\(tok, tell, upTo\);/.test(SRC) && /function dhTell\(tok, logs, upTo\) \{\n  db\.exec\('SAVEPOINT dh_hook'\);\n  try \{ dhLedgerHook\(tok, logs\);/.test(SRC) && /const watch = !!\(row && row\.status === 'ok' && row\.last_block\);/.test(SRC) && /ledgerApply\(tok, out, to, firstBlock, watch, lo\)/.test(SRC) && /const coin = DH_COINS\[tok\]; if \(!coin\) return;/.test(SRC));
   check('refreshHolder reads the row again and decides inside one transaction (two reads at once cannot undo a reset)', /const latest = was = db\.prepare\('SELECT \* FROM holder_state WHERE user_id = \?'\)\.get\(userId\);\n\s+const sales = /.test(SRC) && /nx = dhStreakNext\(latest, /.test(SRC));
   check('  ...and tells the member which coin and when, in words that say moving coins never resets it', /reset your Diamond Hands streak to zero/.test(SRC) && /Moving coins never does/.test(SRC));
   check('unlinking (even the last wallet) and disconnecting pause the streak and follow the wallets — they never wipe it', /dhFollowLeaving\(me\.id, addr\);/.test(SRC) && /for \(const w of wallets\) dhFollowLeaving\(me\.id, w\);/.test(SRC) && (SRC.match(/dhPauseHolder\(me\.id\);/g) || []).length === 2 && !/DELETE FROM holder_state WHERE user_id = \?'\)\.run\(me\.id\)/.test(SRC));

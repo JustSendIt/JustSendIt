@@ -359,7 +359,8 @@ try {
   /* a snapshot that read no holders: Token B's ledger is one too large to build here, and without a key the explorer is not walked
      instead — the snapshot fails with the reason, and its count is not known (null), never the stored 0 shown as "0 holders" */
   const cid4 = community(m.id, TOKB, PB, 'TOKB');
-  sdb.prepare("INSERT INTO holder_index (token_addr, status, updated_at) VALUES (?, 'too-big', ?) ON CONFLICT(token_addr) DO UPDATE SET status='too-big', updated_at=excluded.updated_at").run(TOKB, Date.now());
+  { const hdb = new DatabaseSync(path.join(dataDir, 'holders.db')); hdb.exec('PRAGMA busy_timeout = 5000');   // the holder ledger has a file of its own (lib/holderdb.js)
+    hdb.prepare("INSERT INTO holder_index (token_addr, status, updated_at) VALUES (?, 'too-big', ?) ON CONFLICT(token_addr) DO UPDATE SET status='too-big', updated_at=excluded.updated_at").run(TOKB, Date.now()); hdb.close(); }
   const sn4 = await snapshot(m, cid4);
   check('a holder snapshot that could read no holders fails with the reason, and its holder count is null (not read) — never 0',
     sn4.started === 202 && sn4.s && sn4.s.status === 'failed' && sn4.s.holderCount === null && sn4.s.supplyHeld === null && /more transfers than this server can rebuild its holder list from, and the explorer is read only with an API key/.test(sn4.s.reason || ''), brief(sn4));

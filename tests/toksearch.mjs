@@ -7,12 +7,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { ROOT, DB_PATH, SERVER_JS } from './_paths.mjs';
+import { ROOT, DB_PATH, HOLDER_DB_PATH, SERVER_JS } from './_paths.mjs';
 
 const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
 const SRC = readFileSync(SERVER_JS, 'utf8');
 const read = (f) => readFileSync(path.join(ROOT, 'public', f), 'utf8');
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');
+const hdb = new DatabaseSync(HOLDER_DB_PATH); hdb.exec('PRAGMA busy_timeout = 5000');   // the holder ledger has a file of its own (lib/holderdb.js)
 const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
 const addr = () => '0x' + randomBytes(20).toString('hex');
@@ -26,7 +27,7 @@ try {
   const run = (t, sym, name, mc, liq) => { db.prepare('INSERT INTO runner_tokens (token_addr, pair_addr, symbol, name, first_seen_at, cur_mc, cur_liq, last_seen_at) VALUES (?,?,?,?,?,?,?,?)').run(t, addr(), sym, name, now, mc, liq, now); made.runner.push(t); };
   run(A, word.toUpperCase(), 'The ' + word + ' Coin', 12345, 5000);
   run(B, 'QUIET', word + ' Quiet', null, null);          // a token with no price and no trades still belongs on the list
-  db.prepare('INSERT INTO holder_index (token_addr, last_block, holders, status, updated_at) VALUES (?,?,?,?,?)').run(A, 1, 321, 'ok', now); made.ledger.push(A);
+  hdb.prepare('INSERT INTO holder_index (token_addr, last_block, holders, status, updated_at) VALUES (?,?,?,?,?)').run(A, 1, 321, 'ok', now); made.ledger.push(A);
   db.prepare('INSERT INTO token_cache (token_addr, pair_json, symbol, name, found, updated_at, last_read_at) VALUES (?,?,?,?,?,?,?)').run(C, JSON.stringify({ market: { marketCap: 999, liquidityUsd: 10 }, volume: { h24: 0 }, holders: { count: 7 }, pair: { address: addr() } }), 'CACHED', word + ' cached', 1, now, now); made.cache.push(C);
 
   const r = await get(word);
@@ -99,7 +100,7 @@ try {
 } finally {
   for (const t of made.runner) { try { db.prepare('DELETE FROM runner_tokens WHERE token_addr = ?').run(t); } catch {} }
   for (const t of made.cache) { try { db.prepare('DELETE FROM token_cache WHERE token_addr = ?').run(t); } catch {} }
-  for (const t of made.ledger) { try { db.prepare('DELETE FROM holder_index WHERE token_addr = ?').run(t); } catch {} }
+  for (const t of made.ledger) { try { hdb.prepare('DELETE FROM holder_index WHERE token_addr = ?').run(t); } catch {} }
 }
 let pass = 0;
 for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (ok || !extra ? '' : '  [' + extra + ']')); if (ok) pass++; }

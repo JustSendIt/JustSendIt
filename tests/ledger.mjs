@@ -5,11 +5,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { DB_PATH, ROOT, SERVER_JS } from './_paths.mjs';
+import { DB_PATH, HOLDER_DB_PATH, ROOT, SERVER_JS } from './_paths.mjs';
 import { LIVE_CHAIN, liveSkipped } from './_rpc.mjs';
 
 const PORT = process.argv[2], BASE = `http://localhost:${PORT}`;
 const db = new DatabaseSync(DB_PATH); db.exec('PRAGMA busy_timeout = 5000');   // the server writes meanwhile: wait a moment, never fail with "database is locked"
+const hdb = new DatabaseSync(HOLDER_DB_PATH); hdb.exec('PRAGMA busy_timeout = 5000');   // the holder ledger has a file of its own (lib/holderdb.js)
 const results = [];
 const check = (n, ok, extra) => results.push([n, !!ok, extra === undefined ? '' : String(extra)]);
 const SRC = readFileSync(SERVER_JS, 'utf8');
@@ -47,7 +48,7 @@ try {
   let scan, idx;
   for (let i = 0; i < 8; i++) {
     scan = await api('/api/scan?address=' + SEND);
-    idx = db.prepare('SELECT * FROM holder_index WHERE token_addr=?').get(SEND);
+    idx = hdb.prepare('SELECT * FROM holder_index WHERE token_addr=?').get(SEND);
     if (idx && idx.status === 'ok') break;
     await sleep(6000);
   }
@@ -55,7 +56,7 @@ try {
   if (!idx || idx.status !== 'ok') check('the ledger for $SEND was built by the scan (or the chain could not be read from here: ' + JSON.stringify(idx && idx.error) + ')', false, JSON.stringify(idx));
   else {
     check('a scan builds the token’s on-chain ledger: every Transfer event, folded into balances', idx.logs > 1000 && idx.last_block > idx.first_block && idx.first_block > 0, JSON.stringify({ logs: idx.logs, first: idx.first_block, last: idx.last_block }));
-    const rows = db.prepare('SELECT wallet, balance, positive FROM holder_balances WHERE token_addr=?').all(SEND);
+    const rows = hdb.prepare('SELECT wallet, balance, positive FROM holder_balances WHERE token_addr=?').all(SEND);
     const positive = rows.filter((r) => r.positive === 1 && r.wallet !== '0x0000000000000000000000000000000000000000' && r.wallet !== '0x000000000000000000000000000000000000dead');
     check('  ...the holder count IS the number of wallets with a balance above zero (zero and burn addresses excluded)', idx.holders === positive.length && idx.holders > 10, idx.holders + ' vs ' + positive.length);
     check('  ...the ledger adds up (the zero address is the only negative — it is where mints come from)', idx.consistent === 1 && rows.filter((r) => r.balance.startsWith('-')).every((r) => r.wallet === '0x0000000000000000000000000000000000000000'), 'consistent=' + idx.consistent);
@@ -64,16 +65,16 @@ try {
     // the boot-time seed may have profiled $SEND seconds ago (inside the scan's 5 s share window): a scan of an aged row must show the chain's count
     let hs = h;
     if (hs.source !== 'chain') { db.prepare('UPDATE token_cache SET updated_at = updated_at - 60000 WHERE token_addr=?').run(SEND); const again = await api('/api/scan?address=' + SEND); hs = (again.j && again.j.pair && again.j.pair.holders) || {}; }
-    const idxNow = db.prepare('SELECT holders, last_block FROM holder_index WHERE token_addr=?').get(SEND);
+    const idxNow = hdb.prepare('SELECT holders, last_block FROM holder_index WHERE token_addr=?').get(SEND);
     check('the scan shows the chain’s count, labelled as such, with the block it is exact at', hs.source === 'chain' && hs.count === idxNow.holders && hs.block === idxNow.last_block, JSON.stringify({ source: hs.source, count: hs.count, block: hs.block, idx: idxNow }));
     check('  ...and the market-only refresh loop carries the ledger into a cached profile too', /const lv = ledgerHolderView\(holderLedger\(tok\), p\.pair && p\.pair\.address\);/.test(SRC) && /if \(lv\) p\.holders = Object\.assign\(\{\}, p\.holders \|\| \{\}, lv\);/.test(SRC));
     check('  ...and the top holders come from the ledger as a share of totalSupply (pool, burn and zero address filtered)', Array.isArray(h.top) && h.top.length > 0 && h.top.every((t) => /^0x[0-9a-f]{40}$/.test(t.address) && typeof t.pct === 'number') && h.topHolderPct != null, JSON.stringify(h.top && h.top[0]));
-    const idx2 = db.prepare('SELECT last_block, logs FROM holder_index WHERE token_addr=?').get(SEND);
+    const idx2 = hdb.prepare('SELECT last_block, logs FROM holder_index WHERE token_addr=?').get(SEND);
     check('a second read within the fresh window makes no new chain read', idx2.last_block === idx.last_block && idx2.logs === idx.logs);
     // age the ledger: the next scan refreshes it INCREMENTALLY — only the blocks since last_block are read
-    db.prepare('UPDATE holder_index SET updated_at = updated_at - 3600000 WHERE token_addr=?').run(SEND);
+    hdb.prepare('UPDATE holder_index SET updated_at = updated_at - 3600000 WHERE token_addr=?').run(SEND);
     await api('/api/scan?address=' + SEND);
-    const idx3 = db.prepare('SELECT last_block, logs, updated_at FROM holder_index WHERE token_addr=?').get(SEND);
+    const idx3 = hdb.prepare('SELECT last_block, logs, updated_at FROM holder_index WHERE token_addr=?').get(SEND);
     check('an aged ledger is brought up to date incrementally (last_block moves forward, the log count only grows)', idx3.last_block >= idx.last_block && idx3.logs >= idx.logs && Date.now() - idx3.updated_at < 60000, JSON.stringify({ before: idx.last_block, after: idx3.last_block, logs: [idx.logs, idx3.logs] }));
   }
   check('the ledger is what every profile prefers; GoPlus and the explorer are the fallback, and `source` says which', /const ledger = holderLedger\(t\.token\);/.test(SRC) && /const count = \(ledger && ledger\.count != null\) \? ledger\.count/.test(SRC) && /source: holdersSource, block: ledger \? ledger\.block : null/.test(SRC));
@@ -81,7 +82,7 @@ try {
   check('  ...the community grid takes the chain’s count before asking the explorer', /if \(ledger && ledger\.count != null\) \{ holdersByToken\[tok\] = ledger\.count; continue; \}/.test(SRC));
   check('  ...and the page says where a count came from', /np-src-chain/.test(NP) && /on-chain/.test(NP));
   check('a first build is single-flight, bounded in concurrency, and backs off on the node’s 429', /const flying = _ledgerInflight\.get\(tok\); if \(flying\) return flying;/.test(SRC) && /while \(_ledgerRunning >= LEDGER_MAX_CONCURRENT\)/.test(SRC) && /async function _rpcPaced\(fn, tries = 3\)/.test(SRC));
-  check('a failed refresh keeps the last good ledger, and a failed build resumes from the block it reached', /status=CASE WHEN holder_index\.status='ok' THEN 'ok' ELSE excluded\.status END/.test(SRC) && /let from = row && row\.last_block \? row\.last_block \+ 1 : 0;/.test(SRC) && /firstBlock = ledgerApply\(tok, out, to, firstBlock\);/.test(SRC));
+  check('a failed refresh keeps the last good ledger, and a failed build resumes from the block it reached', /status=CASE WHEN holder_index\.status='ok' THEN 'ok' ELSE excluded\.status END/.test(SRC) && /const from = row && row\.last_block \? row\.last_block \+ 1 : 0;/.test(SRC) && /firstBlock = ledgerApply\(tok, out, to, firstBlock, watch, lo\);/.test(SRC));
   check('  ...the walk shrinks its window when the node says the answer is too large or too slow, and backs off on a 429', /TOO_MANY_RE\.test\(String\(\(e && e\.message\) \|\| ''\)\) && window > 50/.test(SRC) && /timed out\|timeout\|aborted/.test(SRC) && /async function _rpcSlow\(fn\)/.test(SRC));
   check('  ...a token too large to ledger is remembered as such (a day), keeps the indexer’s count, and the quote assets are never ledgered', /const LEDGER_MAX_LOGS = 1000000;/.test(SRC) && /r\.status === 'too-big' && now\(\) - r\.updated_at < 864e5/.test(SRC) && /QUOTE_SET\.has\(tok\)\) return null;/.test(SRC));
   check('the sweep does community tokens first, then a bounded slice of what people are reading', /ORDER BY COALESCE\(held_at, 0\) ASC LIMIT 6/.test(SRC) && /if \(\+\+done >= 6\) break;/.test(SRC) && /ledgerTimer\.unref\(\)/.test(SRC));
@@ -94,7 +95,7 @@ try {
   if (c0) {
     cid = c0.id;
     membersBefore.count = c0.member_count; membersBefore.qual = c0.qual_count;
-    const top = db.prepare("SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND positive=1 AND wallet NOT IN ('0x0000000000000000000000000000000000000000','0x000000000000000000000000000000000000dead') ORDER BY length(balance) DESC, balance DESC LIMIT 12").all(SEND);
+    const top = hdb.prepare("SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND positive=1 AND wallet NOT IN ('0x0000000000000000000000000000000000000000','0x000000000000000000000000000000000000dead') ORDER BY length(balance) DESC, balance DESC LIMIT 12").all(SEND);
     // three members, each with one public holder wallet — the pool and the biggest balance are skipped so the share is a members' share
     const pool = (scan.j && scan.j.pair && scan.j.pair.pair && scan.j.pair.pair.address) || '';
     const pick = top.filter((t) => t.wallet !== pool.toLowerCase()).slice(2, 5);
@@ -117,7 +118,7 @@ try {
     d = await api('/api/communities/' + cid);
     sp = d.j && d.j.community && d.j.community.supply;
     const expected = pick.reduce((a, t) => a + BigInt(t.balance), 0n);
-    const supply = BigInt(db.prepare('SELECT supply FROM holder_index WHERE token_addr=?').get(SEND).supply);
+    const supply = BigInt(hdb.prepare('SELECT supply FROM holder_index WHERE token_addr=?').get(SEND).supply);
     const exactPct = Number((expected * 1000000n) / supply) / 10000;
     check('with three, the share is shown: the members’ wallets summed from the ledger over totalSupply', sp && sp.shown === true && typeof sp.pct === 'number' && sp.members === 3 && sp.wallets === 3 && sp.source === 'chain' && sp.block > 0, JSON.stringify(sp));
     check('  ...to two significant figures (a public money figure, never one precise enough to name a wallet)', sp && sp.pct === Number(exactPct.toPrecision(2)), sp && sp.pct + ' vs exact ' + exactPct);
@@ -146,7 +147,7 @@ try {
     for (const id of made) { for (const t of ['sessions', 'identities', 'notifications', 'points_events', 'community_members']) { try { db.prepare(`DELETE FROM ${t} WHERE user_id=?`).run(id); } catch {} } try { db.prepare('DELETE FROM users WHERE id=?').run(id); } catch {} }
   } catch {}
   console.log('\ncleanup — throwaway users left:', db.prepare("SELECT COUNT(*) n FROM users WHERE username LIKE '\\_\\_lg\\_%' ESCAPE '\\'").get().n);
-  db.close();
+  db.close(); hdb.close();
 }
 let pass = 0;
 for (const [n, ok, extra] of results) { console.log((ok ? 'PASS ' : 'FAIL ') + n + (extra ? '  [' + extra + ']' : '')); if (ok) pass++; }

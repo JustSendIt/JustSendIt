@@ -34,7 +34,7 @@ const fnSrc = (name) => {
   }
   return null;
 };
-const NEED = ['receiptLegs', 'sentBy', 'tradeLegs', 'dhInfo', 'dhFollowGet', 'dhFollowPut', 'dhFollowDrop', 'dhFollowUse', 'dhFollowAdd', 'dhFollowLeaving', 'dhPauseHolder', 'dhLedgerHook', 'ledgerBalances',
+const NEED = ['receiptLegs', 'sentBy', 'tradeLegs', 'dhInfo', 'dhSeen', 'dhHead', 'dhFollowGet', 'dhFollowPut', 'dhFollowDrop', 'dhFollowUse', 'dhFollowAdd', 'dhFollowLeaving', 'dhPauseHolder', 'dhLedgerHook', 'ledgerBalances',
   'dhPassedOn', '_poolishCache', 'dhIsPoolish', 'dhIsPoolishRead', 'dhCatchUp', 'dhSaleTime', 'dhForwarded', 'dhLetGo', 'dhResolveRun', 'dhResolve', 'dhResetNotice', 'dhStreakNext', 'holdDaysOf', 'gwcDaysOf',
   'walletAddresses', 'humanDur', 'redeemHoldMs', 'flagUser', 'checkProbation', 'checkGateHold', 'refreshHolder', 'probationOf', 'gwcAtFreeze', 'gwcLockedWei', 'gwcLockIn', 'gwcLockedView', 'salesThatCount',
   'OG_BONUS', 'OG_DIAMOND_MULT', 'OG_LAUNCH', 'OG_TIER', 'OG_TIER_MULT', 'OG_TIER_NAME', 'OG_TIER_NEEDS', 'OG_TIER_KEEPS', 'OG_DUST', 'OG_DUST_WEI',
@@ -60,7 +60,7 @@ db.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, system INTEGER NOT NULL DEF
   CREATE TABLE holder_index (token_addr TEXT PRIMARY KEY, last_block INTEGER, updated_at INTEGER);
   CREATE TABLE holder_state (user_id INTEGER PRIMARY KEY, score_bp INTEGER, base_bp INTEGER, send_tok REAL, gwc_tok REAL, send_bp INTEGER, gwc_bp INTEGER, streak_start INTEGER, gwc_streak_start INTEGER, gwc_base_bp INTEGER,
     send_usd REAL, gwc_usd REAL, send_qual INTEGER, gwc_qual INTEGER, last_check INTEGER, updated_at INTEGER, paused_at INTEGER, paused_ms INTEGER, gwc_paused_at INTEGER, gwc_paused_ms INTEGER);`);
-db.exec(table('dh_follow')); db.exec(table('dh_moves')); db.exec(table('gwc_lock'));
+db.exec(table('dh_seen')); db.exec(table('dh_follow')); db.exec(table('dh_moves')); db.exec(table('gwc_lock'));
 
 const enc = (s) => (s == null ? null : 'E:' + s), dec = (s) => (s && String(s).startsWith('E:') ? String(s).slice(2) : s || null), bidx = (s) => 'I:' + String(s).toLowerCase();
 const E18 = 10n ** 18n, wei = (n) => BigInt(Math.round(n * 1e6)) * 10n ** 12n;
@@ -75,7 +75,7 @@ const rpc = async (method, p) => {
   throw new Error('unexpected ' + method);
 };
 const TOK = { SEND, GWC };
-const ENV = { db, bidx, encField: enc, decField: dec, now: () => NOW, TOK, OG_PAIR: POOL, ZERO_ADDR: ZERO, DEAD_ADDR: DEAD, WETH_ADDR: WETH, USDG_ADDR: USDG, TRANSFER_TOPIC: TOPIC, ENTRY_POINTS: new Set(), USEROP_TOPIC: '0x0',
+const ENV = { db, ldb: db, bidx, encField: enc, decField: dec, now: () => NOW, TOK, OG_PAIR: POOL, ZERO_ADDR: ZERO, DEAD_ADDR: DEAD, WETH_ADDR: WETH, USDG_ADDR: USDG, TRANSFER_TOPIC: TOPIC, ENTRY_POINTS: new Set(), USEROP_TOPIC: '0x0',
   DH_COINS: { [SEND]: 'SEND', [GWC]: 'GWC' }, DH_FOLLOW_MAX: 200, DH_GIVE_UP_MS: 7 * DAY, DH_FWD_MAX: 50, pruneCache: () => {}, rpc, rpcRetry: (f) => f(), addrHasCode: async (x) => (await rpc('eth_getCode', [x])) !== '0x',
   chainBlockTime: async (b) => blockTime.get(b), chainTransient: (e) => /node down/.test(e.message), console: { log() {}, warn() {} }, setTimeout: (f, ms) => { const t = setTimeout(f, Math.min(ms, 400)); if (t.unref) t.unref(); return t; }, setImmediate,
   dhTxEntry: null, notify: (id, e, m, k) => notes.push({ id, m: String(m), k }), DAY_MS: DAY, PERM_UNTIL: 32503680000000, PERM_HOLD_MS: 40 * DAY, PROOF_SELL_WINDOW_MS: DAY, MAX_LINKED_WALLETS: 5, MIN_HOLD_USD: 100,

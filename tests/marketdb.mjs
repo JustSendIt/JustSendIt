@@ -27,7 +27,7 @@ const LQ = require(path.join(ROOT, 'lib', 'liquidity.js'));
 const FG = require(path.join(ROOT, 'lib', 'feargreed.js'));
 const PB = require(path.join(ROOT, 'lib', 'paperbots.js'));
 const SRC = readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-const LIB = readFileSync(path.join(ROOT, 'lib', 'marketdb.js'), 'utf8');
+const LIB = readFileSync(path.join(ROOT, 'lib', 'splitdb.js'), 'utf8');   // the move itself, shared with the holder ledger's file (lib/marketdb.js names the file and its tables)
 const README = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
 const DEPLOY = readFileSync(path.join(ROOT, 'DEPLOY.md'), 'utf8');
 const results = [];
@@ -183,7 +183,7 @@ try {
   }
 
   /* ═══ 6. the server's own lines, and the words ═══ */
-  check('the server opens market.db right after app.db\'s own setup, and falls back to app.db only when a MOVE failed (never when a file that is there cannot be opened)', /const r = MARKET_DB\.openMarketDb\(\{ dir: DATA_DIR, app: db, from: path\.join\(DATA_DIR, 'app\.db'\), now: Date\.now\(\) \}\);/.test(SRC) && /if \(!e\.moved\) throw e;/.test(SRC) && /This start keeps them in app\.db; the next start tries again\./.test(SRC));
+  check('the server opens market.db right after app.db\'s own setup, and falls back to app.db only when a MOVE failed (never when a file that is there cannot be opened)', /const mdb = ownFile\(MARKET_DB, MARKET_DB\.openMarketDb, 'market db', 'the market tables'\);/.test(SRC) && /const r = open\(\{ dir: DATA_DIR, app: db, from: path\.join\(DATA_DIR, 'app\.db'\), now: Date\.now\(\) \}\);/.test(SRC) && /if \(!e\.moved\) throw e;/.test(SRC) && /This start keeps them in app\.db; the next start tries again\./.test(SRC));
   check('every market library is handed the market connection', /MD\.createMarketData\(\{\n\s+db: mdb, now, keepAll: MARKET_KEEP_ALL,/.test(SRC) && /createLiquidity\(\{\n\s+db: mdb, now, keepAll: MARKET_KEEP_ALL,/.test(SRC) && /createChartStore\(\{ db: mdb, now, keepAll: MARKET_KEEP_ALL,/.test(SRC) && /createFearGreed\(\{\n\s+db: mdb, now, keepAll: MARKET_KEEP_ALL,/.test(SRC));
   check('  ...and the two other readers of a market table are handed it beside their own', /createPaperBots\(\{ db, marketDb: mdb, now,/.test(SRC) && /createSendyBrain\(\{\n\s+db, marketDb: mdb, now,/.test(SRC) && /const mdb = deps\.marketDb \|\| db;/.test(readFileSync(path.join(ROOT, 'lib', 'paperbots.js'), 'utf8')) && /const mdb = deps\.marketDb \|\| db;/.test(readFileSync(path.join(ROOT, 'lib', 'sendybrain.js'), 'utf8')));
   // no statement outside the market libraries names a market table through the members' connection
@@ -194,7 +194,7 @@ try {
     SRC.replace(scrub, '').split('\n').forEach((l, i) => { if (names.test(l) && /\b(prepare|exec)\(/.test(l) && sql.test(l)) stray.push('server.js:' + (i + 1)); });
     check('  ...no statement outside them reads a market table through the members\' connection', stray.length === 0, stray.join()); }
   check('the admin page reads Market Data\'s tables where they are, and is told the size of the file', /group: 'Market Data', db: mdb \}, d\)/.test(SRC) && /const admDb = \(d\) => d\.db \|\| db;/.test(SRC) && (SRC.match(/admDb\(d\)\.prepare\(/g) || []).length === 2 && /storage: \{ dbBytes, marketDbBytes,/.test(SRC) && /Market data \(its own file\)/.test(readFileSync(path.join(ROOT, 'public', 'admin.js'), 'utf8')));
-  check('both files are folded back and closed: on the timer, and at a stop', /if \(mdb !== db\) \{ try \{ mdb\.exec\('PRAGMA wal_checkpoint\(PASSIVE\); PRAGMA optimize;'\); \} catch \{\} \}/.test(SRC) && /if \(mdb !== db\) \{ try \{ mdb\.exec\('PRAGMA wal_checkpoint\(TRUNCATE\);'\); mdb\.close\(\); \}/.test(SRC));
+  check('both files are folded back and closed: on the timer, and at a stop', /const OWN_DBS = \[\.\.\.new Set\(\[mdb, ldb\]\)\]\.filter\(\(x\) => x !== db\);/.test(SRC) && /for \(const x of OWN_DBS\) \{ try \{ x\.exec\('PRAGMA wal_checkpoint\(PASSIVE\); PRAGMA optimize;'\); \} catch \{\} \}/.test(SRC) && /for \(const x of OWN_DBS\) \{ try \{ x\.exec\('PRAGMA wal_checkpoint\(TRUNCATE\);'\); x\.close\(\); \}/.test(SRC));
   check('the server never removes the old tables: nowhere does it drop a market table', !new RegExp('DROP TABLE (IF EXISTS )?(' + MDB.TABLES.join('|') + ')\\b').test(SRC) && !/DROP TABLE/.test(LIB.replace(/\/\*[\s\S]*?\*\//g, '')));
   check('the README and the deploy guide say where market data lives, what to copy, and that the old tables are the operator\'s to remove', /data\/market\.db/.test(README) && /scripts\/market-db\.mjs status/.test(README) && /data\/market\.db/.test(DEPLOY) && /scripts\/market-history\.mjs restore data\/market\.db/.test(README) && /scripts\/market-history\.mjs restore data\/market\.db/.test(DEPLOY));
 } catch (e) {

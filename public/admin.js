@@ -57,6 +57,8 @@
   const bytes = (n) => n == null ? '—' : n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' kB' : n + ' B';
   const span = (sec) => { const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return (d ? d + ' d ' : '') + (d || h ? h + ' h ' : '') + m + ' min'; };
   const stat = (label, value) => '<div class="dk-stat"><span>' + label + '</span><b>' + value + '</b></div>';
+  // a backup that has a file of its own: how its last run went (c is null where that backup is switched off)
+  const copyStat = (label, c) => (c ? stat(label, !c.at ? 'not run yet since the last restart' : c.ok ? '✅ ' + bytes(c.bytes) + ' · ' + esc(when(c.at)) : '⚠️ ' + esc(c.why || 'not complete')) : '');
   const KEY_WORDS = { env: 'from the server environment', file: '✅ its own file, on a separate volume', 'file-same-volume': '⚠️ its own file, but on the database\'s volume', 'data-dir': '⚠️ beside the database', generated: '⚠️ generated at start (development only)' };
   async function loadOverview() {
     ovBody.setAttribute('aria-busy', 'true');
@@ -80,10 +82,10 @@
             stat('Node', esc(sv.node)) + stat('Code version', esc(sv.commit || 'unknown') + (sv.checkoutCommit && sv.commit && sv.checkoutCommit !== sv.commit ? ' (⚠️ ' + esc(sv.checkoutCommit) + ' pulled, not running yet: restart)' : '')) + stat('Running for', span(sv.uptimeSeconds)) +
             stat('Health', sv.health && sv.health.ok ? '✅ database and disk OK' : '⚠️ ' + esc(JSON.stringify(sv.health))) + '</div>' +
           '<div><h3 class="adm-h3">Storage</h3>' +
-            stat('Database', bytes(st.dbBytes)) + (st.marketDbBytes != null ? stat('Market data (its own file)', bytes(st.marketDbBytes)) : '') + stat('Encryption key', KEY_WORDS[st.keySource] || esc(st.keySource)) +
+            stat('Database', bytes(st.dbBytes)) + (st.marketDbBytes != null ? stat('Market data (its own file)', bytes(st.marketDbBytes)) : '') + (st.holderDbBytes != null ? stat('Holder ledger (its own file)', bytes(st.holderDbBytes)) : '') + stat('Encryption key', KEY_WORDS[st.keySource] || esc(st.keySource)) +
             stat('Backups folder', esc(st.backupDir)) + stat('Backups on their own volume', st.backupsOutsideDataDir ? '✅ yes' : '⚠️ no — on the database\'s volume') +
             stat('Backups kept', st.backupsKept) + stat('Newest backup', newest ? esc(newest.file) + ' · ' + bytes(newest.bytes) + ' · ' + esc(when(newest.at)) : '⚠️ none found') +
-            (st.marketHistoryCopy ? stat('Market history backup', !st.marketHistoryCopy.at ? 'not run yet since the last restart' : st.marketHistoryCopy.ok ? '✅ ' + bytes(st.marketHistoryCopy.bytes) + ' · ' + esc(when(st.marketHistoryCopy.at)) : '⚠️ ' + esc(st.marketHistoryCopy.why || 'not complete')) : '') + '</div>' +
+            copyStat('Market history backup', st.marketHistoryCopy) + copyStat('Holder ledger backup', st.holderCopy) + '</div>' +
           keysPanel(st.keys) +
           boughtPanel(o.bought) +
         '</div>';

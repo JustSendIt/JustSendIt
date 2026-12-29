@@ -215,7 +215,7 @@ const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
   const tighten = (p, mode) => { try { const st = fs.statSync(p); if ((st.mode & 0o077) !== 0 || (st.isDirectory() && !(st.mode & 0o100))) fs.chmodSync(p, st.isDirectory() ? 0o700 : mode); } catch {} };
   tighten(DATA_DIR, 0o700);
   tighten(UPLOAD_DIR, 0o700);
-  for (const f of ['app.db', 'app.db-wal', 'app.db-shm', 'market.db', 'market.db-wal', 'market.db-shm', '.data_key']) tighten(path.join(DATA_DIR, f), 0o600);
+  for (const f of ['app.db', 'app.db-wal', 'app.db-shm', 'market.db', 'market.db-wal', 'market.db-shm', 'holders.db', 'holders.db-wal', 'holders.db-shm', '.data_key']) tighten(path.join(DATA_DIR, f), 0o600);
   const bdir = process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups');
   tighten(bdir, 0o700);
   try { for (const n of fs.readdirSync(bdir)) tighten(path.join(bdir, n), 0o600); } catch {}
@@ -840,33 +840,7 @@ CREATE TABLE IF NOT EXISTS scans (
 );
 CREATE INDEX IF NOT EXISTS idx_scans_last ON scans(last_at);
 CREATE INDEX IF NOT EXISTS idx_scans_pool ON scans(pool_addr);
--- The on-chain holder ledger: every Transfer event a token has ever emitted, read from the chain itself
--- (eth_getLogs) and folded into per-wallet balances. The holder count is the number of wallets whose balance is
--- above zero in that ledger — the chain's own answer, not an indexer's. Incremental: each refresh reads only the
--- blocks since the last one. Wallet rows are public chain data (they are what the explorer shows), and only
--- aggregates ever leave the server.
-CREATE TABLE IF NOT EXISTS holder_index (
-  token_addr   TEXT PRIMARY KEY,
-  last_block   INTEGER NOT NULL DEFAULT 0,                 -- the ledger is complete up to and including this block
-  first_block  INTEGER,                                    -- the first Transfer ever seen (the mint)
-  holders      INTEGER,                                    -- wallets with balance > 0, excluding the zero and burn addresses
-  supply       TEXT,                                       -- totalSupply() at the last refresh, as a decimal string
-  decimals     INTEGER,
-  logs         INTEGER NOT NULL DEFAULT 0,                 -- Transfer events folded so far
-  consistent   INTEGER NOT NULL DEFAULT 1,                 -- 0 when a balance went negative (a token that moves balances without Transfer events)
-  top_json     TEXT,                                       -- the 25 largest balances as [{address, pct}]
-  status       TEXT NOT NULL DEFAULT 'new',                -- new | ok | error
-  error        TEXT,
-  updated_at   INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS holder_balances (
-  token_addr   TEXT NOT NULL,
-  wallet       TEXT NOT NULL,
-  balance      TEXT NOT NULL,                              -- decimal string (BigInt), may be negative for an inconsistent token
-  positive     INTEGER NOT NULL DEFAULT 0,                 -- 1 when balance > 0
-  PRIMARY KEY (token_addr, wallet)
-);
-CREATE INDEX IF NOT EXISTS idx_holder_bal_tok ON holder_balances(token_addr, positive);
+-- (the on-chain holder ledger, holder_index and holder_balances, is made in a file of its own: lib/holderdb.js)
 `);
 /* THE KEY MUST OPEN WHAT IS ALREADY HERE. A well-formed key from the wrong file (a stale copy, another machine's key)
    would start the server, show every email and wallet link as unreadable, and write every new row under the wrong
@@ -1602,6 +1576,14 @@ CREATE TABLE IF NOT EXISTS dh_follow (
   PRIMARY KEY (user_id, token, addr_idx)
 );
 CREATE INDEX IF NOT EXISTS idx_dh_follow_addr ON dh_follow(token, addr_idx);
+-- How far Diamond Hands has been told of a coin's Transfers. The holder ledger tells it (ledgerApply → dhLedgerHook), and
+-- the ledger lives in a file of its own (lib/holderdb.js). Two files cannot be written in one transaction, so this side
+-- keeps its own mark, written with the moves themselves: a batch the ledger reads twice is told once (blocks up to the
+-- mark are passed over), and one this side missed is read again for it alone (indexHolders).
+CREATE TABLE IF NOT EXISTS dh_seen (
+  token_addr  TEXT PRIMARY KEY,                -- the coin's contract
+  block       INTEGER NOT NULL                 -- every Transfer up to and including this block has been through dhLedgerHook
+);
 CREATE TABLE IF NOT EXISTS dh_moves (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,   -- also the order they are settled in (the ledger notes them in chain order)
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -3267,7 +3249,7 @@ async function rpcTokenTransfers(wallet, token, opts) {
   if (_chainHistInflight.has(key)) return _chainHistInflight.get(key);
   const job = (async () => {
     const wt = '0x' + w.slice(2).padStart(64, '0');
-    const idx = db.prepare('SELECT first_block FROM holder_index WHERE token_addr = ?').get(tok);
+    const idx = ldb.prepare('SELECT first_block FROM holder_index WHERE token_addr = ?').get(tok);
     const start = idx && idx.first_block != null ? idx.first_block : 0;
     const head = parseInt(await rpcRetry(() => rpc('eth_blockNumber', [])), 16);
     if (!(head > 0)) throw new Error('the chain did not answer');
@@ -7476,7 +7458,7 @@ async function runLedgerSnapshot(snapId, cid, token) {
   const tok = String(token || '').toLowerCase(), t0 = now();
   let lg = null, tooBig = false;
   try { lg = await ensureLedger(tok, { wait: true, waitMs: SNAP_LEDGER_WAIT_MS, freshMs: 60000 }); } catch {}   // brought up to date unless read in the last minute
-  try { const r = db.prepare('SELECT status FROM holder_index WHERE token_addr=?').get(tok); tooBig = !!(r && r.status === 'too-big'); } catch {}
+  try { const r = ldb.prepare('SELECT status FROM holder_index WHERE token_addr=?').get(tok); tooBig = !!(r && r.status === 'too-big'); } catch {}
   let holders = [], status = 'complete', reason = null;
   if (!lg || lg.count == null) {
     status = 'failed';
@@ -7486,7 +7468,7 @@ async function runLedgerSnapshot(snapId, cid, token) {
   } else {
     // a read that throws leaves the snapshot failed, never "running" for ever
     try {
-      const rows = db.prepare('SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND positive=1').all(tok);
+      const rows = ldb.prepare('SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND positive=1').all(tok);
       holders = rows.filter((r) => r.wallet !== ZERO_ADDR && r.wallet !== DEAD_ADDR).map((r) => [r.wallet, r.balance])
         .sort((a, b) => (BigInt(b[1]) > BigInt(a[1]) ? 1 : BigInt(b[1]) < BigInt(a[1]) ? -1 : 0));
     } catch { holders = []; }
@@ -8538,7 +8520,7 @@ const _ledgerInflight = new Map();              // token -> promise
 let _ledgerRunning = 0;
 function holderLedger(tok) {                    // the ledger's summary, from the DB — synchronous, no chain call
   try {
-    const row = db.prepare('SELECT * FROM holder_index WHERE token_addr=?').get(String(tok || '').toLowerCase());
+    const row = ldb.prepare('SELECT * FROM holder_index WHERE token_addr=?').get(String(tok || '').toLowerCase());
     if (!row || row.status !== 'ok') return null;
     let top = []; try { top = JSON.parse(row.top_json || '[]'); } catch {}
     return { count: row.holders, block: row.last_block, at: row.updated_at, supply: row.supply, decimals: row.decimals, consistent: !!row.consistent, top, logs: row.logs, firstBlock: row.first_block };
@@ -8554,7 +8536,7 @@ function ledgerHolderView(lg, pairAddr) {       // the ledger as a profile's `ho
 function ledgerBalances(tok, wallets) {         // exact balances for a set of wallets, from the ledger (decimal strings)
   const out = new Map();
   try {
-    const q = db.prepare('SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND wallet=?');
+    const q = ldb.prepare('SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND wallet=?');
     for (const w of wallets) { const r = q.get(tok, String(w || '').toLowerCase()); if (r) out.set(String(w).toLowerCase(), r.balance); }
   } catch {}
   return out;
@@ -8641,14 +8623,26 @@ function dhFollowAdd(uid, coin, i, addr, block, v, via) {   // follow a wallet t
 // a wallet leaving the account (unlink, disconnect): still theirs for Diamond Hands — followed for good (its sales are theirs)
 function dhFollowLeaving(uid, addr) {
   for (const [coin, tokA] of [['SEND', TOK.SEND], ['GWC', TOK.GWC]]) {
-    const a = String(addr).toLowerCase(), bal = BigInt(ledgerBalances(tokA, [a]).get(a) || '0'), li = db.prepare('SELECT last_block FROM holder_index WHERE token_addr = ?').get(tokA);
-    dhFollowAdd(uid, coin, bidx(addr), addr, li && li.last_block ? li.last_block + 1 : 0, bal > 0n ? bal : 0n, 'unlink');   // even empty (the ledger may not have seen it filled yet)
+    const a = String(addr).toLowerCase(), bal = BigInt(ledgerBalances(tokA, [a]).get(a) || '0'), head = dhHead(tokA);
+    dhFollowAdd(uid, coin, bidx(addr), addr, head ? head + 1 : 0, bal > 0n ? bal : 0n, 'unlink');   // even empty (the ledger may not have seen it filled yet)
   }
 }
 // no linked wallet left: the streaks pause (the coins left the linked wallets; nothing was sold) instead of being wiped
 const dhPauseHolder = (uid) => db.prepare(`UPDATE holder_state SET score_bp = 0, send_bp = 0, gwc_bp = 0, send_usd = NULL, gwc_usd = NULL, updated_at = ?,
     send_tok = 0, gwc_tok = 0, send_qual = 0, gwc_qual = 0,
     paused_at = CASE WHEN streak_start IS NULL THEN NULL ELSE COALESCE(paused_at, ?) END, gwc_paused_at = CASE WHEN gwc_streak_start IS NULL THEN NULL ELSE COALESCE(gwc_paused_at, ?) END WHERE user_id = ?`).run(now(), now(), now(), uid);
+/* How far Diamond Hands has been told of a coin's Transfers (dh_seen, in app.db beside the moves): null, never yet. */
+const dhSeen = (tok) => { const r = db.prepare('SELECT block FROM dh_seen WHERE token_addr = ?').get(tok); return r ? r.block : null; };
+// ...and the block it stands at: its mark, or the ledger's own block until it has one (the same block, but for the moment after a batch the ledger lost)
+const dhHead = (tok) => { const seen = dhSeen(tok); return seen != null ? seen : ((ldb.prepare('SELECT last_block FROM holder_index WHERE token_addr = ?').get(tok) || {}).last_block || 0); };
+/* Hand a coin's Transfers to Diamond Hands and move its mark to upTo, inside the caller's open transaction on app.db. A
+   batch the hook refuses costs Diamond Hands that batch and never the caller's work (its own savepoint). */
+function dhTell(tok, logs, upTo) {
+  db.exec('SAVEPOINT dh_hook');
+  try { dhLedgerHook(tok, logs); db.exec('RELEASE dh_hook'); }
+  catch (e) { try { db.exec('ROLLBACK TO dh_hook'); db.exec('RELEASE dh_hook'); } catch {} console.warn('[diamond] the ledger hook failed on a batch (the ledger itself went on): ' + ((e && e.message) || e)); }
+  db.prepare('INSERT INTO dh_seen (token_addr, block) VALUES (?, ?) ON CONFLICT(token_addr) DO UPDATE SET block = MAX(dh_seen.block, excluded.block)').run(tok, upTo);
+}
 function dhLedgerHook(tok, logs, only) {   // only = { uid, idx: Map(addr_idx → first block already watched) }: the resolver catching up on wallets it began following late
   const coin = DH_COINS[tok]; if (!coin) return;
   const pool = OG_PAIR[coin];
@@ -8750,11 +8744,11 @@ async function dhIsPoolishRead(x) {
   return false;
 }
 /* Wallets that start being followed only once the resolver has read a receipt (the recipients of a batch send) were not
-   watched while the ledger read the blocks since: their Transfers from fromBlock up to the ledger's last block are read
-   here, and apply() runs with them synchronously right after the ledger's height was last checked — so no ledger batch
-   can fall between what was read and the moment they are followed. Their own transaction (skipTx) is the send itself. */
+   watched while the ledger read the blocks since: their Transfers from fromBlock up to the block Diamond Hands has been
+   told to (dhHead: the ledger's last block) are read here, and apply() runs with them synchronously right after that
+   block was last checked — so no ledger batch can fall between what was read and the moment they are followed. Their own transaction (skipTx) is the send itself. */
 async function dhCatchUp(tokA, addrs, fromBlock, skipTx, apply) {
-  const at = () => (db.prepare('SELECT last_block FROM holder_index WHERE token_addr = ?').get(tokA) || {}).last_block || 0;
+  const at = () => dhHead(tokA);
   const logs = [];
   let lo = fromBlock, hi = at();
   for (let i = 0; addrs.length && hi >= lo; i++) {
@@ -8958,7 +8952,7 @@ function dhSince(uid, coin, from, to, own) {
   }
   const bal = ledgerBalances(tokA, mine);
   let l = 0n; for (const v of bal.values()) l += BigInt(v);
-  const ix = db.prepare('SELECT updated_at FROM holder_index WHERE token_addr = ?').get(tokA);
+  const ix = ldb.prepare('SELECT updated_at FROM holder_index WHERE token_addr = ?').get(tokA);
   return { asOf: (ix && ix.updated_at) || 0, sold: tok(sold), soldAfter: tok(soldAfter), moved: tok(moved), left: tok(left), away: tok(away), held: tok(held), undecided, pending, ledger: tok(l) };
 }
 const MOVE_FEES = 0.0203;   // $SEND keeps 1% of every transfer: coins sent away and back are 2% fewer, and neither sold nor missing
@@ -9013,22 +9007,53 @@ function ledgerApply(tok, logs, upTo, firstSeen, watch, from) {
     if (firstBlock == null) firstBlock = parseInt(l.blockNumber, 16);
     delta.set(f, (delta.get(f) || 0n) - v); delta.set(t, (delta.get(t) || 0n) + v);
   }
-  const get = db.prepare('SELECT balance FROM holder_balances WHERE token_addr=? AND wallet=?');
-  const put = db.prepare('INSERT INTO holder_balances (token_addr, wallet, balance, positive) VALUES (?,?,?,?) ON CONFLICT(token_addr, wallet) DO UPDATE SET balance=excluded.balance, positive=excluded.positive');
-  db.exec('BEGIN');
+  const get = ldb.prepare('SELECT balance FROM holder_balances WHERE token_addr=? AND wallet=?');
+  const put = ldb.prepare('INSERT INTO holder_balances (token_addr, wallet, balance, positive) VALUES (?,?,?,?) ON CONFLICT(token_addr, wallet) DO UPDATE SET balance=excluded.balance, positive=excluded.positive');
+  /* The balances and the ledger's block go to the ledger's file (ldb); what the batch means to the members' side (Diamond
+     Hands, the "$100 bought" tape) goes to app.db. Two files, two transactions: app.db is committed FIRST and the ledger
+     LAST, so a stop between the two leaves the ledger behind and never ahead. It then reads the same blocks again, and
+     neither hook counts them twice: Diamond Hands passes over the blocks up to its own mark (dh_seen), and the tape keeps
+     a row once and knows its cursor. While a move is still to be done the two are one file and one transaction. */
+  const two = ldb !== db, coin = DH_COINS[tok], seen = coin ? dhSeen(tok) : null;
+  // Diamond Hands is told of a built ledger moving forward (watch) and, once it has a mark, of everything past it: a ledger started over without its file too
+  const tell = coin && (watch || seen != null) ? (seen == null ? logs : logs.filter((l) => l && parseInt(l.blockNumber, 16) > seen)) : null;
+  ldb.exec('BEGIN');
   try {
+    if (two) db.exec('BEGIN');
     for (const [w, d] of delta) { if (d === 0n) continue; const cur = get.get(tok, w); const nb = (cur ? BigInt(cur.balance) : 0n) + d; put.run(tok, w, nb.toString(), nb > 0n ? 1 : 0); }
-    if (watch) { db.exec('SAVEPOINT dh_hook'); try { dhLedgerHook(tok, logs); db.exec('RELEASE dh_hook'); } catch (e) { try { db.exec('ROLLBACK TO dh_hook'); db.exec('RELEASE dh_hook'); } catch {} console.warn('[diamond] the ledger hook failed on a batch (the ledger itself went on): ' + ((e && e.message) || e)); } }
-    /* "$100 bought": a taped coin's Transfers go on its tape in the same transaction as the balances they move — the first build
+    if (tell) dhTell(tok, tell, upTo);
+    /* "$100 bought": a taped coin's Transfers go on its tape with the balances they move (app.db's side of the batch) — the first build
        too (watch false): the tape reads nothing the ledger already did. Its own savepoint: a batch the tape refuses costs the
        ledger nothing (the tape's next append starts a new stretch there, and its walker back-fills the gap). */
     if (TAPE && BOUGHT && BOUGHT.taped(tok)) { db.exec('SAVEPOINT tape_hook'); try { TAPE.appendTransfers(tok, logs, { from, upTo }); db.exec('RELEASE tape_hook'); } catch (e) { try { db.exec('ROLLBACK TO tape_hook'); db.exec('RELEASE tape_hook'); } catch {} console.warn('[bought] the tape hook failed on a batch (the ledger itself went on): ' + ((e && e.message) || e)); } }
-    db.prepare(`INSERT INTO holder_index (token_addr, last_block, first_block, logs, status, updated_at) VALUES (?,?,?,?,'building',?)
+    ldb.prepare(`INSERT INTO holder_index (token_addr, last_block, first_block, logs, status, updated_at) VALUES (?,?,?,?,'building',?)
       ON CONFLICT(token_addr) DO UPDATE SET last_block=excluded.last_block, first_block=COALESCE(holder_index.first_block, excluded.first_block), logs=holder_index.logs + ?,
         status=CASE WHEN holder_index.status='ok' THEN 'ok' ELSE 'building' END`).run(tok, upTo, firstBlock, logs.length, now(), logs.length);
-    db.exec('COMMIT');
-  } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+    if (two) db.exec('COMMIT');
+    ldb.exec('COMMIT');
+  } catch (e) { if (two) { try { db.exec('ROLLBACK'); } catch {} } try { ldb.exec('ROLLBACK'); } catch {} throw e; }
   return firstBlock;
+}
+/* A token's Transfer logs from block `from` to `latest`, a window at a time, each handed to each(logs, to, from) before the
+   next is asked for. The first window is the whole range (a small token's entire history is one read); when the node says
+   the answer is too large the window is quartered and the same start retried; a small answer lets it grow again. */
+async function ledgerWalk(tok, from, latest, each) {
+  const hx = (n) => '0x' + n.toString(16);
+  let window = Math.max(1, latest - from + 1);
+  while (from <= latest) {
+    const to = Math.min(latest, from + window - 1);
+    let out;
+    try { out = await _rpcSlow(() => rpc('eth_getLogs', [{ fromBlock: hx(from), toBlock: hx(to), address: tok, topics: [TRANSFER_TOPIC] }])); }
+    catch (e) {
+      if (TOO_MANY_RE.test(String((e && e.message) || '')) && window > 50) { window = Math.max(50, Math.floor(window / 4)); continue; }
+      throw e;
+    }
+    if (!Array.isArray(out)) throw new Error('the chain did not answer');
+    each(out, to, from);
+    from = to + 1;
+    if (out.length < 2500) window = Math.min(window * 2, Math.max(1, latest - from + 1));
+    if (from <= latest) await new Promise((r) => setTimeout(r, LEDGER_PAUSE_MS));
+  }
 }
 async function indexHolders(tokenAddr) {        // single-flight, incremental, resumable; resolves to the summary
   const tok = String(tokenAddr || '').toLowerCase();
@@ -9039,33 +9064,32 @@ async function indexHolders(tokenAddr) {        // single-flight, incremental, r
     while (_ledgerRunning >= LEDGER_MAX_CONCURRENT) await new Promise((r) => setTimeout(r, 200));
     _ledgerRunning++;
     try {
-      const row = db.prepare('SELECT last_block, logs, first_block, status FROM holder_index WHERE token_addr=?').get(tok);
+      const row = ldb.prepare('SELECT last_block, logs, first_block, status FROM holder_index WHERE token_addr=?').get(tok);
       const watch = !!(row && row.status === 'ok' && row.last_block);   // a built ledger moving forward: its new transfers are news (Diamond Hands)
-      let from = row && row.last_block ? row.last_block + 1 : 0;
+      const from = row && row.last_block ? row.last_block + 1 : 0;
       let firstBlock = row && row.first_block != null ? row.first_block : null;
       const latest = parseInt(await _rpcSlow(() => rpc('eth_blockNumber', [])), 16);
       if (!Number.isFinite(latest)) throw new Error('the chain did not answer');
-      const hx = (n) => '0x' + n.toString(16);
-      /* Walk forward. The first window is the whole remaining range (a small token's entire history is one read);
-         when the node says the answer is too large the window is quartered and the same start retried; a small
-         answer lets it grow again. Every window is folded and persisted before the next is asked for. */
-      let window = Math.max(1, latest - from + 1), total = (row && row.logs) || 0, reads = 0;
-      while (from <= latest) {
-        const to = Math.min(latest, from + window - 1);
-        let out;
-        try { out = await _rpcSlow(() => rpc('eth_getLogs', [{ fromBlock: hx(from), toBlock: hx(to), address: tok, topics: [TRANSFER_TOPIC] }])); }
-        catch (e) {
-          if (TOO_MANY_RE.test(String((e && e.message) || '')) && window > 50) { window = Math.max(50, Math.floor(window / 4)); continue; }
-          throw e;
-        }
-        if (!Array.isArray(out)) throw new Error('the chain did not answer');
-        total += out.length; reads++;
-        if (total > LEDGER_MAX_LOGS) throw new Error('ledger too large');
-        firstBlock = ledgerApply(tok, out, to, firstBlock, watch, from);
-        from = to + 1;
-        if (out.length < 2500) window = Math.min(window * 2, Math.max(1, latest - from + 1));
-        if (from <= latest) await new Promise((r) => setTimeout(r, LEDGER_PAUSE_MS));
+      /* Diamond Hands behind the ledger (its mark is in app.db, the ledger in a file of its own: a restore that brought
+         back an older app.db, a power cut that kept the ledger's last batch and not app.db's). The Transfers in between
+         are read again and told to it alone, in ONE piece and before the ledger moves on: the hook reads a wallet's
+         balance as of the end of what it is handed, and that is where the ledger stands now. (Never more Transfers than
+         the ledger itself has folded, so they fit in one piece.) */
+      const seen = DH_COINS[tok] ? dhSeen(tok) : null;
+      if (seen != null && row && seen < row.last_block) {
+        const missed = [];
+        await ledgerWalk(tok, seen + 1, row.last_block, (out) => { for (const l of out) missed.push(l); });
+        db.exec('BEGIN');
+        try { dhTell(tok, missed, row.last_block); db.exec('COMMIT'); } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; }
+        console.log('[diamond] told of ' + missed.length + ' ' + DH_COINS[tok] + ' transfers it had not seen (blocks ' + (seen + 1) + ' to ' + row.last_block + ')');
       }
+      // every window is folded and persisted before the next is asked for
+      let total = (row && row.logs) || 0;
+      await ledgerWalk(tok, from, latest, (out, to, lo) => {
+        total += out.length;
+        if (total > LEDGER_MAX_LOGS) throw new Error('ledger too large');
+        firstBlock = ledgerApply(tok, out, to, firstBlock, watch, lo);
+      });
       let supplyErr = null;
       const supply = await _rpcSlow(() => totalSupply(tok)).catch((e) => { supplyErr = e; return null; });
       const decimals = await _rpcSlow(() => tokenDecimals(tok)).catch(() => null);
@@ -9073,18 +9097,18 @@ async function indexHolders(tokenAddr) {        // single-flight, incremental, r
       // limit, a timeout), the logs are saved and the summary waits; when there simply is no totalSupply() (a wallet,
       // a contract that is not a token), the empty summary is the truth and is cached like any other
       const transient = supplyErr && (isThrottle(supplyErr) || /rate|too many|cool|timed out|timeout|abort|fetch failed|unreachable|ECONN|http 5\d\d/i.test(String(supplyErr.message || supplyErr)));
-      if (supply == null && transient && !(db.prepare('SELECT supply FROM holder_index WHERE token_addr = ?').get(tok) || {}).supply) throw new Error('totalSupply() could not be read yet — the summary waits for it');
+      if (supply == null && transient && !(ldb.prepare('SELECT supply FROM holder_index WHERE token_addr = ?').get(tok) || {}).supply) throw new Error('totalSupply() could not be read yet — the summary waits for it');
       // the summary: who holds, how much of the supply, and whether the ledger adds up
-      const rows = db.prepare('SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND positive=1').all(tok);
+      const rows = ldb.prepare('SELECT wallet, balance FROM holder_balances WHERE token_addr=? AND positive=1').all(tok);
       // the zero address goes negative by design (a mint is a transfer FROM it); any other negative means the token
       // moves balances without emitting Transfer events, and the ledger cannot be trusted for it
-      const negative = db.prepare("SELECT COUNT(*) n FROM holder_balances WHERE token_addr=? AND substr(balance, 1, 1) = '-' AND wallet NOT IN (?, ?)").get(tok, ZERO_ADDR, DEAD_ADDR).n;
+      const negative = ldb.prepare("SELECT COUNT(*) n FROM holder_balances WHERE token_addr=? AND substr(balance, 1, 1) = '-' AND wallet NOT IN (?, ?)").get(tok, ZERO_ADDR, DEAD_ADDR).n;
       const holders = rows.filter((r) => r.wallet !== ZERO_ADDR && r.wallet !== DEAD_ADDR).map((r) => ({ wallet: r.wallet, bal: BigInt(r.balance) }));
       holders.sort((a, b) => (b.bal > a.bal ? 1 : b.bal < a.bal ? -1 : 0));
       const sup = supply != null && supply > 0n ? supply : null;
       const pctOf = (b) => (sup ? Number((b * 1000000n) / sup) / 10000 : null);
       const top = holders.slice(0, 25).map((h) => ({ address: h.wallet, pct: pctOf(h.bal) }));
-      db.prepare(`INSERT INTO holder_index (token_addr, last_block, first_block, holders, supply, decimals, logs, consistent, top_json, status, error, updated_at)
+      ldb.prepare(`INSERT INTO holder_index (token_addr, last_block, first_block, holders, supply, decimals, logs, consistent, top_json, status, error, updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,'ok',NULL,?)
         ON CONFLICT(token_addr) DO UPDATE SET last_block=excluded.last_block, first_block=COALESCE(holder_index.first_block, excluded.first_block), holders=excluded.holders,
           supply=COALESCE(excluded.supply, holder_index.supply), decimals=COALESCE(excluded.decimals, holder_index.decimals), consistent=excluded.consistent,
@@ -9095,8 +9119,8 @@ async function indexHolders(tokenAddr) {        // single-flight, incremental, r
       // a failed build keeps what it has (complete up to last_block — the next attempt resumes there) and the last good
       // summary if there was one; a token too large to ledger is remembered as such so the sweep does not retry it every minute
       const tooBig = /ledger too large/.test(String((e && e.message) || ''));
-      try { db.prepare(`INSERT INTO holder_index (token_addr, status, error, updated_at) VALUES (?,?,?,?) ON CONFLICT(token_addr) DO UPDATE SET error=excluded.error, status=CASE WHEN holder_index.status='ok' THEN 'ok' ELSE excluded.status END, updated_at=CASE WHEN excluded.status='too-big' THEN excluded.updated_at ELSE holder_index.updated_at END`).run(tok, tooBig ? 'too-big' : 'error', String((e && e.message) || e).slice(0, 200), now()); } catch {}
-      if (tooBig) { try { db.prepare('DELETE FROM holder_balances WHERE token_addr=?').run(tok); db.prepare('UPDATE holder_index SET last_block=0, logs=0 WHERE token_addr=?').run(tok); } catch {} }   // a partial ledger is worse than none
+      try { ldb.prepare(`INSERT INTO holder_index (token_addr, status, error, updated_at) VALUES (?,?,?,?) ON CONFLICT(token_addr) DO UPDATE SET error=excluded.error, status=CASE WHEN holder_index.status='ok' THEN 'ok' ELSE excluded.status END, updated_at=CASE WHEN excluded.status='too-big' THEN excluded.updated_at ELSE holder_index.updated_at END`).run(tok, tooBig ? 'too-big' : 'error', String((e && e.message) || e).slice(0, 200), now()); } catch {}
+      if (tooBig) { try { ldb.prepare('DELETE FROM holder_balances WHERE token_addr=?').run(tok); ldb.prepare('UPDATE holder_index SET last_block=0, logs=0 WHERE token_addr=?').run(tok); } catch {} }   // a partial ledger is worse than none
       throw e;
     } finally { _ledgerRunning--; }
   })();
@@ -9107,7 +9131,7 @@ async function indexHolders(tokenAddr) {        // single-flight, incremental, r
 /* What a request path calls: the ledger as it stands, refreshed when stale — waiting a bounded time for a
    first build so a scan can show the chain's count, and never blocking a page on a slow node. */
 async function ensureLedger(tok, opts = {}) {
-  try { const r = db.prepare('SELECT status, updated_at FROM holder_index WHERE token_addr=?').get(String(tok || '').toLowerCase()); if (r && r.status === 'too-big' && now() - r.updated_at < 864e5) return null; } catch {}   // once a day is enough to re-check a giant
+  try { const r = ldb.prepare('SELECT status, updated_at FROM holder_index WHERE token_addr=?').get(String(tok || '').toLowerCase()); if (r && r.status === 'too-big' && now() - r.updated_at < 864e5) return null; } catch {}   // once a day is enough to re-check a giant
   const cur = holderLedger(tok);
   const stale = !cur || now() - cur.at > (opts.freshMs != null ? opts.freshMs : LEDGER_FRESH_MS);
   if (!stale) return cur;
@@ -9165,13 +9189,13 @@ BOUGHT = BOUGHT_LIB.createBought({
   wallets: boughtWallets,
   followed: (uid, token) => { const coin = DH_COINS[String(token).toLowerCase()]; if (!coin) return []; return db.prepare('SELECT addr_enc FROM dh_follow WHERE user_id = ? AND token = ?').all(uid, coin).map((r) => String(decField(r.addr_enc) || '').toLowerCase()).filter((a) => /^0x[0-9a-f]{40}$/.test(a)); },
   refreshLedger: (t) => (DH_COINS[t] ? indexHolders(t) : ensureLedger(t, { wait: true, waitMs: 60000 })),
-  ledger: (t) => { const r = db.prepare('SELECT status, first_block, last_block, logs, consistent, decimals FROM holder_index WHERE token_addr = ?').get(t); return r ? { status: r.status, firstBlock: r.first_block, lastBlock: r.last_block, logs: r.logs || 0, consistent: r.consistent !== 0, decimals: r.decimals } : null; },
+  ledger: (t) => { const r = ldb.prepare('SELECT status, first_block, last_block, logs, consistent, decimals FROM holder_index WHERE token_addr = ?').get(t); return r ? { status: r.status, firstBlock: r.first_block, lastBlock: r.last_block, logs: r.logs || 0, consistent: r.consistent !== 0, decimals: r.decimals } : null; },
   /* the ledger's balance of some wallets, summed, and the block it is complete through (one synchronous read: ledgerApply writes
      both in one transaction) — what a verdict's held amount must equal (lib/bought.js ledgerCheck) */
   balances: (t, addrs) => {
-    const ix = db.prepare('SELECT last_block FROM holder_index WHERE token_addr = ?').get(t);
+    const ix = ldb.prepare('SELECT last_block FROM holder_index WHERE token_addr = ?').get(t);
     if (!ix || !(ix.last_block > 0)) return null;
-    const q = db.prepare('SELECT balance FROM holder_balances WHERE token_addr = ? AND wallet = ?');
+    const q = ldb.prepare('SELECT balance FROM holder_balances WHERE token_addr = ? AND wallet = ?');
     let wei = 0n;
     for (const a of addrs) { const r = q.get(t, String(a).toLowerCase()); if (r) wei += BigInt(r.balance); }
     return { wei, block: ix.last_block };
@@ -12501,19 +12525,28 @@ const MARKET_KEEP_ALL = process.env.MARKET_KEEP_ALL !== '0';
    step, never the server's). If the move cannot be finished, this start runs on the tables in app.db as before (mdb is
    db) and the next start tries again. A market.db that is there and cannot be opened stops the start: the old rows are
    never served in its place. */
-const MARKET_DB = require('./lib/marketdb.js');
-const mdb = (() => {
+const MARKET_DB = require('./lib/marketdb.js'), HOLDER_DB = require('./lib/holderdb.js');
+// the connection on a file of its own (open: the library's own; what: the words for the log)
+const ownFile = (LIB, open, tag, what) => {
   try {
-    const r = MARKET_DB.openMarketDb({ dir: DATA_DIR, app: db, from: path.join(DATA_DIR, 'app.db'), now: Date.now() });
-    if (r.moved) console.log('[market db] moved ' + r.moved.rows + ' rows of ' + r.moved.tables.length + ' tables into ' + MARKET_DB.FILE + ' in ' + Math.round(r.moved.ms / 1000) + ' s (' + Math.round((r.moved.bytes || 0) / 1048576) + ' MB), every row compared; the old tables in app.db are left as they were');
+    const r = open({ dir: DATA_DIR, app: db, from: path.join(DATA_DIR, 'app.db'), now: Date.now() });
+    if (r.moved) console.log('[' + tag + '] moved ' + r.moved.rows + ' rows of ' + r.moved.tables.length + ' tables into ' + LIB.FILE + ' in ' + Math.round(r.moved.ms / 1000) + ' s (' + Math.round((r.moved.bytes || 0) / 1048576) + ' MB), every row compared; the old tables in app.db are left as they were');
     return r.db;
   } catch (e) {
     if (!e.moved) throw e;
-    console.error('⚠️  [market db] the market tables could not be moved into ' + MARKET_DB.FILE + ' (' + e.message + '). This start keeps them in app.db; the next start tries again.');
+    console.error('⚠️  [' + tag + '] ' + what + ' could not be moved into ' + LIB.FILE + ' (' + e.message + '). This start keeps them in app.db; the next start tries again.');
     return db;
   }
-})();
+};
+const mdb = ownFile(MARKET_DB, MARKET_DB.openMarketDb, 'market db', 'the market tables');
 const MARKET_DB_FILE = path.join(DATA_DIR, mdb === db ? 'app.db' : MARKET_DB.FILE);   // where the market tables are at this start
+/* The holder ledger has a file of its own too (owner, 2026-12-29: "now start part 2 the holder ledger"; lib/holderdb.js):
+   data/holders.db, on a connection of its own (ldb), moved out of app.db once in the same way and with the same fallback.
+   Every statement on holder_index or holder_balances goes to ldb. What a batch of Transfers means to the members' side
+   (Diamond Hands, the "$100 bought" tape) is written to app.db in a transaction of its own: see ledgerApply. */
+const ldb = ownFile(HOLDER_DB, HOLDER_DB.openHolderDb, 'holder db', 'the holder ledger\'s tables');
+const HOLDER_DB_FILE = path.join(DATA_DIR, ldb === db ? 'app.db' : HOLDER_DB.FILE);
+const OWN_DBS = [...new Set([mdb, ldb])].filter((x) => x !== db);   // the connections on files of their own (none while a move is still to be done)
 const MKT = MD.createMarketData({
   db: mdb, now, keepAll: MARKET_KEEP_ALL, urls: MKT_URLS, outboundTake, fetchJson: MKT_HTTP.fetchJson, fetchImage: MKT_HTTP.fetchImage,
   // the chain node through the server's own reader (honest User-Agent, HTTP/2) on the shared pace; a log read weighs what it weighs there
@@ -12571,9 +12604,9 @@ const ADMIN_COLLECTED = MKT.ADMIN_DATASETS.map((d) => Object.assign({ time: { mk
     cols: [['token_addr', 'Token'], ['pair_addr', 'Pair'], ['symbol', 'Symbol'], ['name', 'Name'], ['brand', 'Brand (JSON)'], ['first_price', 'First price'], ['first_mc', 'First market cap'], ['first_seen_at', 'First seen'], ['qual_mc', 'Qualifying market cap'], ['qual_at', 'Qualified at'], ['peak_price', 'Peak price'], ['peak_mc', 'Peak market cap'], ['peak_at', 'Peak at'], ['cur_price', 'Price'], ['cur_mc', 'Market cap'], ['cur_liq', 'Liquidity'], ['cur_pc24', 'Change 24 h %'], ['cur_holders', 'Holders'], ['cur_health', 'Health'], ['last_seen_at', 'Last seen']] },
   { id: 'runner_snaps', group: 'Scanner and radar', title: 'Best Runners price points', description: 'The time series behind the runners\' trailing baselines.', table: 'runner_snaps', time: 'at', q: ['token_addr'],
     cols: [['token_addr', 'Token'], ['at', 'At'], ['price', 'Price']] },
-  { id: 'holder_index', group: 'Holder ledger', title: 'Holder ledger — tokens', description: 'Each token\'s on-chain holder ledger (Transfer logs folded into balances): the count, the supply, the 25 largest balances.', table: 'holder_index', time: 'updated_at', q: ['token_addr', 'status'],
+  { id: 'holder_index', group: 'Holder ledger', db: ldb, title: 'Holder ledger — tokens', description: 'Each token\'s on-chain holder ledger (Transfer logs folded into balances): the count, the supply, the 25 largest balances.', table: 'holder_index', time: 'updated_at', q: ['token_addr', 'status'],
     cols: [['token_addr', 'Token'], ['last_block', 'Complete to block'], ['first_block', 'First block'], ['holders', 'Holders'], ['supply', 'Supply (raw)'], ['decimals', 'Decimals'], ['logs', 'Transfers folded'], ['consistent', 'Consistent'], ['top_json', 'Largest balances (JSON)'], ['status', 'Status'], ['error', 'Last error'], ['updated_at', 'Updated']] },
-  { id: 'holder_balances', group: 'Holder ledger', title: 'Holder ledger — balances', description: 'Public on-chain balances, per token and holding address, from the token\'s own Transfer logs. Not linked to any member.', table: 'holder_balances', time: null, q: ['token_addr'],
+  { id: 'holder_balances', group: 'Holder ledger', db: ldb, title: 'Holder ledger — balances', description: 'Public on-chain balances, per token and holding address, from the token\'s own Transfer logs. Not linked to any member.', table: 'holder_balances', time: null, q: ['token_addr'],
     cols: [['token_addr', 'Token'], ['address', 'Holding address (public chain data)', 'wallet'], ['balance', 'Balance (raw)'], ['positive', 'Above zero']] },
   /* $GWC's whole history beside the members whose wallets made it (owner, 2026-12-13): the public Transfers the tape keeps, matched
      when this page is opened against the wallets linked now and the wallets locked in at the freeze. Nothing new is stored. */
@@ -16629,14 +16662,15 @@ function adminOverview() {
       .sort((a, b) => b.at - a.at).slice(0, 10);
   } catch {}
   let dbBytes = null; try { dbBytes = fs.statSync(path.join(DATA_DIR, 'app.db')).size; } catch {}
-  let marketDbBytes = null; if (mdb !== db) { try { marketDbBytes = fs.statSync(MARKET_DB_FILE).size; } catch {} }   // market data's own file (null while it is still in app.db)
+  const ownBytes = (x, f) => { if (x === db) return null; try { return fs.statSync(f).size; } catch { return null; } };   // a file of its own (null while its tables are still in app.db)
+  const marketDbBytes = ownBytes(mdb, MARKET_DB_FILE), holderDbBytes = ownBytes(ldb, HOLDER_DB_FILE);
   return {
     members: { total: one('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL').n, joinedLast7Days: one('SELECT COUNT(*) n FROM users WHERE system = 0 AND deleted_at IS NULL AND created_at > ?', t - 7 * DAY_MS).n, latest },
     invites: { memberUnused: count('member', 'unused'), memberPending: count('member', 'pending'), memberUsed: count('member', 'used'), seedCodes: count('seed', 'unused') + count('seed', 'pending') + count('seed', 'used'), seedCodesOpen: seedCodesOpen(), perMember: INVITE_GRANT, adminUnused: count('admin', 'unused'), adminPending: count('admin', 'pending'), adminUsed: count('admin', 'used') },
     reports: { open: one('SELECT COUNT(*) n FROM reports WHERE resolved_at IS NULL').n },
     server: { node: process.version, commit: BOOT_COMMIT, checkoutCommit: gitCommit(), startedAt: BOOT_AT, uptimeSeconds: Math.round((Date.now() - BOOT_AT) / 1000), health: healthCheck() },
     bought: (() => { try { return boughtAdmin(); } catch (e) { return { error: e.message }; } })(),   // "$100 bought": the tapes, the verdicts, the switch's counts (no member named)
-    storage: { dbBytes, marketDbBytes, marketHistoryCopy: MARKET_COPY_ON ? (marketCopyLast || { at: null, why: 'not run yet since the server started' }) : null, keySource: DATA_KEY_SOURCE, keyBesideDatabase: DATA_KEY_SOURCE === 'data-dir' || DATA_KEY_SOURCE === 'file-same-volume', backupDir: BACKUP_DIR, backupsOutsideDataDir: BACKUP_OFF_VOLUME, backupsKept: BACKUP_KEEP, backups, keys: keyStatus() },
+    storage: { dbBytes, marketDbBytes, holderDbBytes, marketHistoryCopy: MARKET_COPY_ON ? (marketCopyLast || { at: null, why: 'not run yet since the server started' }) : null, holderCopy: HOLDER_COPY_ON ? (holderCopyLast || { at: null, why: 'not run yet since the server started' }) : null, keySource: DATA_KEY_SOURCE, keyBesideDatabase: DATA_KEY_SOURCE === 'data-dir' || DATA_KEY_SOURCE === 'file-same-volume', backupDir: BACKUP_DIR, backupsOutsideDataDir: BACKUP_OFF_VOLUME, backupsKept: BACKUP_KEEP, backups, keys: keyStatus() },
   };
 }
 /* Remove a post the way its author could, plus what an author cannot: a Send Call post is permanent, so
@@ -23687,7 +23721,7 @@ server.maxRequestsPerSocket = 0;   // unlimited keep-alive requests per connecti
 // sustained writes; PASSIVE never blocks writers. On shutdown we do a TRUNCATE checkpoint for a clean file.
 const walTimer = setInterval(() => {
   try { db.exec('PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;'); } catch {}
-  if (mdb !== db) { try { mdb.exec('PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;'); } catch {} }
+  for (const x of OWN_DBS) { try { x.exec('PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;'); } catch {} }
   // sweep stale rate-limit buckets so the map can't grow unbounded with one entry per IP/user over time
   const cutoff = now() - 3600000; // older than an hour, and past its own window (a day-long limit keeps its count all day)
   for (const [k, b] of buckets) if (b.t < cutoff && now() - b.t > (b.w || 0)) buckets.delete(k);
@@ -23732,38 +23766,54 @@ const MARKET_COPY_DIR = process.env.MARKET_COPY_DIR || path.join(BACKUP_DIR, 'ma
 const MARKET_COPY_FILE = path.join(MARKET_COPY_DIR, MCOPY.FILE);
 const MARKET_COPY_ON = MARKET_KEEP_ALL && process.env.MARKET_COPY !== '0' && (process.env.NODE_ENV !== 'test' || process.env.MARKET_COPY === '1');
 const MARKET_COPY_EVERY_MS = 6 * 3600e3, MARKET_COPY_FIRST_MS = Number(process.env.MARKET_COPY_FIRST_MS) || 10 * 60e3;
-let marketCopyRunning = false, marketCopyLast = null, marketCopyThread = null;
-function marketCopyOffThread() {
+/* THE HOLDER LEDGER'S BACKUP is a second file in that folder, holders.sqlite (lib/holderdb.js syncHolderCopy), on the same
+   turn: the ledger left the daily copy with its tables (data/holders.db), and it is public chain data like the market
+   history, so the scrub and the key rotation leave this file alone too. Only the tokens whose ledger moved since the last
+   run are written again. On whenever the ledger has its file (HOLDER_COPY=0 switches it off); never under test unless
+   HOLDER_COPY=1. */
+const HOLDER_COPY_FILE = path.join(MARKET_COPY_DIR, HOLDER_DB.COPY_FILE);
+const HOLDER_COPY_ON = ldb !== db && process.env.HOLDER_COPY !== '0' && (process.env.NODE_ENV !== 'test' || process.env.HOLDER_COPY === '1');
+const COPIES_ON = MARKET_COPY_ON || HOLDER_COPY_ON;
+let marketCopyRunning = false, marketCopyLast = null, holderCopyLast = null, copyThread = null;
+// one copy's run on a thread of its own: fn is the library's function, data what it is handed
+function copyOffThread(lib, fn, data) {
   const failed = (why) => ({ ok: false, why, tables: [], added: 0, ms: 0 });
-  const src = "'use strict';\nconst { parentPort, workerData: w } = require('node:worker_threads');\nparentPort.postMessage(require(w.lib).syncMarketCopy(w));";
+  const src = "'use strict';\nconst { parentPort, workerData: w } = require('node:worker_threads');\nparentPort.postMessage(require(w.lib)[w.fn](w));";
   return new Promise((ok) => {
     let w;
-    try { w = new Worker(src, { eval: true, workerData: { lib: path.join(__dirname, 'lib', 'marketcopy.js'), from: MARKET_DB_FILE, to: MARKET_COPY_FILE, now: now(), restMs: 15 } }); }
+    try { w = new Worker(src, { eval: true, workerData: Object.assign({ lib: path.join(__dirname, 'lib', lib), fn }, data) }); }
     catch (e) { return ok(failed('the copy thread could not be started (' + ((e && e.message) || e) + ')')); }
-    marketCopyThread = w;
+    copyThread = w;
     w.once('message', ok);
     w.once('error', (e) => ok(failed('the copy thread stopped (' + ((e && e.message) || e) + ')')));
-    w.once('exit', (code) => { marketCopyThread = null; ok(failed('the copy thread stopped without an answer (' + code + ')')); });
+    w.once('exit', (code) => { copyThread = null; ok(failed('the copy thread stopped without an answer (' + code + ')')); });
   });
 }
-/* It takes its turn with the daily snapshot and the key work (withKeyLock): those end in a checkpoint that waits for every
+/* They take their turn with the daily snapshot and the key work (withKeyLock): those end in a checkpoint that waits for every
    reader of the database, and this thread is one. */
 function marketCopy() {
   if (marketCopyRunning) return Promise.resolve(null);
   marketCopyRunning = true;
   return withKeyLock(marketCopyNow).finally(() => { marketCopyRunning = false; });
 }
-async function marketCopyNow() {
+// why the copies' folder cannot be written to yet, or null
+function copyFolderWhy() {
   // the folder of the dailies is the snapshot's to make (it carries the marker that says whose backups these are): until it has, wait
-  if (!process.env.MARKET_COPY_DIR && !fs.existsSync(BACKUP_DIR)) return (marketCopyLast = { at: now(), ok: false, why: 'the backup folder is not there yet' });
+  if (!process.env.MARKET_COPY_DIR && !fs.existsSync(BACKUP_DIR)) return 'the backup folder is not there yet';
   // and, like the snapshot, it writes only into this database's own backup folder
-  if (!process.env.MARKET_COPY_DIR && !KEYLIB.backupMarkerOk(BACKUP_DIR, KEYLIB.getMeta(db, 'backup_marker'), KEYLIB.getMeta(db, 'db_id'), DATA_DIR)) return (marketCopyLast = { at: now(), ok: false, why: 'the backup folder is not this database\'s' });
-  try { fs.mkdirSync(MARKET_COPY_DIR, { recursive: !!process.env.MARKET_COPY_DIR, mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') return (marketCopyLast = { at: now(), ok: false, why: 'its folder could not be made (' + (e.code || e.message) + ')' }); }
-  // the first copy is about as large as the database: room for it and the site's own headroom, or it does not start
-  try {
-    if (!fs.existsSync(MARKET_COPY_FILE)) { const st = fs.statfsSync(MARKET_COPY_DIR); if (st.bavail * st.bsize < fs.statSync(MARKET_DB_FILE).size + DISK_SAFETY_MARGIN) { console.warn('[market copy] skipped: not enough free space for the first copy'); return (marketCopyLast = { at: now(), ok: false, why: 'not enough free space for the first copy' }); } }
-  } catch {}
-  const r = await marketCopyOffThread();
+  if (!process.env.MARKET_COPY_DIR && !KEYLIB.backupMarkerOk(BACKUP_DIR, KEYLIB.getMeta(db, 'backup_marker'), KEYLIB.getMeta(db, 'db_id'), DATA_DIR)) return 'the backup folder is not this database\'s';
+  try { fs.mkdirSync(MARKET_COPY_DIR, { recursive: !!process.env.MARKET_COPY_DIR, mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') return 'its folder could not be made (' + (e.code || e.message) + ')'; }
+  return null;
+}
+// the first copy is about as large as what it copies: room for it and the site's own headroom, or it does not start
+const firstCopyFits = (copy, source) => { try { if (fs.existsSync(copy)) return true; const st = fs.statfsSync(path.dirname(copy)); return st.bavail * st.bsize >= fs.statSync(source).size + DISK_SAFETY_MARGIN; } catch { return true; } };
+async function marketCopyNow() {
+  const why = copyFolderWhy();
+  if (HOLDER_COPY_ON) await holderCopyNow(why);
+  if (!MARKET_COPY_ON) return null;
+  if (why) return (marketCopyLast = { at: now(), ok: false, why });
+  if (!firstCopyFits(MARKET_COPY_FILE, MARKET_DB_FILE)) { console.warn('[market copy] skipped: not enough free space for the first copy'); return (marketCopyLast = { at: now(), ok: false, why: 'not enough free space for the first copy' }); }
+  const r = await copyOffThread('marketcopy.js', 'syncMarketCopy', { from: MARKET_DB_FILE, to: MARKET_COPY_FILE, now: now(), restMs: 15 });
   try { fs.chmodSync(MARKET_COPY_FILE, 0o600); } catch {}
   marketCopyLast = { at: now(), ok: !!r.ok, why: r.why || null, firstRun: !!r.firstRun, added: r.added || 0, ms: r.ms || 0, bytes: r.bytes == null ? null : r.bytes, check: r.check || null,
     tables: (r.tables || []).map((t) => ({ name: t.name, live: t.live == null ? null : t.live, copy: t.copy == null ? null : t.copy, added: t.added || 0, whole: !!t.whole, ok: t.ok !== false })) };
@@ -23771,7 +23821,17 @@ async function marketCopyNow() {
   else console.error('[market copy] not complete: ' + (r.why || 'no reason given'));
   return marketCopyLast;
 }
-if (MARKET_COPY_ON) {
+async function holderCopyNow(why) {
+  if (!why && !firstCopyFits(HOLDER_COPY_FILE, HOLDER_DB_FILE)) why = 'not enough free space for the first copy';
+  if (why) return (holderCopyLast = { at: now(), ok: false, why });
+  const r = await copyOffThread('holderdb.js', 'syncHolderCopy', { from: HOLDER_DB_FILE, to: HOLDER_COPY_FILE });
+  try { fs.chmodSync(HOLDER_COPY_FILE, 0o600); } catch {}
+  holderCopyLast = { at: now(), ok: !!r.ok, why: r.why || null, firstRun: !!r.firstRun, tokens: r.tokens || 0, added: r.added || 0, mended: r.mended || 0, ms: r.ms || 0, bytes: r.bytes == null ? null : r.bytes, check: r.check || null };
+  if (!r.ok) console.error('[holder copy] not complete: ' + (r.why || 'no reason given'));
+  else if (r.firstRun || r.tokens || r.mended) console.log('[holder copy] ' + (r.firstRun ? 'first copy: ' : '') + (r.tokens || 0) + ' tokens brought up to date (' + (r.added || 0) + ' balances written) in ' + Math.round((r.ms || 0) / 1000) + ' s' + (r.bytes ? ', ' + Math.round(r.bytes / 1048576) + ' MB' : '') + (r.check ? ', file check ' + r.check : ''));
+  return holderCopyLast;
+}
+if (COPIES_ON) {
   setTimeout(() => { marketCopy().catch(() => {}); }, MARKET_COPY_FIRST_MS).unref();   // after the first snapshot and the key check
   setInterval(() => { marketCopy().catch(() => {}); }, MARKET_COPY_EVERY_MS).unref();
 }
@@ -23838,6 +23898,7 @@ function keyFiles() {
       }
       if (!n.isFile() || /-(shm|journal)$|\.part$/.test(n.name)) continue;
       if (path.resolve(p) === path.resolve(MARKET_COPY_FILE)) continue;   // the market history's own copy, and only that one file: public market tables, nothing encrypted (lib/marketcopy.js refuses to write it if it holds anything else)
+      if (path.resolve(p) === path.resolve(HOLDER_COPY_FILE)) continue;   // and the holder ledger's: the ledger's two tables of public chain data, nothing encrypted (lib/holderdb.js refuses the same way)
       // a -wal beside nothing (its database gone) can still hold pages of an old copy: it holds drops until removed
       if (/-wal$/.test(n.name)) { try { if (fs.statSync(p).size > 0 && !fs.existsSync(p.slice(0, -4))) blocked.push({ path: p, why: 'a write-ahead log with no database beside it — it may hold pages of an old copy; remove it' }); } catch {} continue; }
       const sq = keyIsSqlite(p);
@@ -24161,7 +24222,7 @@ async function snapshotDbNow() {
     await sqliteBackup(db, tmp, { rate: 256 });
     await scrubOffThread('scrubCopy', tmp);
     fs.renameSync(tmp, f);
-    if (MARKET_COPY_ON) setTimeout(() => { marketCopy().catch(() => {}); }, 60e3).unref();   // the history's own copy is never older than the newest daily (it takes its turn after this)
+    if (COPIES_ON) setTimeout(() => { marketCopy().catch(() => {}); }, 60e3).unref();   // the two copies of their own are never older than the newest daily (they take their turn after this)
     const all = fs.readdirSync(BACKUP_DIR).filter(n => /^app-\d{4}-\d{2}-\d{2}\.db$/.test(n)).sort();
     const keep = backupKeepSet(all, BACKUP_KEEP, BACKUP_KEEP_MONTHS);
     for (const n of all) if (!keep.has(n)) { try { fs.unlinkSync(path.join(BACKUP_DIR, n)); } catch {} }
@@ -24868,8 +24929,8 @@ uploadSweepTimer.unref();
 let shuttingDown = false, dbClosed = false;
 function closeDb() {
   if (dbClosed) return; dbClosed = true;
-  try { if (marketCopyThread) marketCopyThread.terminate(); } catch {}   // a reader of the market tables: the checkpoint below would wait for it (its file is left whole: an unfinished chunk is rolled back when it is next opened)
-  if (mdb !== db) { try { mdb.exec('PRAGMA wal_checkpoint(TRUNCATE);'); mdb.close(); } catch (e) { console.error('market db close error', e); } }
+  try { if (copyThread) copyThread.terminate(); } catch {}   // a reader of the market tables or the ledger: the checkpoint below would wait for it (its file is left whole: an unfinished chunk is rolled back when it is next opened)
+  for (const x of OWN_DBS) { try { x.exec('PRAGMA wal_checkpoint(TRUNCATE);'); x.close(); } catch (e) { console.error('db close error (a file of its own)', e); } }
   try { db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); db.close(); } catch (e) { console.error('db close error', e); }
 }
 function shutdown(signal) {

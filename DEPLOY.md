@@ -6,8 +6,9 @@ This app is a **single long-running Node process** backed by an on-disk SQLite d
 - **Node ≥ 24 required** (`node:sqlite` / `DatabaseSync`). On 24 it works flag-free; on 22.5–23.x it exists only
   behind `--experimental-sqlite`, so pin **Node 24** to keep `node server.js` simple. (`npm start` and the systemd
   unit below pass `--disable-warning=ExperimentalWarning` to silence the harmless "SQLite is experimental" line.)
-- **State lives on local disk** — the DB (`data/app.db` + WAL), the public market data in a file of its own beside it
-  (`data/market.db` + WAL, `lib/marketdb.js`) and user uploads (`data/uploads/`).
+- **State lives on local disk** — the DB (`data/app.db` + WAL), the public market data and the on-chain holder
+  ledger in files of their own beside it (`data/market.db` and `data/holders.db`, each + WAL; `lib/marketdb.js`,
+  `lib/holderdb.js`) and user uploads (`data/uploads/`).
   So it needs **one instance with a persistent volume**, *not* serverless functions and *not*
   multiple auto-scaled instances sharing nothing. (See **Scaling to millions** at the bottom.)
 - It speaks **plain HTTP**; TLS is terminated by a reverse proxy / platform in front of it.
@@ -388,8 +389,9 @@ is then deleted from the ring, so a copy stops opening anything soon after it is
   - the **data key** every `KEY_ROTATE_HOURS` (24). The site stays up: the live database is re-encrypted in small
     batches, checkpointed to the disk and compacted (`secure_delete` is on, so old ciphertext is zeroed), then every
     backup file — every SQLite file anywhere under `BACKUP_DIR` (found by its header, so a copy in a subfolder or
-    named `.sqlite` counts; the one exception is `market-history/market-history.sqlite`, the public market
-    history's own copy, which holds nothing encrypted: README → Backups) and any file or folder in `KEY_ROTATE_EXTRA_DBS` — is rewritten
+    named `.sqlite` counts; the two exceptions are `market-history/market-history.sqlite` and
+    `market-history/holders.sqlite`, the public market history's and the holder ledger's own copies, which hold
+    nothing encrypted: README → Backups) and any file or folder in `KEY_ROTATE_EXTRA_DBS` — is rewritten
     under the new key on a copy, checked value by value, and renamed into place with its old date;
   - the **index key** (the lookups by email, wallet and IP) every `IDX_ROTATE_DAYS` (7), at `KEY_ROTATE_HOUR` (4,
     server time). A stored index is moved without knowing what it indexes, so IP limits and one-claim-per-wallet rules
@@ -507,8 +509,10 @@ nearly full can leave the new process paged out and silent.
   (`market-history/market-history.sqlite`, every row, public market tables only): once the server has started on
   the restored database (it makes `data/market.db` at that start), stop it again and run
   `node scripts/market-history.mjs restore data/market.db <backups>/market-history/market-history.sqlite --yes`, then
-  start. Copy that file off-box with the dailies. When you move the whole site to another box (server stopped), copy
-  `data/market.db` beside `data/app.db`: it is the market data as it is, and needs no restore step.
+  start. The holder ledger's copy is beside it (`market-history/holders.sqlite`): with the server stopped, copy it
+  to `data/holders.db` (the site opens it as it is; without it each token's ledger is built again from the chain).
+  Copy both files off-box with the dailies. When you move the whole site to another box (server stopped), copy
+  `data/market.db` and `data/holders.db` beside `data/app.db`: they are the data as it is, and need no restore step.
 
 ## What's already built in (performance)
 
