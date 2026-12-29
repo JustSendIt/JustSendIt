@@ -564,7 +564,7 @@ CREATE TABLE IF NOT EXISTS call_price_samples (
   at INTEGER NOT NULL,
   price REAL NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_cps_token_at ON call_price_samples(token_addr, at);
+-- (token_addr, at) is this table's unique key: lib/onerow.js
 CREATE TABLE IF NOT EXISTS call_hops (
   call_id INTEGER NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -771,7 +771,7 @@ CREATE TABLE IF NOT EXISTS runner_snaps (
   at         INTEGER NOT NULL,
   price      REAL NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_runner_snaps ON runner_snaps(token_addr, at);
+-- (token_addr, at) is this table's unique key: lib/onerow.js
 CREATE TABLE IF NOT EXISTS uploads (
   name       TEXT PRIMARY KEY,                       -- the /uploads filename
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1366,6 +1366,10 @@ CREATE INDEX IF NOT EXISTS idx_runner_snaps_at ON runner_snaps(at);            -
 CREATE INDEX IF NOT EXISTS idx_notif_actor ON notifications(user_id, actor_id, created_at); -- notifyOnce dedupe + per-actor flood cap
 CREATE INDEX IF NOT EXISTS idx_pe_created ON points_events(created_at);         -- the Biggest Sender week window scans by time, not by user
 `);
+/* One row per thing, kept by the database itself (owner, 2026-12-29: "make sure the database checks for duplicate data
+   before inputting it"): the few tables whose only key was a row number get a unique one on what a row is. */
+const ONE_ROW = require('./lib/onerow.js');
+ONE_ROW.guard(db, ONE_ROW.APP, (m) => console.error(m));
 // idx_hops_call duplicated call_hops' own PRIMARY KEY index — pure write overhead, so drop the one already on disk
 try { db.exec('DROP INDEX IF EXISTS idx_hops_call'); } catch {}
 // idx_comm_token duplicated communities.token_addr's own UNIQUE NOCASE index and served no read: drop it wherever it was made
@@ -3877,11 +3881,10 @@ function walletReadStoppedNotify(uid, w, checkpointed) {
   notify(uid, '💼', 'The read of ' + (n.label || 'one of your wallets') + ' stopped part-way — the chain node kept refusing it. ' + (checkpointed ? 'Open the tracker and it goes on from where it stopped.' : 'Open the tracker to start it again.'), 'tracker', null, n.href);
   return true;
 }
-/* A finished history, serialized once and compressed once per encoding — a warm answer costs a write, not a
-   re-encode of megabytes. How long ago the chain was read rides in a header. */
-function sendWalletHistory(res, entry) {
-  if (!entry.json) entry.json = JSON.stringify(entry.v);
-  const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS, 'X-Read-Age-Ms': String(Math.max(0, now() - ((entry.v && entry.v.readAt) || entry.at))) };
+/* A finished answer ({ json, enc: {} }), written as text once and compressed once per encoding: a warm answer costs a
+   write, not a re-encode (megabytes for a wallet's history, 3 to 10 ms of the one thread for a market table). */
+function sendOnce(res, entry, headers) {
+  const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', ...SEC_HEADERS, ...headers };
   let data = entry.json;
   const enc = res._enc === 'br' ? 'br' : res._gzip ? 'gzip' : null;
   if (enc && Buffer.byteLength(data) > 1024) {
@@ -3890,6 +3893,22 @@ function sendWalletHistory(res, entry) {
   }
   res.writeHead(200, h);
   res.end(data);
+}
+// a wallet's history: how long ago the chain was read rides in a header
+function sendWalletHistory(res, entry) {
+  if (!entry.json) entry.json = JSON.stringify(entry.v);
+  sendOnce(res, entry, { 'X-Read-Age-Ms': String(Math.max(0, now() - ((entry.v && entry.v.readAt) || entry.at))) });
+}
+/* Market Data's tables are the same for every visitor, so one finished answer serves them all: made again when the
+   collectors have written something new (MKT.ver) and after 3 seconds at the latest, however many people are reading. */
+const MKT_SHARED = new Map(), MKT_SHARED_MS = 3000, MKT_SHARED_MAX = 64;
+const MKT_SAME = new Set(['chains', 'chain', 'tokens', 'new-pools', 'status', 'rwa', 'heatmap', 'movers'].map((x) => '/api/market/' + x));
+function mktSharedGet(key) { const hit = MKT_SHARED.get(key); return hit && now() - hit.at < MKT_SHARED_MS && hit.ver === MKT.ver() ? hit : null; }
+function mktSharedPut(key, body) {
+  const entry = { at: now(), ver: MKT.ver(), json: jsonText(body), enc: {} };
+  MKT_SHARED.delete(key); if (MKT_SHARED.size >= MKT_SHARED_MAX) MKT_SHARED.delete(MKT_SHARED.keys().next().value);
+  MKT_SHARED.set(key, entry);
+  return entry;
 }
 /* The saved history plus a newly read window: everything from `readFrom` on is what the window holds (the saved rows
    there are dropped first — a reorg could have changed them), everything before it is kept as saved. One row per
@@ -6681,7 +6700,7 @@ function recordRunners(pairs) {
         db.prepare('UPDATE runner_tokens SET pair_addr=COALESCE(?,pair_addr), symbol=?, name=?, brand=COALESCE(?,brand), first_price=COALESCE(first_price,?), first_mc=COALESCE(first_mc,?), peak_price=?, peak_at=COALESCE(?,peak_at), peak_mc=?, qual_mc=COALESCE(qual_mc,?), qual_at=COALESCE(qual_at,?), cur_price=?, cur_mc=?, cur_liq=?, cur_pc24=?, cur_holders=?, cur_health=?, last_seen_at=? WHERE token_addr=?')
           .run(pair, sym, name, brand, basePrice, baseMc, peak, peakAt, peakMc, qMc, qMc != null ? now() : null, price, mc, liq, pc24, holders, health, now(), tok);
       }
-      if (trustworthy) { const last = db.prepare('SELECT MAX(at) a FROM runner_snaps WHERE token_addr=?').get(tok).a || 0; if (now() - last >= RUNNER_SNAP_INTERVAL) db.prepare('INSERT INTO runner_snaps (token_addr, at, price) VALUES (?,?,?)').run(tok, now(), price); }
+      if (trustworthy) { const last = db.prepare('SELECT MAX(at) a FROM runner_snaps WHERE token_addr=?').get(tok).a || 0; if (now() - last >= RUNNER_SNAP_INTERVAL) db.prepare('INSERT INTO runner_snaps (token_addr, at, price) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(tok, now(), price); }
     } catch {}
   }
 }
@@ -6699,7 +6718,7 @@ async function refreshRunners() {
       const oldPeak = ex.peak_price || 0, peak = trustworthy ? Math.max(oldPeak, m.price) : oldPeak, peakAt = peak > oldPeak ? now() : null;
       db.prepare('UPDATE runner_tokens SET first_price=COALESCE(first_price,?), cur_price=?, cur_mc=?, cur_liq=?, cur_pc24=?, peak_price=?, peak_at=COALESCE(?,peak_at), last_seen_at=? WHERE token_addr=?')
         .run(trustworthy ? m.price : null, m.price, m.mc != null ? m.mc : null, m.liq != null ? m.liq : null, m.pc24 != null ? m.pc24 : null, peak, peakAt, now(), tok);
-      if (trustworthy) { const last = db.prepare('SELECT MAX(at) a FROM runner_snaps WHERE token_addr=?').get(tok).a || 0; if (now() - last >= RUNNER_SNAP_INTERVAL) db.prepare('INSERT INTO runner_snaps (token_addr, at, price) VALUES (?,?,?)').run(tok, now(), m.price); }
+      if (trustworthy) { const last = db.prepare('SELECT MAX(at) a FROM runner_snaps WHERE token_addr=?').get(tok).a || 0; if (now() - last >= RUNNER_SNAP_INTERVAL) db.prepare('INSERT INTO runner_snaps (token_addr, at, price) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(tok, now(), m.price); }
     }
   }
   try { db.prepare('DELETE FROM runner_snaps WHERE at < ?').run(now() - RUNNER_SNAP_MAX_AGE); } catch {}
@@ -13606,9 +13625,9 @@ const CSP_ARCADE_FRAME = CSP.replace("frame-ancestors 'none'", "frame-ancestors 
    is exempt (res._rawImg): its callers are programs, not visitors' browsers. */
 const CDN_IMG_JSON = /"(https:\/\/(?:cdn|dd)\.dexscreener\.com\/[^"\\\s<>]{1,400})"/g;
 const viaImgProxy = (u) => '/api/img?u=' + encodeURIComponent(u);
+const jsonText = (body, rawImg) => { const t = typeof body === 'string' ? body : JSON.stringify(body); return !rawImg && typeof t === 'string' && t.includes('dexscreener.com/') ? t.replace(CDN_IMG_JSON, (m, u) => JSON.stringify(viaImgProxy(u))) : t; };
 function send(res, code, body, headers = {}) {
-  let data = typeof body === 'string' ? body : JSON.stringify(body);
-  if (!res._rawImg && typeof data === 'string' && data.includes('dexscreener.com/')) data = data.replace(CDN_IMG_JSON, (m, u) => JSON.stringify(viaImgProxy(u)));
+  let data = jsonText(body, res._rawImg);
   // API/JSON responses must never be cached (they carry private, per-session data), and never listed by a search
   // engine as pages of their own: robots.txt lets crawlers fetch the public JSON the pages render from, and this
   // header is what keeps those URLs out of the results (see the /api/ header in the router, which covers the rest).
@@ -14367,6 +14386,16 @@ function deleteUpload(name, ownerId) {
 // (small legacy/compressed path — saveMedia). Returns the bare filename to store in posts.image.
 // every extension /api/upload can store, derived from UPLOAD_KINDS so the two lists cannot drift (F015 shipped a memo that could be uploaded but never posted)
 const UPLOAD_EXT_RE = new RegExp('^[0-9a-f]{24}\\.(' + [...new Set(Object.values(UPLOAD_KINDS).map((k) => k.ext))].join('|') + ')$');
+/* A double tap, or a phone that sends the same request again on a weak signal: the same member, the same words, in the same
+   place, moments apart. That is one post (or comment), so the second is answered with the first one's row: nothing is
+   saved twice, nothing is paid twice and nobody is told twice. A post with a picture needs no help here (an upload backs
+   one post at most: the claim below), and the same words said again later are a new post, as they should be. Called with
+   no await between it and the INSERT, so two requests cannot both pass. */
+const SAME_AGAIN_MS = 15000;
+const samePost = (uid, text, image, { board = null, cid = null, sid = null, priv = 0 } = {}) => image || !text ? null : db.prepare(`SELECT * FROM posts WHERE user_id = ? AND created_at > ? AND text = ? AND image IS NULL AND board IS ? AND community_id IS ? AND squad_id IS ?
+  AND private = ? AND call_id IS NULL AND via_app IS NULL ORDER BY id DESC LIMIT 1`).get(uid, now() - SAME_AGAIN_MS, text, board, cid, sid, priv) || null;
+const sameComment = (uid, postId, text) => db.prepare('SELECT id FROM comments WHERE post_id = ? AND user_id = ? AND created_at > ? AND text = ? ORDER BY id DESC LIMIT 1').get(postId, uid, now() - SAME_AGAIN_MS, text) || null;
+const sameHopComment = (uid, callId, hopperId, text) => db.prepare('SELECT id FROM hop_comments WHERE call_id = ? AND hopper_id = ? AND user_id = ? AND created_at > ? AND text = ? ORDER BY id DESC LIMIT 1').get(callId, hopperId, uid, now() - SAME_AGAIN_MS, text) || null;
 function resolvePostMedia(image, userId) {
   if (!image || typeof image !== 'string') return null;
   if (image.startsWith('/uploads/')) {
@@ -18377,7 +18406,7 @@ async function refreshCalls() {
        Crediting below uses min(spot, median) and pauses while spot runs more than PRICE_MAX_SPIKE× above it. */
     const medians = {};
     try {
-      const ins = db.prepare('INSERT INTO call_price_samples (token_addr, at, price) VALUES (?,?,?)');
+      const ins = db.prepare('INSERT INTO call_price_samples (token_addr, at, price) VALUES (?,?,?) ON CONFLICT DO NOTHING');
       for (const tk of Object.keys(byToken)) if (byToken[tk].price > 0) ins.run(tk, t, byToken[tk].price);
       db.prepare('DELETE FROM call_price_samples WHERE at < ?').run(t - CALL_MEDIAN_MS * 1.5);
       const sel = db.prepare('SELECT price FROM call_price_samples WHERE token_addr = ? AND at > ? ORDER BY price ASC');
@@ -20968,6 +20997,7 @@ const server = http.createServer(async (req, res) => {
         const rt = await resolveTokensInText(String(b.text || '').trim().slice(0, 500));
         const text = rt.text;
         if (!text && !image) return bad(res, board ? 'write your question first' : 'say something or add a photo, GIF or video');
+        { const twin = samePost(me.id, text, image, { board }); if (twin) return send(res, 200, { post: postView(twin, me), pointsEarned: 0 }); }   // a double tap: the post is there already
         const r = db.prepare('INSERT INTO posts (user_id, text, image, tokens, board, created_at) VALUES (?,?,?,?,?,?)').run(me.id, text, image, rt.tokens, board, now());
         const row = db.prepare('SELECT * FROM posts WHERE id = ?').get(Number(r.lastInsertRowid));
         /* A question earns no Send Power. The help desk has to stay free to use — nobody should hesitate to
@@ -21093,6 +21123,7 @@ const server = http.createServer(async (req, res) => {
         if (!text) return bad(res, 'empty comment');
         const cPost = db.prepare('SELECT id, user_id, community_id, private, squad_id FROM posts WHERE id = ?').get(Number(m[1]));
         if (!cPost || !postVisible(cPost, me)) return bad(res, 'not found', 404);
+        if (sameComment(me.id, Number(m[1]), text)) return send(res, 200, { ok: true, pointsEarned: 0 });   // a double tap: the comment is there already
         const cr = db.prepare('INSERT INTO comments (post_id, user_id, text, tokens, created_at) VALUES (?,?,?,?,?)').run(Number(m[1]), me.id, text, rt.tokens, now());
         const cEarned = awardPoints(me.id, 'comment', PTS.comment, 'comment:' + Number(cr.lastInsertRowid));
         const pa = db.prepare('SELECT user_id, guest FROM posts WHERE id = ?').get(Number(m[1]));
@@ -21490,6 +21521,7 @@ const server = http.createServer(async (req, res) => {
         const rt = await resolveTokensInText(Array.from(String(b.text || '').trim()).slice(0, 300).join(''));   // 300 code points: never half an emoji
         const text = rt.text;
         if (!text) return bad(res, 'empty comment');
+        { const twin = sameHopComment(me.id, hc.id, hopper.id, text); if (twin) return send(res, 200, { ok: true, pointsEarned: 0, comment: commentRows('c.id = ?', [twin.id])[0] || null, count: commentCount() }); }   // a double tap
         const ins = db.prepare('INSERT INTO hop_comments (call_id, hopper_id, user_id, text, tokens, created_at) VALUES (?,?,?,?,?,?)').run(hc.id, hopper.id, me.id, text, rt.tokens, now());
         const cid = Number(ins.lastInsertRowid);
         const cEarned = awardPoints(me.id, 'comment', PTS.comment, 'hopcomment:' + cid);   // the post rule: the comment kind, its daily cap and the shared social budget
@@ -22034,6 +22066,8 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/market/') && p !== '/api/market/scan' && req.method === 'GET') {
         const mq = {}; for (const [k, v] of url.searchParams) if (!(k in mq)) mq[k] = String(v).slice(0, 200);
         if (!rateLimit('mkt:' + clientIp(req), 120, 6e4)) return bad(res, 'slow down', 429);
+        const same = MKT_SAME.has(p) ? p + JSON.stringify(Object.entries(mq).sort()) : null, ready = same && mktSharedGet(same);
+        if (ready) return sendOnce(res, ready);
         let r = null;
         if (p === '/api/market/chains') r = MKT.chains(mq);
         else if (p === '/api/market/chain') r = mktMarkRwa(MKT.chain(mq));
@@ -22050,6 +22084,7 @@ const server = http.createServer(async (req, res) => {
         // the biggest movers among the map's 100 coins (2026-11-17): ranked from the map's own stored read, so it inherits the 120 a minute too
         else if (p === '/api/market/movers') r = MKT.movers();
         if (!r) return bad(res, 'unknown market endpoint — one of: chains, chain, tokens, token, scan, search, new-pools, status, logo, rwa, rwa/token, heatmap, movers', 404);
+        if (same && r.status === 200) return sendOnce(res, mktSharedPut(same, r.body));
         return send(res, r.status, r.body);
       }
       /* ----- which other sites chart these pools: the chart switch shows only the buttons that will draw a chart ----- */
@@ -23012,6 +23047,7 @@ const server = http.createServer(async (req, res) => {
           const rt = await resolveTokensInText(String(b.text || '').trim().slice(0, 500));
           const text = rt.text;
           if (!text && !image) return bad(res, 'write something or attach a photo, GIF or video');
+          { const twin = samePost(me.id, text, image, { sid, priv: 1 }); if (twin) return send(res, 200, { post: postView(twin, me), pointsEarned: 0 }); }   // a double tap
           const info = db.prepare('INSERT INTO posts (user_id, text, image, score, created_at, squad_id, tokens, private) VALUES (?,?,?,?,?,?,?,1)').run(me.id, text, image, 0, now(), sid, rt.tokens);
           const earned = awardPoints(me.id, 'post', PTS.post, 'post:' + info.lastInsertRowid);   // a post is a post for the person; the squad scores only on calls and conviction
           scanWriteAction(me.id, 'post', text);
@@ -23288,6 +23324,7 @@ const server = http.createServer(async (req, res) => {
             // the holders-only wall needs exactly what posting already needs (a verified slot + a live holding, both
             // checked above), so no extra gate — only the flag
             const isPrivate = (!c.demo && (b.private === true || b.private === 1 || b.private === '1')) ? 1 : 0; // the sandbox has no holders-only wall to post to
+            { const twin = samePost(me.id, text, image, { cid, priv: isPrivate }); if (twin) return send(res, 200, { post: postView(twin, me), pointsEarned: 0 }); }   // a double tap
             const info = db.prepare('INSERT INTO posts (user_id, text, image, score, created_at, community_id, tokens, private) VALUES (?,?,?,?,?,?,?,?)').run(me.id, text, image, 0, now(), cid, rt.tokens, isPrivate);
             // a PUBLIC community post also lands on the main Send Wall, so it is a wall post and alerts.
             // fanOutAlert refuses the holders-only ones on its own — see the private check there.
