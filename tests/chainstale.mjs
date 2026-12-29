@@ -271,7 +271,7 @@ const sock = (o) => { const s = { writable: true, bytesRead: 0, ended: null, des
   check('nothing is written to a socket that cannot be written to', s.destroyed && s.ended === null); }
 { const s = sock({}); s.end = () => { throw new Error('boom'); }; let threw = false; try { handler(new Error('x'), s); } catch { threw = true; }
   check('a socket that throws on write does not take the server down', !threw); }
-check('the timeouts around it are unchanged (65 s keep-alive, 66 s headers, 60 s request)', /server\.keepAliveTimeout = 65000;/.test(SRC) && /server\.headersTimeout = 66000;/.test(SRC) && /server\.requestTimeout = 60000;/.test(SRC));
+check('the timeouts around it: 65 s keep-alive, 60 s for a whole request, and 30 s for its headers (under the request cap, as Node expects)', /server\.keepAliveTimeout = 65000;/.test(SRC) && /server\.headersTimeout = 30000;/.test(SRC) && /server\.requestTimeout = 60000;/.test(SRC));
 
 /* ---------------- the widget ---------------- */
 check('chart.js: the chain not answering ({ retry: true } or a dropped connection) is asked again after 5, 10 and 15 s, then once a minute', /if \(kind === 'chain'\) wait = n <= 3 \? 5000 \* n : 60000;/.test(CHART) && /if \(d\.retry\) return retryAfterFailure\(host, seq, status, 'chain'\);/.test(CHART) && /if \(!res\) return retryAfterFailure\(host, seq, status, 'chain'\);/.test(CHART));
