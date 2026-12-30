@@ -1027,6 +1027,14 @@ try {
     && LIB.indexOf('Anthropic.APIConnectionTimeoutError') < LIB.indexOf('Anthropic.RateLimitError') && LIB.indexOf('Anthropic.RateLimitError') < LIB.indexOf('e instanceof Anthropic.APIError)') && !/\.message\b[^;]*(includes|match|test)\(/.test(LIB.slice(LIB.indexOf('} catch (e) {\n      // the SDK'), LIB.indexOf('function sourcesOfTool'))));
   check('every read of the site\'s tables keeps a post public (private = 0 and no squad), a call public (no squad), and never names a private column', /const PUBLIC_POST = 'p\.private = 0 AND p\.squad_id IS NULL'/.test(LIB) && (LIB.match(/c\.squad_id IS NULL/g) || []).length >= 4
     && !/\b(identities|sessions|tracked_wallets|notifications|reports|api_keys|burn_proofs|address_enc|signup_ip|last_ip|creator_ip|join_ip|c\.wallet|twofa)\b/.test(LIB.slice(LIB.indexOf('const READ = {'), LIB.indexOf('/* ----- Sendy\'s own tables'))));
+  { // every radar pair is kept, so the list of known symbols has to take the newest of them, not the first the table holds
+    const sql = /mall\('(SELECT DISTINCT symbol FROM \(SELECT symbol FROM mkt_radar[^']*)'\)/.exec(fs.readFileSync(path.join(ROOT, 'lib', 'sendybrain.js'), 'utf8'));
+    const d = new DatabaseSync(':memory:'); d.exec('CREATE TABLE mkt_radar (id INTEGER PRIMARY KEY, symbol TEXT, updated_at INTEGER)');
+    const put = d.prepare('INSERT INTO mkt_radar (symbol, updated_at) VALUES (?, ?)');
+    d.exec('BEGIN'); for (let i = 0; i < 5200; i++) put.run('S' + i, i); put.run(null, 9000); d.exec('COMMIT');
+    const got = sql ? d.prepare(sql[1]).all().map((r) => r.symbol) : [];
+    check('with more radar pairs than Sendy reads, he knows the newest 5,000 symbols', got.length === 5000 && got.includes('S5199') && !got.includes('S0') && !got.includes(null), got.length); d.close();
+  }
   check('a backup never holds the questions Sendy could not answer, or his answers nobody rated (BACKUP_SCRUB)', SRC.slice(SRC.indexOf('const BACKUP_SCRUB = ['), SRC.indexOf('function scrubBackup(')).includes("'DELETE FROM sendy_misses', 'DELETE FROM sendy_qa WHERE up = 0 AND down = 0'"));
   check('the page asks the server first, shows the sources as site links only, and falls back to its notes only when the server cannot be reached',
     /reached = r\.status < 500;/.test(CLIENT) && /const local = reached \? null : findAnswer\(q\);/.test(CLIENT) && /addMessage\(answer, 'sendy', sources\)/.test(CLIENT) && /\/\^\\\/\(\?!\\\/\)/.test(CLIENT));
